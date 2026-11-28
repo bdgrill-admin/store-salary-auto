@@ -400,6 +400,20 @@
     .btn-solid:hover { opacity: 0.86; }
     .btn-outline { display: inline-block; padding: 12px 20px; border: 1px solid var(--line-dark); color: var(--ink); font-size: 0.9rem; font-weight: 500; }
     .btn-outline:hover { border-color: var(--ink); background: var(--bg-warm); }
+    .btn-brand {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 11px 19px; font-size: 0.9rem; font-weight: 700;
+      letter-spacing: 0.01em; border-radius: 4px; border: 1px solid transparent;
+      transition: transform 0.12s ease, filter 0.12s ease, opacity 0.12s ease;
+    }
+    .btn-brand:hover { transform: translateY(-1px); filter: brightness(0.95); }
+    .btn-naver { background: #03C75A; color: #FFFFFF; border-color: #03C75A; }
+    .btn-naver-sub { background: #FFFFFF; color: #02A94C; border-color: #03C75A; }
+    .btn-naver-sub:hover { background: #ECFDF3; filter: none; }
+    .btn-phone { background: #1C1A17; color: #FAF8F4; border-color: #1C1A17; }
+    .btn-kakao { background: #FEE500; color: #191919; border-color: #EED600; }
+    .btn-google { background: #1A73E8; color: #FFFFFF; border-color: #1A73E8; }
+    .btn-insta { background: linear-gradient(135deg, #833AB4 0%, #E1306C 55%, #F77737 100%); color: #FFFFFF; border: none; }
     .hero-photo-wrap { position: relative; overflow: hidden; background: #1a1816; aspect-ratio: 16 / 9; }
     .hero-photo-wrap img { width: 100%; height: 100%; object-fit: cover; object-position: center 62%; }
     .hero-meta-bar { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-top: 22px; }
@@ -499,10 +513,10 @@
             엄선한 100% 국내산 특숙성 한돈을 참숯의 깊은 화력으로 선보이는 구이 전문점입니다.
           </p>
           <div class="hero-actions">
-            <a class="btn-solid" href="https://m.place.naver.com/restaurant/1699124309/booking?entry=pll&bk_query=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4" target="_blank" rel="noopener">네이버 예약하기</a>
-            <a class="btn-outline" href="tel:031-713-0342">전화 문의</a>
-            <a class="btn-outline" href="https://place.map.kakao.com/865459727" target="_blank" rel="noopener">카카오맵</a>
-            <a class="btn-outline" href="https://www.instagram.com/bdgrill0524/" target="_blank" rel="noopener">인스타그램</a>
+            <a class="btn-brand btn-naver" href="https://m.place.naver.com/restaurant/1699124309/booking?entry=pll&bk_query=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4" target="_blank" rel="noopener">네이버 예약하기</a>
+            <a class="btn-brand btn-phone" href="tel:031-713-0342">전화 문의</a>
+            <a class="btn-brand btn-kakao" href="https://place.map.kakao.com/865459727" target="_blank" rel="noopener">카카오맵</a>
+            <a class="btn-brand btn-insta" href="https://www.instagram.com/bdgrill0524/" target="_blank" rel="noopener">인스타그램</a>
           </div>
         </div>
       </div>
@@ -777,11 +791,11 @@
             </dl>
 
             <div class="map-links">
-              <a class="btn-solid" href="https://m.place.naver.com/restaurant/1699124309/booking?entry=pll&bk_query=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4" target="_blank" rel="noopener">네이버 예약하기</a>
-              <a class="btn-outline" href="https://m.place.naver.com/restaurant/1699124309/home" target="_blank" rel="noopener">네이버 플레이스</a>
-              <a class="btn-outline" href="https://place.map.kakao.com/865459727" target="_blank" rel="noopener">카카오맵</a>
-              <a class="btn-outline" href="https://www.google.co.kr/maps/place/%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4/data=!4m10!1m5!3m4!1s0x357b59b100565c6d:0x67c1a9bc2df02953!2z67aE64u56re466a0!16s%2Fg%2F11h6ql4_yk!20s8Q9984W6%2BPFG!3m3!1s0x357b59b100565c6d:0x67c1a9bc2df02953!16s%2Fg%2F11h6ql4_yk!20s8Q9984W6%2BPFG" target="_blank" rel="noopener">구글 지도</a>
-              <a class="btn-outline" href="https://www.instagram.com/bdgrill0524/" target="_blank" rel="noopener">인스타그램</a>
+              <a class="btn-brand btn-naver" href="https://m.place.naver.com/restaurant/1699124309/booking?entry=pll&bk_query=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4" target="_blank" rel="noopener">네이버 예약하기</a>
+              <a class="btn-brand btn-naver-sub" href="https://m.place.naver.com/restaurant/1699124309/home" target="_blank" rel="noopener">네이버 플레이스</a>
+              <a class="btn-brand btn-kakao" href="https://place.map.kakao.com/865459727" target="_blank" rel="noopener">카카오맵</a>
+              <a class="btn-brand btn-google" href="https://www.google.co.kr/maps/place/%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4/data=!4m10!1m5!3m4!1s0x357b59b100565c6d:0x67c1a9bc2df02953!2z67aE64u56re466a0!16s%2Fg%2F11h6ql4_yk!20s8Q9984W6%2BPFG!3m3!1s0x357b59b100565c6d:0x67c1a9bc2df02953!16s%2Fg%2F11h6ql4_yk!20s8Q9984W6%2BPFG" target="_blank" rel="noopener">구글 지도</a>
+              <a class="btn-brand btn-insta" href="https://www.instagram.com/bdgrill0524/" target="_blank" rel="noopener">인스타그램</a>
             </div>
           </div>
 
