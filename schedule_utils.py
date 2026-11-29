@@ -75,11 +75,12 @@ def _extract_active_part_names(rows: list) -> list:
     for r in rows[1:]:
         d = {headers[j]: (r[j].strip() if j < len(r) else "") for j in range(len(headers)) if headers[j]}
         reg_nm = d.get("이름", "").strip()
+        act_nm = d.get("실근무자", "").strip()
         memo_nm = d.get("메모", "").strip()
         st_val = d.get("상태", "재직").strip()
         if not reg_nm or st_val == "퇴사":
             continue
-        real_nm = memo_nm if (memo_nm and "퇴사" not in memo_nm and len(memo_nm) <= 5) else reg_nm
+        real_nm = act_nm or (memo_nm if (memo_nm and "퇴사" not in memo_nm and len(memo_nm) <= 5) else reg_nm)
         if real_nm not in names:
             names.append(real_nm)
     return names

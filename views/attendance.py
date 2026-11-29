@@ -499,12 +499,13 @@ for gubun_label, df_chk in [("파트타임", df_emp), ("정규직", df_reg)]:
         continue
     for _, r in df_chk.iterrows():
         reg_nm = str(r.get("이름", "")).strip()
+        act_nm = str(r.get("실근무자", "")).strip()
         memo_nm = str(r.get("메모", "")).strip()
         st_val = str(r.get("상태", "재직")).strip()
         exp_str = str(r.get("보건증만료일", "")).strip()
         if not reg_nm or st_val == "퇴사" or not exp_str:
             continue
-        disp_nm = memo_nm if (gubun_label == "파트타임" and memo_nm and "퇴사" not in memo_nm and len(memo_nm) <= 5) else reg_nm
+        disp_nm = act_nm or (memo_nm if (gubun_label == "파트타임" and memo_nm and "퇴사" not in memo_nm and len(memo_nm) <= 5) else reg_nm)
         try:
             exp_dt = datetime.date.fromisoformat(exp_str[:10])
             d_left = (exp_dt - today_dt).days
@@ -978,13 +979,11 @@ if not df_emp.empty:
     active_df = df_emp[df_emp["상태"] != "퇴사"] if "상태" in df_emp.columns else df_emp
     for _, r in active_df.iterrows():
         reg_name = str(r.get("이름", "")).strip()
+        act_name = str(r.get("실근무자", "")).strip()
         memo_name = str(r.get("메모", "")).strip()
         if not reg_name:
             continue
-        if memo_name and "퇴사" not in memo_name and len(memo_name) <= 5:
-            real_n = memo_name
-        else:
-            real_n = reg_name
+        real_n = act_name or (memo_name if (memo_name and "퇴사" not in memo_name and len(memo_name) <= 5) else reg_name)
         if real_n not in active_emp_names:
             active_emp_names.append(real_n)
 

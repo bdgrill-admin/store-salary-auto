@@ -22,8 +22,8 @@ from ui_styles import apply_base_theme, render_section_banner
 
 STORES = load_all_stores()
 
-PART_COLS = ["입사일자", "이름", "주민번호", "은행명", "계좌번호", "시급", "상태", "메모", "이메일", "텔레그램ID", "보건증만료일"]
-REG_COLS = ["입사일자", "이름", "주민번호", "은행명", "계좌번호", "계약급여", "제세금", "계산급여", "상태", "메모", "이메일", "텔레그램ID", "보건증만료일"]
+PART_COLS = ["입사일자", "퇴사일자", "이름", "실근무자", "주민번호", "은행명", "계좌번호", "시급", "상태", "메모", "이메일", "텔레그램ID", "보건증만료일"]
+REG_COLS = ["입사일자", "퇴사일자", "이름", "실근무자", "주민번호", "은행명", "계좌번호", "계약급여", "제세금", "계산급여", "상태", "메모", "이메일", "텔레그램ID", "보건증만료일"]
 
 BANK_OPTIONS = [
     "KB국민", "신한은행", "우리은행", "하나은행", "NH농협", "IBK기업은행",
@@ -140,13 +140,14 @@ def load_staff_sheets(db_id: str):
     return df_part, df_reg
 
 
-def notify_new_part_staff(emp_name: str, join_date_str: str, wage: int, memo: str, app_cfg: dict, store_key: str):
+def notify_new_part_staff(emp_name: str, join_date_str: str, wage: int, memo: str, app_cfg: dict, store_key: str, real_name: str = ""):
     """신규 파트타임 직원 등록 시 설정된 수신 대상(대표/매니저/모두)에게 텔레그램 알림을 전송합니다."""
     store_title = app_cfg.get("store_title", store_key).strip() or store_key
-    memo_line = f"\n• 메모/실근무자: {memo}" if memo else ""
+    real_line = f"\n• 실근무자: {real_name}" if real_name and real_name != emp_name else ""
+    memo_line = f"\n• 메모: {memo}" if memo else ""
     msg = (
         f"🆕 [{store_title} 신규 파트타임 등록 알림]\n"
-        f"• 성명: {emp_name}\n"
+        f"• 성명(예금주): {emp_name}{real_line}\n"
         f"• 입사일자: {join_date_str}\n"
         f"• 책정 시급: {wage:,}원{memo_line}"
     )
@@ -554,33 +555,47 @@ with st.container(border=True):
                 old_tax = clean_int(active_edit_row.get("제세금", 0))
                 er1, er2, er3, er4, er5 = st.columns([1.0, 1.0, 1.1, 1.0, 0.85])
                 e_join = er1.text_input("입사일자", value=str(active_edit_row.get("입사일자", "")))
-                e_name = er2.text_input("이름 (계좌 예금주명)*", value=old_name)
-                e_cpay = er3.number_input("계약급여 (세전, 원)", min_value=0, value=old_cpay, step=50000)
-                e_tax = er4.number_input("월 제세금 (공제액)", min_value=0, value=old_tax, step=1000)
+                e_retire = er2.text_input("퇴사일자", value=str(active_edit_row.get("퇴사일자", "")), placeholder="예: 2026-11-20")
+                e_name = er3.text_input("이름 (계좌 예금주명)*", value=old_name)
+                e_actual = er4.text_input("실근무자 (선택)", value=str(active_edit_row.get("실근무자", "")), placeholder="본인 근무 시 빈칸")
                 e_status = er5.selectbox("상태 (퇴사 시 정산 제외)", options=["재직", "퇴사"], index=status_idx)
+
+                ep1, ep2, ep3, ep4 = st.columns([1.1, 1.0, 1.0, 1.3])
+                e_cpay = ep1.number_input("계약급여 (세전, 원)", min_value=0, value=old_cpay, step=50000)
+                e_tax = ep2.number_input("월 제세금 (공제액)", min_value=0, value=old_tax, step=1000)
+                e_bank = ep3.selectbox("은행명", options=bank_opts, index=bank_idx)
+                e_acct = ep4.text_input("계좌번호", value=str(active_edit_row.get("계좌번호", "")))
+
+                ec1, ec2, ec3, ec4, ec5 = st.columns([1.1, 1.0, 1.1, 0.9, 1.4])
+                e_ssn = ec1.text_input("주민등록번호", value=str(active_edit_row.get("주민번호", "")))
+                e_health = ec2.text_input("보건증 만료일", value=str(active_edit_row.get("보건증만료일", "")))
+                e_email = ec3.text_input("이메일 (명세서용)", value=str(active_edit_row.get("이메일", "")))
+                e_tg = ec4.text_input("텔레그램 ID", value=str(active_edit_row.get("텔레그램ID", "")))
+                e_memo = ec5.text_input("메모 (직책 / 특이사항)", value=str(active_edit_row.get("메모", "")))
                 e_wage = 0
                 old_wage = 0
             else:
                 old_wage = clean_int(active_edit_row.get("시급", 0))
-                ep1, ep2, ep3, ep4 = st.columns([1.0, 1.1, 1.0, 0.9])
+                ep1, ep2, ep3, ep4, ep5 = st.columns([1.0, 1.0, 1.1, 1.0, 0.85])
                 e_join = ep1.text_input("입사일자", value=str(active_edit_row.get("입사일자", "")))
-                e_name = ep2.text_input("이름 (계좌 예금주명)*", value=old_name)
-                e_wage = ep3.number_input("시급 (원)", min_value=0, value=old_wage, step=100)
-                e_status = ep4.selectbox("상태 (퇴사 시 출퇴근 제외)", options=["재직", "퇴사"], index=status_idx)
+                e_retire = ep2.text_input("퇴사일자", value=str(active_edit_row.get("퇴사일자", "")), placeholder="예: 2026-11-20")
+                e_name = ep3.text_input("이름 (계좌 예금주명)*", value=old_name)
+                e_actual = ep4.text_input("실근무자 (선택)", value=str(active_edit_row.get("실근무자", "")), placeholder="본인 근무 시 빈칸")
+                e_status = ep5.selectbox("상태 (퇴사 시 출퇴근 제외)", options=["재직", "퇴사"], index=status_idx)
+
+                er1, er2, er3, er4 = st.columns([1.0, 1.0, 1.3, 1.2])
+                e_wage = er1.number_input("시급 (원)", min_value=0, value=old_wage, step=100)
+                e_bank = er2.selectbox("은행명", options=bank_opts, index=bank_idx)
+                e_acct = er3.text_input("계좌번호", value=str(active_edit_row.get("계좌번호", "")))
+                e_ssn = er4.text_input("주민등록번호", value=str(active_edit_row.get("주민번호", "")))
+
+                ec1, ec2, ec3, ec4 = st.columns([1.0, 1.1, 0.9, 1.5])
+                e_health = ec1.text_input("보건증 만료일", value=str(active_edit_row.get("보건증만료일", "")))
+                e_email = ec2.text_input("이메일 (계약서·명세서용)", value=str(active_edit_row.get("이메일", "")))
+                e_tg = ec3.text_input("텔레그램 ID", value=str(active_edit_row.get("텔레그램ID", "")))
+                e_memo = ec4.text_input("메모 (특이사항 / 선호시간)", value=str(active_edit_row.get("메모", "")))
                 e_cpay = 0
                 e_tax = 0
-
-            ec5, ec6, ec7, ec8 = st.columns([1.0, 1.3, 1.2, 1.1])
-            e_bank = ec5.selectbox("은행명", options=bank_opts, index=bank_idx)
-            e_acct = ec6.text_input("계좌번호", value=str(active_edit_row.get("계좌번호", "")))
-            e_ssn = ec7.text_input("주민등록번호", value=str(active_edit_row.get("주민번호", "")))
-            e_health = ec8.text_input("보건증 만료일 (YYYY-MM-DD)", value=str(active_edit_row.get("보건증만료일", "")))
-
-            ec9, ec10, ec11 = st.columns([1.2, 0.9, 1.6])
-            e_email = ec9.text_input("이메일 (계약서·명세서 발송용)", value=str(active_edit_row.get("이메일", "")))
-            e_tg = ec10.text_input("텔레그램 ID", value=str(active_edit_row.get("텔레그램ID", "")))
-            memo_lbl = "메모 (직책/퇴사일)" if is_reg_edit else "메모 (실근무자명/퇴사일)"
-            e_memo = ec11.text_input(memo_lbl, value=str(active_edit_row.get("메모", "")))
 
             if st.form_submit_button(f"[{old_name}] {active_edit_kind} 정보 수정 저장", type="primary", use_container_width=True):
                 if not e_name.strip():
@@ -590,7 +605,9 @@ with st.container(border=True):
                         calc_v = max(0, int(e_cpay) - int(e_tax))
                         upd_dict = {
                             "입사일자": _norm_date_text(e_join),
+                            "퇴사일자": _norm_date_text(e_retire),
                             "이름": e_name.strip(),
+                            "실근무자": e_actual.strip(),
                             "주민번호": format_ssn(e_ssn),
                             "은행명": normalize_bank_name(e_bank),
                             "계좌번호": e_acct.strip(),
@@ -609,7 +626,9 @@ with st.container(border=True):
                     else:
                         upd_dict = {
                             "입사일자": _norm_date_text(e_join),
+                            "퇴사일자": _norm_date_text(e_retire),
                             "이름": e_name.strip(),
+                            "실근무자": e_actual.strip(),
                             "주민번호": format_ssn(e_ssn),
                             "은행명": normalize_bank_name(e_bank),
                             "계좌번호": e_acct.strip(),
@@ -635,32 +654,36 @@ with st.container(border=True):
         is_reg_new = emp_type_choice.startswith("정규직")
 
         with st.form("new_staff_unified_form", clear_on_submit=True, border=False):
-            fc1, fc2, fc3, fc4 = st.columns([1.0, 1.1, 1.0, 1.2])
+            fc1, fc2, fc3, fc4 = st.columns([1.0, 1.1, 1.1, 1.0])
             new_join_date = fc1.date_input("입사일자", value=datetime.date.today())
             new_name = fc2.text_input("이름 (계좌 예금주명)*", placeholder="예: 홍길동")
+            new_actual = fc3.text_input("실근무자 이름 (선택)", placeholder="본인 근무 시 빈칸")
             if is_reg_new:
-                new_wage = fc3.number_input("계약 월급여 (세전, 원)", min_value=0, value=3500000, step=50000)
+                new_wage = fc4.number_input("계약 월급여 (세전, 원)", min_value=0, value=3500000, step=50000)
             else:
-                new_wage = fc3.number_input("시급 (원)", min_value=0, value=12000, step=100)
-            new_ssn = fc4.text_input("주민등록번호", placeholder="숫자 13자리 입력")
+                new_wage = fc4.number_input("시급 (원)", min_value=0, value=12000, step=100)
 
             fc5, fc6, fc7, fc8 = st.columns([1.0, 1.3, 1.2, 1.0])
             new_bank = fc5.selectbox("은행명", options=BANK_OPTIONS, index=0)
             new_acct = fc6.text_input("계좌번호", placeholder="예: 3333-01-1234567")
-            new_email = fc7.text_input("이메일 (계약서·명세서 발송용)", placeholder="example@gmail.com")
-            new_tg = fc8.text_input("텔레그램 ID (선택)", placeholder="숫자 ID")
-
-            mc1, mc2, mc3 = st.columns([1.0, 1.1, 2.2])
-            new_health_exp = mc1.text_input("보건증 만료일 (선택)", placeholder="예: 2027-11-18")
+            new_ssn = fc7.text_input("주민등록번호", placeholder="숫자 13자리 입력")
             if is_reg_new:
-                new_tax = mc2.number_input("월 제세금 (4대보험·세금 공제액, 원)", min_value=0, value=242320, step=1000)
-                new_memo = mc3.text_input("메모 / 직책 · 특이사항", placeholder="예: 주방 실장")
+                new_tax = fc8.number_input("월 제세금 (공제액, 원)", min_value=0, value=242320, step=1000)
             else:
                 new_tax = 0
-                new_memo = mc3.text_input(
-                    "메모 / 실근무자 이름 (예금주와 실제 출근자가 다를 때만 실근무자 이름 입력)",
-                    placeholder="예: 강성원",
-                )
+                new_health_exp = fc8.text_input("보건증 만료일 (선택)", placeholder="예: 2027-11-18")
+
+            if is_reg_new:
+                mc1, mc2, mc3, mc4 = st.columns([1.0, 1.1, 0.9, 1.5])
+                new_health_exp = mc1.text_input("보건증 만료일 (선택)", placeholder="예: 2027-11-18")
+                new_email = mc2.text_input("이메일 (계약서·명세서용)", placeholder="example@gmail.com")
+                new_tg = mc3.text_input("텔레그램 ID (선택)", placeholder="숫자 ID")
+                new_memo = mc4.text_input("메모 / 직책 · 특이사항", placeholder="예: 주방 실장")
+            else:
+                mc1, mc2, mc3 = st.columns([1.2, 0.9, 1.7])
+                new_email = mc1.text_input("이메일 (계약서·명세서용)", placeholder="example@gmail.com")
+                new_tg = mc2.text_input("텔레그램 ID (선택)", placeholder="숫자 ID")
+                new_memo = mc3.text_input("메모 / 특이사항 (선호시간 등)", placeholder="예: 주말 마감 선호")
 
             if st.form_submit_button("신규 직원 등록", type="primary", use_container_width=True):
                 clean_nm = new_name.strip()
@@ -673,7 +696,9 @@ with st.container(border=True):
                         calc_pay = max(0, int(new_wage) - int(new_tax))
                         new_dict = {
                             "입사일자": join_str,
+                            "퇴사일자": "",
                             "이름": clean_nm,
+                            "실근무자": new_actual.strip(),
                             "주민번호": format_ssn(new_ssn),
                             "은행명": new_bank,
                             "계좌번호": new_acct.strip(),
@@ -690,7 +715,9 @@ with st.container(border=True):
                     else:
                         new_dict = {
                             "입사일자": join_str,
+                            "퇴사일자": "",
                             "이름": clean_nm,
+                            "실근무자": new_actual.strip(),
                             "주민번호": format_ssn(new_ssn),
                             "은행명": new_bank,
                             "계좌번호": new_acct.strip(),
@@ -702,7 +729,7 @@ with st.container(border=True):
                             "보건증만료일": clean_health,
                         }
                         append_single_staff_row(store_cfg["db_id"], "파트타임", PART_COLS, new_dict)
-                        notify_new_part_staff(clean_nm, join_str, int(new_wage), new_memo.strip(), app_cfg, selected_store)
+                        notify_new_part_staff(clean_nm, join_str, int(new_wage), new_memo.strip(), app_cfg, selected_store, real_name=new_actual.strip())
 
                     st.session_state["staff_saved_banner"] = f"[{clean_nm}] 님이 신규 등록되었습니다! 아래 전자 근로계약서에서 직원을 선택해 계약서를 발급하세요."
                     load_staff_sheets.clear(store_cfg["db_id"])
@@ -747,9 +774,11 @@ staff_options = [PLACEHOLDER_OPT]
 
 for _, r in df_part.iterrows():
     nm = str(r.get("이름", "")).strip()
+    act_nm = str(r.get("실근무자", "")).strip()
     st_val = str(r.get("상태", "재직")).strip()
     if nm and st_val != "퇴사":
-        label = f"[파트타임] {nm} (시급 {clean_int(r.get('시급', 12000)):,}원)"
+        disp_act = f" / 실근무: {act_nm}" if act_nm and act_nm != nm else ""
+        label = f"[파트타임] {nm}{disp_act} (시급 {clean_int(r.get('시급', 12000)):,}원)"
         staff_options.append(label)
         staff_lookup[label] = {
             "구분": "파트타임",
@@ -765,9 +794,11 @@ for _, r in df_part.iterrows():
 
 for _, r in df_reg.iterrows():
     nm = str(r.get("이름", "")).strip()
+    act_nm = str(r.get("실근무자", "")).strip()
     st_val = str(r.get("상태", "재직")).strip()
     if nm and st_val != "퇴사":
-        label = f"[정규직] {nm} (월급 {clean_int(r.get('계약급여', 3000000)):,}원)"
+        disp_act = f" / 실근무: {act_nm}" if act_nm and act_nm != nm else ""
+        label = f"[정규직] {nm}{disp_act} (월급 {clean_int(r.get('계약급여', 3000000)):,}원)"
         staff_options.append(label)
         staff_lookup[label] = {
             "구분": "정규직",

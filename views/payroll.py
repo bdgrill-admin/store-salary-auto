@@ -354,10 +354,9 @@ def fetch_and_calculate_salary(
         if not report_name:
             continue
 
+        act_val = str(rec.get("실근무자", "")).strip()
         memo_val = str(rec.get("메모", "")).strip()
-        lookup_name = report_name
-        if memo_val and "퇴사" not in memo_val and len(memo_val) <= 5:
-            lookup_name = memo_val
+        lookup_name = act_val or (memo_val if memo_val and "퇴사" not in memo_val and len(memo_val) <= 5 else report_name)
 
         wage = clean_int(rec.get("시급", 0))
         processed_lookup_names.add(lookup_name)
@@ -394,6 +393,7 @@ def fetch_and_calculate_salary(
         net_pay = int(round(gross_pay * (1.0 - rate_float)))
         period_approved_net += net_pay
 
+        disp_memo = f"[실근무: {act_val}] {memo_val}".strip() if (act_val and act_val != report_name) else memo_val
         part_list.append({
             "이름": report_name,
             "주민번호": format_ssn(rec.get("주민번호", "")),
@@ -406,7 +406,7 @@ def fetch_and_calculate_salary(
             "그외비용": 0,
             "그외비용사유": "",
             "최종급여": net_pay,
-            "비고": memo_val,
+            "비고": disp_memo,
             "근무일자": att["work_dates"],
             "텔레그램ID": str(rec.get("텔레그램ID", "")).strip(),
             "이메일": str(rec.get("이메일", "")).strip(),
