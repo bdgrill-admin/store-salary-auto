@@ -367,89 +367,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# 손익분기점 (BEP) 및 일일 목표 매출 계산
-try:
-    _yr = 2000 + int(selected_ym.split(".")[0])
-    _mo = int(selected_ym.split(".")[1])
-    import calendar
-    days_in_month = calendar.monthrange(_yr, _mo)[1]
-except Exception:
-    days_in_month = 30
-
-# 고정비 = 공통고정비 + 관리비/세금 + 인건비
-effective_labor = cur_labor
-bep_fc = fixed_sum + mgmt_sum + effective_labor
-
-# 변동비 = 고기값 + 식자재 + 변동매입(수시/선결제)
-bep_vc = meat_sum + food_sum
-if bep_vc <= 0 and cur_sales > 0:
-    bep_vc = int(cur_sales * 0.30)
-
-bep_vc_ratio = (bep_vc / cur_sales) if (cur_sales > 0 and bep_vc < cur_sales) else 0.30
-bep_cm_ratio = max(0.1, 1.0 - bep_vc_ratio)
-
-bep_sales = int(round(bep_fc / bep_cm_ratio)) if bep_fc > 0 else 0
-daily_bep = int(round(bep_sales / days_in_month)) if bep_sales > 0 else 0
-daily_actual = int(round(cur_sales / days_in_month)) if cur_sales > 0 else 0
-bep_pct = round((cur_sales / bep_sales * 100), 1) if bep_sales > 0 else 0.0
-bep_margin = cur_sales - bep_sales
-
-if not labor_confirmed:
-    bep_status_badge = '<span style="background:#FEF3C7; color:#92400E; padding:3px 10px; border-radius:999px; font-size:0.78rem; font-weight:700;">인건비 확정 대기 중 (고정비 임시 기준)</span>'
-    margin_text = f"흑자 여유액: +{bep_margin:,}원 (인건비 반영 전)" if bep_margin >= 0 else f"손익분기까지 {abs(bep_margin):,}원 필요"
-elif bep_margin >= 0:
-    bep_status_badge = f'<span style="background:#ECFDF5; color:#065F46; padding:3px 10px; border-radius:999px; font-size:0.78rem; font-weight:700;">🎉 손익분기점 달성 완료 (+{bep_margin:,}원 초과 흑자)</span>'
-    margin_text = f"초과 흑자 마진: +{bep_margin:,}원"
-else:
-    bep_status_badge = f'<span style="background:#FFF1F2; color:#9F1239; padding:3px 10px; border-radius:999px; font-size:0.78rem; font-weight:700;">⚠️ 손익분기점 미달 (흑자까지 {abs(bep_margin):,}원 부족)</span>'
-    margin_text = f"흑자 전환까지: {abs(bep_margin):,}원 필요"
-
-gauge_pct = min(100.0, max(0.0, bep_pct))
-gauge_color = "#059669" if bep_pct >= 100.0 else ("#D97706" if bep_pct >= 80.0 else "#E11D48")
-
-st.markdown(
-    f"""
-    <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:12px; padding:12px 18px; margin: 0 0 16px 0; box-shadow:0 1px 3px rgba(15,23,42,0.04);">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-            <div>
-                <span style="font-size:0.95rem; font-weight:800; color:#0F172A;">🎯 {ym_to_kor(selected_ym)} 손익분기점(BEP) & 일일 목표 매출</span>
-                <span style="font-size:0.78rem; color:#64748B; margin-left:8px;">고정비 {bep_fc:,}원 · 변동비율 {bep_vc_ratio*100:.1f}% 기준</span>
-            </div>
-            <div>
-                {bep_status_badge}
-            </div>
-        </div>
-        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-top:10px;">
-            <div style="background:#F8FAFC; border-radius:8px; padding:8px 12px; border-left:4px solid #64748B;">
-                <div style="font-size:0.74rem; font-weight:700; color:#475569;">월 손익분기 매출 (BEP)</div>
-                <div style="font-size:1.15rem; font-weight:800; color:#0F172A; margin-top:2px;">{bep_sales:,}원</div>
-                <div style="font-size:0.72rem; color:#64748B;">적자를 면하기 위한 최소 매출</div>
-            </div>
-            <div style="background:#F0FDF4; border-radius:8px; padding:8px 12px; border-left:4px solid #16A34A; border:1px solid #DCFCE7;">
-                <div style="font-size:0.74rem; font-weight:700; color:#166534;">일일 최소 목표 매출</div>
-                <div style="font-size:1.15rem; font-weight:800; color:#15803D; margin-top:2px;">{daily_bep:,}원 / 일</div>
-                <div style="font-size:0.72rem; color:#166534;">현재 일평균: {daily_actual:,}원 ({days_in_month}일 기준)</div>
-            </div>
-            <div style="background:#EFF6FF; border-radius:8px; padding:8px 12px; border-left:4px solid #2563EB; border:1px solid #DBEAFE;">
-                <div style="font-size:0.74rem; font-weight:700; color:#1E40AF;">BEP 달성률</div>
-                <div style="font-size:1.15rem; font-weight:800; color:#2563EB; margin-top:2px;">{bep_pct:.1f}%</div>
-                <div style="font-size:0.72rem; color:#3B82F6;">{margin_text}</div>
-            </div>
-        </div>
-        <div style="margin-top:10px;">
-            <div style="display:flex; justify-content:space-between; font-size:0.72rem; color:#64748B; margin-bottom:3px;">
-                <span>매출 진행도</span>
-                <span>현재 {cur_sales:,}원 / BEP {bep_sales:,}원 ({bep_pct:.1f}%)</span>
-            </div>
-            <div style="width:100%; height:8px; background:#E2E8F0; border-radius:999px; overflow:hidden;">
-                <div style="width:{gauge_pct}%; height:100%; background:{gauge_color}; border-radius:999px;"></div>
-            </div>
-        </div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
 
 # =========================================================================
 # 4. 4개 기능 탭
@@ -1057,6 +974,87 @@ with tab_dash:
         badge=f"누적 {len(df_summary)}개월",
         subtitle="매출 · 총지출 · 인건비(익월 5일 입금분) · 순이익 및 전월 대비 증감을 자동 집계합니다.",
         accent="indigo",
+    )
+
+    # 손익분기점 (BEP) 및 일일 목표 매출 계산 (선택 정산월 기준)
+    try:
+        _yr = 2000 + int(selected_ym.split(".")[0])
+        _mo = int(selected_ym.split(".")[1])
+        import calendar
+        days_in_month = calendar.monthrange(_yr, _mo)[1]
+    except Exception:
+        days_in_month = 30
+
+    effective_labor = cur_labor
+    bep_fc = fixed_sum + mgmt_sum + effective_labor
+
+    bep_vc = meat_sum + food_sum
+    if bep_vc <= 0 and cur_sales > 0:
+        bep_vc = int(cur_sales * 0.30)
+
+    bep_vc_ratio = (bep_vc / cur_sales) if (cur_sales > 0 and bep_vc < cur_sales) else 0.30
+    bep_cm_ratio = max(0.1, 1.0 - bep_vc_ratio)
+
+    bep_sales = int(round(bep_fc / bep_cm_ratio)) if bep_fc > 0 else 0
+    daily_bep = int(round(bep_sales / days_in_month)) if bep_sales > 0 else 0
+    daily_actual = int(round(cur_sales / days_in_month)) if cur_sales > 0 else 0
+    bep_pct = round((cur_sales / bep_sales * 100), 1) if bep_sales > 0 else 0.0
+    bep_margin = cur_sales - bep_sales
+
+    if not labor_confirmed:
+        bep_status_badge = '<span style="background:#FEF3C7; color:#92400E; padding:3px 10px; border-radius:999px; font-size:0.78rem; font-weight:700;">인건비 확정 대기 중 (고정비 임시 기준)</span>'
+        margin_text = f"흑자 여유액: +{bep_margin:,}원 (인건비 반영 전)" if bep_margin >= 0 else f"손익분기까지 {abs(bep_margin):,}원 필요"
+    elif bep_margin >= 0:
+        bep_status_badge = f'<span style="background:#ECFDF5; color:#065F46; padding:3px 10px; border-radius:999px; font-size:0.78rem; font-weight:700;">🎉 손익분기점 달성 완료 (+{bep_margin:,}원 초과 흑자)</span>'
+        margin_text = f"초과 흑자 마진: +{bep_margin:,}원"
+    else:
+        bep_status_badge = f'<span style="background:#FFF1F2; color:#9F1239; padding:3px 10px; border-radius:999px; font-size:0.78rem; font-weight:700;">⚠️ 손익분기점 미달 (흑자까지 {abs(bep_margin):,}원 부족)</span>'
+        margin_text = f"흑자 전환까지: {abs(bep_margin):,}원 필요"
+
+    gauge_pct = min(100.0, max(0.0, bep_pct))
+    gauge_color = "#059669" if bep_pct >= 100.0 else ("#D97706" if bep_pct >= 80.0 else "#E11D48")
+
+    st.markdown(
+        f"""
+        <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:12px; padding:12px 18px; margin: 0 0 16px 0; box-shadow:0 1px 3px rgba(15,23,42,0.04);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                    <span style="font-size:0.95rem; font-weight:800; color:#0F172A;">🎯 {ym_to_kor(selected_ym)} 손익분기점(BEP) & 일일 목표 매출</span>
+                    <span style="font-size:0.78rem; color:#64748B; margin-left:8px;">고정비 {bep_fc:,}원 · 변동비율 {bep_vc_ratio*100:.1f}% 기준</span>
+                </div>
+                <div>
+                    {bep_status_badge}
+                </div>
+            </div>
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-top:10px;">
+                <div style="background:#F8FAFC; border-radius:8px; padding:8px 12px; border-left:4px solid #64748B;">
+                    <div style="font-size:0.74rem; font-weight:700; color:#475569;">월 손익분기 매출 (BEP)</div>
+                    <div style="font-size:1.15rem; font-weight:800; color:#0F172A; margin-top:2px;">{bep_sales:,}원</div>
+                    <div style="font-size:0.72rem; color:#64748B;">적자를 면하기 위한 최소 매출</div>
+                </div>
+                <div style="background:#F0FDF4; border-radius:8px; padding:8px 12px; border-left:4px solid #16A34A; border:1px solid #DCFCE7;">
+                    <div style="font-size:0.74rem; font-weight:700; color:#166534;">일일 최소 목표 매출</div>
+                    <div style="font-size:1.15rem; font-weight:800; color:#15803D; margin-top:2px;">{daily_bep:,}원 / 일</div>
+                    <div style="font-size:0.72rem; color:#166534;">현재 일평균: {daily_actual:,}원 ({days_in_month}일 기준)</div>
+                </div>
+                <div style="background:#EFF6FF; border-radius:8px; padding:8px 12px; border-left:4px solid #2563EB; border:1px solid #DBEAFE;">
+                    <div style="font-size:0.74rem; font-weight:700; color:#1E40AF;">BEP 달성률</div>
+                    <div style="font-size:1.15rem; font-weight:800; color:#2563EB; margin-top:2px;">{bep_pct:.1f}%</div>
+                    <div style="font-size:0.72rem; color:#3B82F6;">{margin_text}</div>
+                </div>
+            </div>
+            <div style="margin-top:10px;">
+                <div style="display:flex; justify-content:space-between; font-size:0.72rem; color:#64748B; margin-bottom:3px;">
+                    <span>매출 진행도</span>
+                    <span>현재 {cur_sales:,}원 / BEP {bep_sales:,}원 ({bep_pct:.1f}%)</span>
+                </div>
+                <div style="width:100%; height:8px; background:#E2E8F0; border-radius:999px; overflow:hidden;">
+                    <div style="width:{gauge_pct}%; height:100%; background:{gauge_color}; border-radius:999px;"></div>
+                </div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
     if df_summary.empty:
