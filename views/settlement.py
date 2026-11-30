@@ -81,6 +81,30 @@ st.markdown(
         font-weight: 700;
         margin-right: 6px;
     }
+    .grid-sum-bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 8px 14px;
+        border-radius: 8px;
+        margin-top: 5px;
+        margin-bottom: 14px;
+        font-size: 0.86rem;
+        font-weight: 700;
+    }
+    .grid-sum-bar.emerald { background: #ECFDF5; border: 1px solid #A7F3D0; color: #065F46; }
+    .grid-sum-bar.slate { background: #F8FAFC; border: 1px solid #E2E8F0; color: #1E293B; }
+    .grid-sum-bar.amber { background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E; }
+    .grid-sum-bar.blue { background: #EFF6FF; border: 1px solid #BFDBFE; color: #1E40AF; }
+    .grid-sum-bar.rose { background: #FFF1F2; border: 1px solid #FECDD3; color: #9F1239; }
+    .grid-sum-val { font-size: 1.05rem; font-weight: 800; }
+    .ae-summary-card {
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 10px;
+        padding: 8px 12px;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -414,9 +438,53 @@ with tab_input:
                 st.session_state["settle_loaded_sig"] = ""
                 st.rerun()
 
-    # 섹션 A: 말일 결제 거래처 (초록색 9곳)
+    # A ~ E 지출 사전 집계 및 상단 그리드별 합계 요약 카드
     df_eom = work_entries[work_entries["결제방식"] == "말일결제"].copy().reset_index(drop=True)
-    eom_total = int(df_eom["금액"].sum()) if not df_eom.empty else 0
+    df_fix = work_entries[work_entries["대분류"] == "공통"].copy().reset_index(drop=True)
+    df_mgmt = work_entries[work_entries["대분류"] == "관리비"].copy().reset_index(drop=True)
+    df_pre = work_entries[work_entries["결제방식"] == "선결제/수시"].copy().reset_index(drop=True)
+
+    init_a = int(df_eom["금액"].sum()) if not df_eom.empty else 0
+    init_b = int(df_fix["금액"].sum()) if not df_fix.empty else 0
+    init_c = int(df_mgmt["금액"].sum()) if not df_mgmt.empty else 0
+    init_d = int(df_pre["금액"].sum()) if not df_pre.empty else 0
+    init_e = misc_sum
+    init_tot = init_a + init_b + init_c + init_d + init_e
+
+    st.markdown(
+        f"""
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 10px 0 16px 0;">
+            <div class="ae-summary-card" style="border-left: 4px solid #059669;">
+                <div style="font-size:0.74rem; font-weight:700; color:#065F46;">A. 말일결제 거래처</div>
+                <div style="font-size:1.05rem; font-weight:800; color:#047857; margin-top:2px;">{init_a:,}원</div>
+            </div>
+            <div class="ae-summary-card" style="border-left: 4px solid #475569;">
+                <div style="font-size:0.74rem; font-weight:700; color:#334155;">B. 공통 고정비</div>
+                <div style="font-size:1.05rem; font-weight:800; color:#1E293B; margin-top:2px;">{init_b:,}원</div>
+            </div>
+            <div class="ae-summary-card" style="border-left: 4px solid #D97706;">
+                <div style="font-size:0.74rem; font-weight:700; color:#92400E;">C. 관리비 · 세금</div>
+                <div style="font-size:1.05rem; font-weight:800; color:#B45309; margin-top:2px;">{init_c:,}원</div>
+            </div>
+            <div class="ae-summary-card" style="border-left: 4px solid #2563EB;">
+                <div style="font-size:0.74rem; font-weight:700; color:#1E40AF;">D. 선결제 · 수시</div>
+                <div style="font-size:1.05rem; font-weight:800; color:#2563EB; margin-top:2px;">{init_d:,}원</div>
+            </div>
+            <div class="ae-summary-card" style="border-left: 4px solid #E11D48;">
+                <div style="font-size:0.74rem; font-weight:700; color:#9F1239;">E. 기타지출 (비정기)</div>
+                <div style="font-size:1.05rem; font-weight:800; color:#E11D48; margin-top:2px;">{init_e:,}원</div>
+            </div>
+            <div class="ae-summary-card" style="border-left: 4px solid #7C3AED; background: #FAF5FF;">
+                <div style="font-size:0.74rem; font-weight:700; color:#6D28D9;">A~E 총 지출 합계</div>
+                <div style="font-size:1.05rem; font-weight:800; color:#5B21B6; margin-top:2px;">{init_tot:,}원</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # 섹션 A: 말일 결제 거래처 (초록색 9곳)
+    eom_total = init_a
     eom_done = int(df_eom[df_eom["결제완료"] == True]["금액"].sum()) if not df_eom.empty else 0
     eom_remain = eom_total - eom_done
 
@@ -450,14 +518,30 @@ with tab_input:
         },
         key=f"ed_eom_{selected_ym}_{ed_ver}",
     )
+    ed_eom_total = int(ed_eom["금액"].apply(clean_int).sum()) if ed_eom is not None and not ed_eom.empty else eom_total
+    ed_eom_done = int(ed_eom[ed_eom["결제완료"] == True]["금액"].apply(clean_int).sum()) if ed_eom is not None and not ed_eom.empty else eom_done
+    ed_eom_remain = ed_eom_total - ed_eom_done
+    st.markdown(
+        f"""
+        <div class="grid-sum-bar emerald">
+            <div>
+                <span style="font-weight:800;">[A. 말일 결제 거래처 합계]</span>&nbsp;&nbsp;
+                이체완료: <span style="font-weight:700;">{ed_eom_done:,}원</span> &nbsp;|&nbsp; 
+                미결제 잔액: <span style="font-weight:700; color:#9F1239;">{ed_eom_remain:,}원</span> 
+                <span style="font-size:0.75rem; color:#065F46;">({len(df_eom)}개 거래처)</span>
+            </div>
+            <div class="grid-sum-val">총 {ed_eom_total:,}원</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     # 섹션 B & C: 공통 고정비 + 관리비·세금
     col_fix, col_mgmt = st.columns(2)
     with col_fix:
-        df_fix = work_entries[work_entries["대분류"] == "공통"].copy().reset_index(drop=True)
         render_section_banner(
             "B. 공통 고정비",
-            badge=f"소계 {int(df_fix['금액'].sum()):,}원",
+            badge=f"소계 {init_b:,}원",
             subtitle="매월 동일하게 발생하는 고정 지출",
             accent="slate",
         )
@@ -472,12 +556,26 @@ with tab_input:
             },
             key=f"ed_fix_{selected_ym}_{ed_ver}",
         )
+        ed_fix_total = int(ed_fix["금액"].apply(clean_int).sum()) if ed_fix is not None and not ed_fix.empty else init_b
+        ed_fix_done = int(ed_fix[ed_fix["결제완료"] == True]["금액"].apply(clean_int).sum()) if ed_fix is not None and not ed_fix.empty else 0
+        ed_fix_remain = ed_fix_total - ed_fix_done
+        st.markdown(
+            f"""
+            <div class="grid-sum-bar slate">
+                <div>
+                    <span style="font-weight:800;">[B. 공통 고정비 합계]</span>&nbsp;&nbsp;
+                    완료: {ed_fix_done:,}원 &nbsp;|&nbsp; 미완료: {ed_fix_remain:,}원
+                </div>
+                <div class="grid-sum-val">소계 {ed_fix_total:,}원</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
     with col_mgmt:
-        df_mgmt = work_entries[work_entries["대분류"] == "관리비"].copy().reset_index(drop=True)
         render_section_banner(
             "C. 관리비 · 세금",
-            badge=f"소계 {int(df_mgmt['금액'].sum()):,}원",
+            badge=f"소계 {init_c:,}원",
             subtitle="4대보험(10일) · 전기(5일) · 수도(말일) · 가스(26일) · 세금",
             accent="amber",
         )
@@ -493,12 +591,26 @@ with tab_input:
             },
             key=f"ed_mgmt_{selected_ym}_{ed_ver}",
         )
+        ed_mgmt_total = int(ed_mgmt["금액"].apply(clean_int).sum()) if ed_mgmt is not None and not ed_mgmt.empty else init_c
+        ed_mgmt_done = int(ed_mgmt[ed_mgmt["결제완료"] == True]["금액"].apply(clean_int).sum()) if ed_mgmt is not None and not ed_mgmt.empty else 0
+        ed_mgmt_remain = ed_mgmt_total - ed_mgmt_done
+        st.markdown(
+            f"""
+            <div class="grid-sum-bar amber">
+                <div>
+                    <span style="font-weight:800;">[C. 관리비·세금 합계]</span>&nbsp;&nbsp;
+                    납부완료: {ed_mgmt_done:,}원 &nbsp;|&nbsp; 미납: {ed_mgmt_remain:,}원
+                </div>
+                <div class="grid-sum-val">소계 {ed_mgmt_total:,}원</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
     # 섹션 D: 선결제 / 수시결제
-    df_pre = work_entries[work_entries["결제방식"] == "선결제/수시"].copy().reset_index(drop=True)
     render_section_banner(
         "D. 선결제 · 수시결제 (네이버 · 쿠팡 · 마트 · 소모품 · 광고비)",
-        badge=f"소계 {int(df_pre['금액'].sum()):,}원",
+        badge=f"소계 {init_d:,}원",
         subtitle="2번 탭 [통장·카드·쇼핑 자동분류]에서 엑셀을 올리면 금액과 결제 횟수가 자동 합산됩니다.",
         accent="blue",
     )
@@ -514,6 +626,21 @@ with tab_input:
             "횟수": st.column_config.NumberColumn("횟수", format="%d회", step=1, min_value=0),
         },
         key=f"ed_pre_{selected_ym}_{ed_ver}",
+    )
+    ed_pre_total = int(ed_pre["금액"].apply(clean_int).sum()) if ed_pre is not None and not ed_pre.empty else init_d
+    ed_pre_count = int(ed_pre["횟수"].apply(clean_int).sum()) if ed_pre is not None and not ed_pre.empty else 0
+    st.markdown(
+        f"""
+        <div class="grid-sum-bar blue">
+            <div>
+                <span style="font-weight:800;">[D. 선결제·수시결제 합계]</span>&nbsp;&nbsp;
+                총 결제 횟수: <span style="font-weight:700;">{ed_pre_count:,}회</span> 
+                <span style="font-size:0.75rem; color:#1E40AF;">({len(df_pre)}개 항목)</span>
+            </div>
+            <div class="grid-sum-val">소계 {ed_pre_total:,}원</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
     # 섹션 E & F: 기타지출 + 고기 단가/총량(kg)
@@ -538,6 +665,19 @@ with tab_input:
             },
             key=f"ed_misc_{selected_ym}_{ed_ver}",
         )
+        ed_misc_total = int(ed_misc["금액"].apply(clean_int).sum()) if ed_misc is not None and not ed_misc.empty else misc_sum
+        st.markdown(
+            f"""
+            <div class="grid-sum-bar rose">
+                <div>
+                    <span style="font-weight:800;">[E. 기타지출 합계]</span>&nbsp;&nbsp;
+                    총 <span style="font-weight:700;">{len(ed_misc) if ed_misc is not None else 0}건</span> 지출
+                </div>
+                <div class="grid-sum-val">소계 {ed_misc_total:,}원</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
     with col_meat:
         tot_kg = round(float(work_meat["총량(kg)"].apply(clean_float).sum()), 2) if not work_meat.empty else 0.0
@@ -558,6 +698,27 @@ with tab_input:
             },
             key=f"ed_meat_{selected_ym}_{ed_ver}",
         )
+
+    # A~E 지출 실시간 종합 합계 요약 배너
+    all_live_total = ed_eom_total + ed_fix_total + ed_mgmt_total + ed_pre_total + ed_misc_total
+    st.markdown(
+        f"""
+        <div style="background:#F8FAFC; border:1px solid #CBD5E1; border-radius:10px; padding:12px 18px; margin: 18px 0 10px 0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div style="font-size:0.86rem; color:#334155;">
+                <b style="color:#0F172A; font-size:0.92rem;">📊 [A~E 그리드별 지출 종합 합계]</b>&nbsp;&nbsp;
+                <span style="color:#059669; font-weight:700;">A. 말일 {ed_eom_total:,}원</span> &nbsp;+&nbsp;
+                <span style="color:#475569; font-weight:700;">B. 고정비 {ed_fix_total:,}원</span> &nbsp;+&nbsp;
+                <span style="color:#D97706; font-weight:700;">C. 관리비 {ed_mgmt_total:,}원</span> &nbsp;+&nbsp;
+                <span style="color:#2563EB; font-weight:700;">D. 수시 {ed_pre_total:,}원</span> &nbsp;+&nbsp;
+                <span style="color:#E11D48; font-weight:700;">E. 기타 {ed_misc_total:,}원</span>
+            </div>
+            <div style="font-size:1.18rem; font-weight:800; color:#0F172A;">
+                A~E 총 지출: <span style="color:#2563EB;">{all_live_total:,}원</span>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     # 편집 결과를 하나의 entries DataFrame으로 재조합하는 헬퍼
     def _collect_edited_entries() -> pd.DataFrame:
