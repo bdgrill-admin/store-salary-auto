@@ -27,6 +27,7 @@ from settlement_utils import (
     clean_int,
     normalize_ym,
     MEAT_MENU_SPECS,
+    build_meat_cost_trend_df,
 )
 
 STORES = load_all_stores()
@@ -56,6 +57,7 @@ db_id = store_cfg.get("db_id", "")
 df_menu = load_menu_history(db_id)
 bundle = load_settlement_bundle(db_id)
 df_meat = bundle.get("meat", pd.DataFrame())
+df_meat_trend = build_meat_cost_trend_df(df_meat, df_menu_history=df_menu)
 
 # 최신 고기 매입 단가 맵 추출 (가장 최근 정산월 기준)
 latest_meat_prices = {}
@@ -107,21 +109,57 @@ st.markdown(
 # 3. 3개 탭 구성
 # =========================================================================
 tab1, tab2, tab3 = st.tabs([
-    "1. 🥩 고기 메뉴 & 원가·마진 시뮬레이터",
+    "1. 🥩 고기 원가변동 추이 & 시뮬레이터",
     "2. 📜 판매가 변경 등록 & 히스토리",
     "3. 🍲 전체 메뉴판 마스터 (식사/주류 포함)",
 ])
 
 
 # -------------------------------------------------------------------------
-# TAB 1: 고기 메뉴 & 원가율 마진 시뮬레이터
+# TAB 1: 고기 원가변동 추이 & 시뮬레이터
 # -------------------------------------------------------------------------
 with tab1:
+    # ---------------------------------------------------------------------
+    # 첫번째 항목: 고기 부위별 원가변동 추이
+    # ---------------------------------------------------------------------
     render_section_banner(
-        "A. 부위별 1인분 적정 판매가 & 마진율 시뮬레이터",
+        "A. 고기 부위별 원가변동 추이 (원가변동 시트 자동화)",
+        badge="1인분 기준 원가율(%)",
+        subtitle="삼겹·목살·갈매기·가브리·꼬들·늑간(180g), 항정(160g) 월별 매입단가 및 판매가 대비 원가율",
+        accent="emerald",
+    )
+    if df_meat_trend.empty:
+        st.info("저장된 고기 단가 데이터가 없습니다.")
+    else:
+        ratio_cols = [c for c in df_meat_trend.columns if c.endswith("_원가율(%)")]
+        if ratio_cols:
+            chart_mt = df_meat_trend.set_index("정산월")[ratio_cols].rename(
+                columns=lambda c: c.replace("_원가율(%)", "")
+            )
+            st.line_chart(chart_mt, height=260)
+        mt_col_cfg = {}
+        for c in df_meat_trend.columns:
+            if c.endswith("_단가") or c.endswith("_원가") or c.endswith("_판매가"):
+                mt_col_cfg[c] = st.column_config.NumberColumn(c, format="%,d원")
+            elif c.endswith("_원가율(%)"):
+                mt_col_cfg[c] = st.column_config.NumberColumn(c.replace("(%)", ""), format="%.1f%%")
+        st.dataframe(
+            df_meat_trend.sort_values("정산월", ascending=False),
+            use_container_width=True,
+            hide_index=True,
+            column_config=mt_col_cfg,
+        )
+
+    st.markdown("---")
+
+    # ---------------------------------------------------------------------
+    # 두번째 항목: 1인분 적정 판매가 & 마진율 시뮬레이터
+    # ---------------------------------------------------------------------
+    render_section_banner(
+        "B. 부위별 1인분 적정 판매가 & 마진율 시뮬레이터",
         badge="실시간 원가율 계산",
         subtitle="최근 매입단가(kg)를 기준으로 1인분 판매가별 원가율과 마진액을 즉시 예측합니다.",
-        accent="emerald",
+        accent="blue",
     )
 
     sim_col1, sim_col2 = st.columns([1.2, 1.8], gap="large")
@@ -204,10 +242,10 @@ with tab1:
 
     st.markdown("---")
     render_section_banner(
-        "B. 현재 적용 중인 고기 메뉴 목록 (적용중)",
+        "C. 현재 적용 중인 고기 메뉴 목록 (적용중)",
         badge=f"{len(meat_active)}종",
         subtitle="현재 매장에서 판매 중인 고기 메뉴의 기준 중량과 판매가입니다.",
-        accent="blue",
+        accent="indigo",
     )
     if not meat_active.empty:
         disp_meat = meat_active[["메뉴ID", "메뉴명", "매칭부위", "중량g", "판매가", "적용시작월", "메모"]].copy()
