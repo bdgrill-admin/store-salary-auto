@@ -1068,8 +1068,13 @@ with tab_dash:
             "고기량(kg)", "총지출(인건비제외)", "인건비", "순이익",
             "고기+식자재율(%)", "인건비율(%)", "영업이익률(%)",
         ]
+        # 누락 가능한 신규 컬럼 안전 보완 (런타임 캐시/모듈 불일치 대비)
+        for c in disp_cols:
+            if c not in df_summary.columns:
+                df_summary[c] = 0
+        valid_disp_cols = [c for c in disp_cols if c in df_summary.columns]
         st.dataframe(
-            df_summary[disp_cols].sort_values("정산월", ascending=False),
+            df_summary[valid_disp_cols].sort_values("정산월", ascending=False) if not df_summary.empty else df_summary,
             use_container_width=True,
             hide_index=True,
             column_config={

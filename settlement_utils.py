@@ -1063,12 +1063,21 @@ def build_monthly_summary_df(
             "BEP달성률(%)": bep_achieve_pct,
         })
 
-    df_sum = pd.DataFrame(rows)
+    expected_cols = [
+        "정산월", "매출", "매출증감", "공통고정비", "관리비세금", "변동매입", "기타지출",
+        "총지출(인건비제외)", "고기값", "고기값증감", "식자재", "식자재증감",
+        "고기량(kg)", "고기량증감(kg)", "인건비탭", "인건비", "순이익",
+        "고기+식자재율(%)", "인건비율(%)", "영업이익률(%)", "손익분기매출", "BEP달성률(%)"
+    ]
+    df_sum = pd.DataFrame(rows) if rows else pd.DataFrame(columns=expected_cols)
     if not df_sum.empty:
         df_sum["매출증감"] = df_sum["매출"].diff().fillna(0).astype(int)
         df_sum["고기값증감"] = df_sum["고기값"].diff().fillna(0).astype(int)
         df_sum["식자재증감"] = df_sum["식자재"].diff().fillna(0).astype(int)
         df_sum["고기량증감(kg)"] = df_sum["고기량(kg)"].diff().fillna(0.0).round(2)
+    for col in expected_cols:
+        if col not in df_sum.columns:
+            df_sum[col] = 0
     return df_sum
 
 
