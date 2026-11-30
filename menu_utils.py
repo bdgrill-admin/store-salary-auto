@@ -35,8 +35,8 @@ def get_default_menu_history_df() -> pd.DataFrame:
         ("M06", "구이", "꼬들살", "꼬들살", 180, 18000, "24.01", "99.12", "TRUE", "별미 특수부위"),
         ("M07", "구이", "늑간살", "늑간살", 180, 19000, "24.01", "99.12", "TRUE", "갈비살 특수부위"),
         ("M08", "구이", "양념갈비", "돼지갈비", 300, 20000, "24.01", "99.12", "TRUE", "특제 양념구이"),
-        ("M09", "세트", "특숙성삼겹세트", "삼겹살", 500, 49000, "24.01", "99.12", "TRUE", "2~3인 세트"),
-        ("M10", "세트", "특수모듬세트", "가브리살", 500, 51000, "24.01", "99.12", "TRUE", "특수부위 3종 모듬"),
+        ("M09", "세트", "특숙성삼겹세트", "-", 500, 49000, "24.01", "99.12", "TRUE", "2~3인 세트"),
+        ("M10", "세트", "특수모듬세트", "-", 500, 51000, "24.01", "99.12", "TRUE", "특수부위 3종 모듬"),
         ("M11", "더하기", "제주젓갈볶음밥", "-", 0, 9000, "24.01", "99.12", "TRUE", "식사 1순위"),
         ("M12", "더하기", "등뼈김치찌개", "-", 0, 9000, "24.01", "99.12", "TRUE", "묵은지 찌개"),
         ("M13", "더하기", "명태회비빔막국수", "-", 0, 6000, "24.01", "99.12", "TRUE", "별미 막국수"),
@@ -214,10 +214,16 @@ def get_meat_price_and_weight(
     norm_ym = normalize_ym(ym)
     clean_part = str(part_name).strip()
 
-    # 1차: 매칭부위 정확 매칭
-    sub = df_menu_history[df_menu_history["매칭부위"] == clean_part]
+    # 1순위: '구이' 카테고리 우선 탐색 (세트 메뉴 제외)
+    gui_df = df_menu_history[df_menu_history["카테고리"] == "구이"] if "카테고리" in df_menu_history.columns else df_menu_history
+    sub = gui_df[gui_df["매칭부위"] == clean_part] if not gui_df.empty else pd.DataFrame()
+    if sub.empty and not gui_df.empty:
+        sub = gui_df[gui_df["메뉴명"].str.contains(clean_part, na=False)]
+
+    # 2순위: 전체 메뉴 중 매칭
     if sub.empty:
-        # 2차: 메뉴명 부분 매칭
+        sub = df_menu_history[df_menu_history["매칭부위"] == clean_part]
+    if sub.empty:
         sub = df_menu_history[df_menu_history["메뉴명"].str.contains(clean_part, na=False)]
 
     if sub.empty:
