@@ -1034,6 +1034,14 @@ def build_monthly_summary_df(
         labor_cost = int(payroll_map.get(pay_ym, {}).get("총인건비", 0))
         net_profit = sales - total_expense - labor_cost if sales > 0 else 0
 
+        # 손익분기점 (BEP) 계산: 고정비(공통+관리비+인건비) / 한계이익률(1 - 변동비율)
+        fc_m = fixed_cost + mgmt_cost + labor_cost
+        vc_m = meat_cost + food_cost
+        vc_ratio_m = (vc_m / sales) if (sales > 0 and vc_m < sales) else 0.30
+        cm_ratio_m = max(0.1, 1.0 - vc_ratio_m)
+        bep_m = int(round(fc_m / cm_ratio_m)) if (fc_m > 0 and cm_ratio_m > 0) else 0
+        bep_achieve_pct = round((sales / bep_m * 100), 1) if bep_m > 0 else 0.0
+
         rows.append({
             "정산월": ym,
             "매출": sales,
@@ -1051,6 +1059,8 @@ def build_monthly_summary_df(
             "고기+식자재율(%)": round((meat_cost + food_cost) / sales * 100, 1) if sales > 0 else 0.0,
             "인건비율(%)": round(labor_cost / sales * 100, 1) if (sales > 0 and labor_cost > 0) else 0.0,
             "영업이익률(%)": round(net_profit / sales * 100, 1) if (sales > 0 and labor_cost > 0) else 0.0,
+            "손익분기매출": bep_m,
+            "BEP달성률(%)": bep_achieve_pct,
         })
 
     df_sum = pd.DataFrame(rows)
