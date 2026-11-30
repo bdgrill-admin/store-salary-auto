@@ -1081,7 +1081,7 @@ def build_monthly_summary_df(
     return df_sum
 
 
-def build_meat_cost_trend_df(df_meat: pd.DataFrame) -> pd.DataFrame:
+def build_meat_cost_trend_df(df_meat: pd.DataFrame, df_menu_history: pd.DataFrame | None = None) -> pd.DataFrame:
     """원가변동 시트용: 월별 부위별 kg단가 · 1인분 원가 · 원가율(%) 테이블."""
     if df_meat is None or df_meat.empty:
         return pd.DataFrame()
@@ -1096,8 +1096,22 @@ def build_meat_cost_trend_df(df_meat: pd.DataFrame) -> pd.DataFrame:
             if part == "돼지갈비" and part not in pmap:
                 continue
             kg_p = pmap.get(part, 0)
-            unit_cost = int(round(kg_p * sp["중량g"] / 1000.0)) if kg_p > 0 else 0
-            ratio = round(unit_cost / sp["판매가"] * 100.0, 1) if (unit_cost > 0 and sp["판매가"] > 0) else 0.0
+
+            # 판매가 히스토리 연동
+            if df_menu_history is not None and not df_menu_history.empty:
+                try:
+                    from menu_utils import get_meat_price_and_weight
+                    w_g, s_price = get_meat_price_and_weight(
+                        df_menu_history, part, ym, fallback_weight=sp["중량g"], fallback_price=sp["판매가"]
+                    )
+                except Exception:
+                    w_g, s_price = sp["중량g"], sp["판매가"]
+            else:
+                w_g, s_price = sp["중량g"], sp["판매가"]
+
+            unit_cost = int(round(kg_p * w_g / 1000.0)) if kg_p > 0 else 0
+            ratio = round(unit_cost / s_price * 100.0, 1) if (unit_cost > 0 and s_price > 0) else 0.0
+            rec[f"{part}_판매가"] = s_price
             rec[f"{part}_단가"] = kg_p
             rec[f"{part}_원가"] = unit_cost
             rec[f"{part}_원가율(%)"] = ratio

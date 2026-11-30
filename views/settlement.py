@@ -849,7 +849,12 @@ with tab_input:
         df_sum_dl = build_monthly_summary_df(
             df_entries_all, df_misc_all, df_meat_all, sales_map, payroll_map, payroll_offset_next_month=pay_offset
         )
-        df_mt_dl = build_meat_cost_trend_df(df_meat_all)
+        try:
+            from menu_utils import load_menu_history
+            df_menu_hist = load_menu_history(store_cfg.get("db_id", ""))
+        except Exception:
+            df_menu_hist = None
+        df_mt_dl = build_meat_cost_trend_df(df_meat_all, df_menu_history=df_menu_hist)
         xlsx_bytes = build_settlement_excel(
             store_name=selected_store,
             ym=selected_ym,
@@ -1040,7 +1045,12 @@ with tab_dash:
     df_summary = build_monthly_summary_df(
         df_entries_all, df_misc_all, df_meat_all, sales_map, payroll_map, payroll_offset_next_month=pay_offset
     )
-    df_meat_trend = build_meat_cost_trend_df(df_meat_all)
+    try:
+        from menu_utils import load_menu_history
+        df_menu_hist = load_menu_history(store_cfg.get("db_id", ""))
+    except Exception:
+        df_menu_hist = None
+    df_meat_trend = build_meat_cost_trend_df(df_meat_all, df_menu_history=df_menu_hist)
 
     render_section_banner(
         "월별 종합 손익 · 원가율 추이 (종합 시트 자동화)",
@@ -1113,7 +1123,7 @@ with tab_dash:
             st.line_chart(chart_mt, height=260)
         mt_col_cfg = {}
         for c in df_meat_trend.columns:
-            if c.endswith("_단가") or c.endswith("_원가"):
+            if c.endswith("_단가") or c.endswith("_원가") or c.endswith("_판매가"):
                 mt_col_cfg[c] = st.column_config.NumberColumn(c, format="%,d원")
             elif c.endswith("_원가율(%)"):
                 mt_col_cfg[c] = st.column_config.NumberColumn(c.replace("(%)", ""), format="%.1f%%")
