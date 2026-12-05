@@ -373,8 +373,8 @@ with st.form("settings_main_form"):
             )
             in_pay_excluded_senders = st.text_input(
                 "계좌입금 알림 제외 입금자명 (대표 본인 이체 등 제외, 여러 명이면 쉼표 , 로 구분)",
-                value=current_cfg.get("payment_excluded_senders", "이용석"),
-                placeholder="예: 이용석, 분당그릴",
+                value=current_cfg.get("payment_excluded_senders", "이용석, 박종현, 윤대관"),
+                placeholder="예: 이용석, 박종현, 윤대관",
             )
             st.caption(
                 f"💡 MacroDroid 웹훅 전송 시 `dbId`에 현재 지점 시트 ID (`{store_cfg['db_id']}`)와 위 보안키를 입력하면 "

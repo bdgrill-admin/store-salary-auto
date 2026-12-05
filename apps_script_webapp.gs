@@ -196,7 +196,7 @@ function handlePaymentAlert_(data) {
   var excludedRaw =
     cfg.payment_excluded_senders !== undefined
       ? String(cfg.payment_excluded_senders)
-      : "이용석";
+      : "이용석, 박종현, 윤대관";
   if (!isChak && isExcludedSender_(detail, safeText, excludedRaw)) {
     return { ok: true, skipped: "excluded_sender", detail: detail };
   }
