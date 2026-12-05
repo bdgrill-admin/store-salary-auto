@@ -278,6 +278,24 @@ def mins_to_hm(total_mins: int) -> str:
     return f"{total_mins // 60:02d}:{total_mins % 60:02d}"
 
 
+def hm_to_mins(hm_val, dec_fallback: float = 0.0) -> int:
+    if hm_val is not None and not pd.isna(hm_val):
+        s = str(hm_val).strip()
+        if ":" in s:
+            parts = s.split(":")
+            try:
+                return int(parts[0]) * 60 + int(parts[1])
+            except ValueError:
+                pass
+        m_kor = re.search(r"(?:(\d+)\s*시간)?\s*(?:(\d+)\s*분)?", s)
+        if m_kor and (m_kor.group(1) or m_kor.group(2)):
+            return int(m_kor.group(1) or 0) * 60 + int(m_kor.group(2) or 0)
+    try:
+        return int(round(float(dec_fallback) * 60))
+    except (ValueError, TypeError):
+        return 0
+
+
 def mins_to_korean(total_mins: int) -> str:
     return f"{total_mins // 60}시간 {total_mins % 60}분"
 
@@ -990,6 +1008,13 @@ if not df_emp.empty:
 if not df_att.empty:
     df_att["날짜_dt"] = pd.to_datetime(df_att["날짜"], errors="coerce").dt.date
     df_att["총시간(소수)"] = pd.to_numeric(df_att["총시간(소수)"], errors="coerce").fillna(0.0)
+    if "총시간(h:m)" in df_att.columns:
+        df_att["총분"] = [
+            hm_to_mins(hm, dec)
+            for hm, dec in zip(df_att["총시간(h:m)"], df_att["총시간(소수)"])
+        ]
+    else:
+        df_att["총분"] = (df_att["총시간(소수)"] * 60).round().astype(int)
 
 # 확정된 주간 스케줄 기준 선택 날짜 출근 예정자 표시 (등록된 날에만 컴팩트 1줄 표시)
 if df_sched is not None and not df_sched.empty and "주차" in df_sched.columns and "구분" in df_sched.columns:
@@ -1037,8 +1062,8 @@ day_df = pd.DataFrame()
 day_tot_mins = 0
 if not df_att.empty and "날짜" in df_att.columns:
     day_df = df_att[df_att["날짜"] == date_str].copy().reset_index(drop=True)
-    if not day_df.empty and "총시간(소수)" in day_df.columns:
-        day_tot_mins = int(round(day_df["총시간(소수)"].sum() * 60))
+    if not day_df.empty and "총분" in day_df.columns:
+        day_tot_mins = int(day_df["총분"].sum())
 
 day_badge = f"출근 {len(day_df)}명 · {mins_to_korean(day_tot_mins)}" if not day_df.empty else "출근 0명"
 render_section_banner(
@@ -1350,7 +1375,7 @@ with right_col:
             if not df_att.empty and "이름" in df_att.columns:
                 emp_all = df_att[df_att["이름"] == real_emp_name]
                 m_df = emp_all[(emp_all["날짜_dt"] >= m_start) & (emp_all["날짜_dt"] <= m_end)]
-                m_mins = int(round(m_df["총시간(소수)"].sum() * 60))
+                m_mins = int(m_df["총분"].sum()) if "총분" in m_df.columns else 0
                 work_days = m_df["날짜"].nunique() if not m_df.empty else 0
 
                 st.markdown(
