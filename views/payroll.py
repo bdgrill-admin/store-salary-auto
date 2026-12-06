@@ -180,6 +180,50 @@ def format_ssn(ssn_str):
     return str(ssn_str).strip()
 
 
+def parse_reg_change_amount_info(gubun_str: str, unit_str: str, memo_str: str, hours_per_day: float = 8.0):
+    """정규직 근태변동 행에서 부호(+1/-1/0), 환산 일수, 표시용 단위 라벨, 시간 누락 여부를 반환합니다."""
+    g = str(gubun_str or "").strip()
+    u = str(unit_str or "").strip()
+    m = str(memo_str or "").strip()
+
+    if "대체" in g:
+        sign = 0
+        short_g = "대체휴무"
+    elif any(k in g for k in ("기타", "결근", "차감", "휴무", "➖", "-")):
+        sign = -1
+        short_g = "기타휴무"
+    else:
+        sign = 1
+        short_g = "추가출근"
+
+    missing_hour_num = False
+    if "시간" in u:
+        target_txt = u if re.search(r"\d", u) else m
+        m_hm = re.search(r"(\d+)\s*시간\s*(\d+)\s*분", target_txt)
+        m_h = re.search(r"(\d+(?:\.\d+)?)\s*시간", target_txt)
+        if m_hm:
+            hrs = int(m_hm.group(1)) + int(m_hm.group(2)) / 60.0
+        elif m_h:
+            hrs = float(m_h.group(1))
+        else:
+            m_any = re.search(r"(\d+(?:\.\d+)?)", u)
+            if m_any:
+                hrs = float(m_any.group(1))
+            else:
+                hrs = 0.0
+                if sign != 0:
+                    missing_hour_num = True
+        equiv_days = hrs / float(hours_per_day) if hours_per_day > 0 else 0.0
+        unit_label = f"{hrs:g}시간" if hrs > 0 else "시간미기재"
+    else:
+        m_d = re.search(r"(\d+(?:\.\d+)?)", u)
+        days = float(m_d.group(1)) if m_d else 1.0
+        equiv_days = days
+        unit_label = f"{days:g}일"
+
+    return sign, equiv_days, unit_label, short_g, missing_hour_num
+
+
 # =========================================================================
 # 1. 관리자 보안 로그인 잠금 ('환경설정' 비밀번호 및 매니저 허용 여부 연동)
 # =========================================================================
@@ -265,16 +309,20 @@ def fetch_and_calculate_salary(
     ongoing_pending_cnt = 0
 
     att_rows = values_map.get("통합근태DB", [])
+    att_detail_records = []
+    weekdays_kr = ["월", "화", "수", "목", "금", "토", "일"]
     if len(att_rows) >= 2:
         headers = [c.strip() for c in att_rows[0]]
         col_idx = {h: i for i, h in enumerate(headers) if h}
 
         d_i = col_idx.get("날짜", 0)
         n_i = col_idx.get("이름", 1)
+        t_i = col_idx.get("근무타임", 2)
         s_i = col_idx.get("시작시간", 3)
         e_i = col_idx.get("종료시간", 4)
         hm_i = col_idx.get("총시간(h:m)", 5)
         app_i = col_idx.get("매니저확인", 7)
+        memo_i = col_idx.get("비고", 8)
 
         emp_mins = {}
         emp_dates = {}
@@ -309,11 +357,29 @@ def fetch_and_calculate_salary(
                     continue
 
                 period_all_mins[emp_name] = period_all_mins.get(emp_name, 0) + mins
+                s_t = r[s_i].strip() if len(r) > s_i else ""
+                e_t = r[e_i].strip() if len(r) > e_i else ""
+                t_val = r[t_i].strip() if len(r) > t_i else ""
+                m_note = r[memo_i].strip() if len(r) > memo_i else ""
+                clean_note = " / ".join(
+                    [ln.strip() for ln in m_note.splitlines() if ln.strip() and "매니저 승인 완료" not in ln and "매니저 확인 완료" not in ln]
+                )
+
+                att_detail_records.append({
+                    "실근무자": emp_name,
+                    "날짜": d_obj.strftime("%Y-%m-%d"),
+                    "일자(요일)": f"{d_obj.strftime('%m-%d')} ({weekdays_kr[d_obj.weekday()]})",
+                    "구분": t_val,
+                    "출퇴근시간": f"{s_t} ~ {e_t}" if (s_t or e_t) else "",
+                    "근무시간": minutes_to_hhmm(mins),
+                    "분": mins,
+                    "승인여부": is_checked,
+                    "매니저확인": "✓ 승인완료" if is_checked else "🚨 미승인(제외)",
+                    "비고": clean_note,
+                })
 
                 if not is_checked:
                     period_pending_cnt += 1
-                    s_t = r[s_i].strip() if len(r) > s_i else ""
-                    e_t = r[e_i].strip() if len(r) > e_i else ""
                     warnings.append(
                         f"🚨 [{emp_name}] {d_obj.strftime('%m-%d')} ({s_t}~{e_t}, {hm_val}): **매니저 미확인 상태 (급여 집계 제외됨)**"
                     )
@@ -345,6 +411,7 @@ def fetch_and_calculate_salary(
     part_records = parse_tab_records("파트타임")
     part_list = []
     processed_lookup_names = set()
+    lookup_to_report_meta = {}
 
     period_all_gross, period_all_net, period_approved_net = 0, 0, 0
     ongoing_all_gross, ongoing_all_net, ongoing_approved_net = 0, 0, 0
@@ -360,6 +427,10 @@ def fetch_and_calculate_salary(
 
         wage = clean_int(rec.get("시급", 0))
         processed_lookup_names.add(lookup_name)
+        lookup_to_report_meta[lookup_name] = {
+            "report_name": report_name,
+            "wage": wage,
+        }
 
         # 선택 기간 실시간 합계 (미승인 포함)
         p_all_m = period_all_mins.get(lookup_name, 0)
@@ -433,8 +504,10 @@ def fetch_and_calculate_salary(
                 "이메일": "",
             })
 
+    REG_HOURS_PER_DAY = 8.0
     ins_records = parse_tab_records("정규직")
-    ins_list = []
+    reg_calc_pay_map = {}
+    ins_base_rows = []
     for rec in ins_records:
         name = str(rec.get("이름", "")).strip()
         status = str(rec.get("상태", "재직")).strip()
@@ -447,6 +520,70 @@ def fetch_and_calculate_salary(
         if tax_val == 0 and contract_pay > 0 and 0 < old_net < contract_pay:
             tax_val = contract_pay - old_net
         calc_pay = max(0, contract_pay - tax_val) if contract_pay > 0 else old_net
+        reg_calc_pay_map[name] = calc_pay
+        ins_base_rows.append((name, rec, contract_pay, tax_val, calc_pay))
+
+    # 해당 정산 기간(start_date ~ end_date)의 정규직 특근/휴무 변동 내역 필터링 및 자동 금액 산정
+    # 1일 특근/차감 기준액 = 계산급여(세후) × 12 ÷ 365 (원 미만 절사), 시간단위 = 1일 기준액 ÷ 8시간 × 시간
+    reg_changes_list = []
+    reg_auto_equiv_days = {}
+    reg_auto_reasons = {}
+    if reg_change_tab:
+        raw_rc = parse_tab_records(reg_change_tab, req_col="발생일")
+        for r in raw_rc:
+            d_obj = parse_sheet_date(r.get("발생일", ""))
+            if d_obj and start_date <= d_obj <= end_date:
+                emp_nm = str(r.get("이름", "")).strip()
+                gubun_s = str(r.get("구분", "")).strip()
+                unit_s = str(r.get("일수_시간", "")).strip()
+                memo_s = str(r.get("상세메모", "")).strip()
+                status_s = str(r.get("정산반영여부", "대기") or "대기").strip()
+
+                sign, equiv_days, unit_lbl, short_g, missing_hr = parse_reg_change_amount_info(
+                    gubun_s, unit_s, memo_s, hours_per_day=REG_HOURS_PER_DAY
+                )
+                if missing_hr:
+                    warnings.append(
+                        f"⚠️ [정규직 {emp_nm}] {d_obj.strftime('%m-%d')} '{gubun_s}' 시간단위 기록에 시간 숫자가 없어 0원으로 계산되었습니다. 사유란 또는 단위를 확인해 주세요."
+                    )
+
+                emp_calc_pay = reg_calc_pay_map.get(emp_nm, 0)
+                emp_daily_pay = int((emp_calc_pay * 12) // 365) if emp_calc_pay > 0 else 0
+                item_est_amt = sign * int(emp_daily_pay * equiv_days)
+
+                if emp_nm:
+                    reg_auto_equiv_days[emp_nm] = reg_auto_equiv_days.get(emp_nm, 0.0) + (sign * equiv_days)
+                    # 사유 요약 문구 생성 (메모에서 중복된 '4시간' 등은 깔끔하게 유지)
+                    memo_clean = re.sub(r"[/·\s]*\d+(?:\.\d+)?\s*시간\s*$", "", memo_s).strip(" /·")
+                    note_part = f"({memo_clean})" if memo_clean else ""
+                    reg_auto_reasons.setdefault(emp_nm, []).append((
+                        d_obj.strftime("%Y-%m-%d"),
+                        f"{d_obj.strftime('%m/%d')} {short_g} {unit_lbl}{note_part}",
+                    ))
+
+                reg_changes_list.append({
+                    "발생일": d_obj.strftime("%Y-%m-%d"),
+                    "이름": emp_nm,
+                    "구분": gubun_s,
+                    "적용단위": unit_lbl,
+                    "산정금액": f"{item_est_amt:+,}원" if sign != 0 else "0원 (대체)",
+                    "사유 및 정산 메모": memo_s,
+                    "반영여부": status_s,
+                })
+
+    ins_list = []
+    for name, rec, contract_pay, tax_val, calc_pay in ins_base_rows:
+        daily_pay = int((calc_pay * 12) // 365) if calc_pay > 0 else 0
+        net_equiv = reg_auto_equiv_days.get(name, 0.0)
+        if abs(net_equiv) > 1e-9 and daily_pay > 0:
+            s_dir = 1 if net_equiv >= 0 else -1
+            auto_var_pay = s_dir * int(abs(net_equiv) * daily_pay)
+        else:
+            auto_var_pay = 0
+
+        sorted_rsns = [txt for _, txt in sorted(reg_auto_reasons.get(name, []), key=lambda x: x[0])]
+        auto_var_rsn = ", ".join(sorted_rsns)
+        in_pay = max(0, calc_pay + auto_var_pay)
 
         ins_list.append({
             "이름": name,
@@ -456,33 +593,32 @@ def fetch_and_calculate_salary(
             "계약급여": contract_pay,
             "제세금": tax_val,
             "계산급여": calc_pay,
-            "변동급여": 0,
-            "변동급여사유": "",
-            "입금급여": calc_pay,
+            "변동급여": auto_var_pay,
+            "변동급여사유": auto_var_rsn,
+            "입금급여": in_pay,
             "비고": str(rec.get("메모", "") or rec.get("비고", "")).strip(),
             "텔레그램ID": str(rec.get("텔레그램ID", "")).strip(),
             "이메일": str(rec.get("이메일", "")).strip(),
         })
 
-    # 해당 정산 기간(start_date ~ end_date)의 정규직 특근/휴무 변동 내역 필터링
-    reg_changes_list = []
-    if reg_change_tab:
-        raw_rc = parse_tab_records(reg_change_tab, req_col="발생일")
-        for r in raw_rc:
-            d_obj = parse_sheet_date(r.get("발생일", ""))
-            if d_obj and start_date <= d_obj <= end_date:
-                reg_changes_list.append({
-                    "발생일": d_obj.strftime("%Y-%m-%d"),
-                    "이름": str(r.get("이름", "")).strip(),
-                    "구분": str(r.get("구분", "")).strip(),
-                    "단위": str(r.get("일수_시간", "")).strip(),
-                    "사유 및 정산 메모": str(r.get("상세메모", "")).strip(),
-                    "반영여부": str(r.get("정산반영여부", "대기") or "대기").strip(),
-                    "등록일시": str(r.get("등록일시", "")).strip(),
-                })
     df_reg_changes = pd.DataFrame(reg_changes_list)
     if not df_reg_changes.empty:
         df_reg_changes = df_reg_changes.sort_values(["발생일", "이름"], ascending=[True, True]).reset_index(drop=True)
+
+    # 파트타임 인별 상세 근로내역에 예금주명/시급 매핑
+    for d_rec in att_detail_records:
+        lk_nm = d_rec["실근무자"]
+        meta = lookup_to_report_meta.get(lk_nm, {"report_name": lk_nm, "wage": 0})
+        r_nm = meta["report_name"]
+        w_val = meta["wage"]
+        d_rec["이름"] = r_nm
+        d_rec["표시이름"] = f"{r_nm} (실근무: {lk_nm})" if r_nm != lk_nm else r_nm
+        d_rec["시급"] = w_val
+        d_rec["일환산급여"] = int(round(w_val * (d_rec["분"] / 60.0))) if w_val > 0 else 0
+
+    df_att_details = pd.DataFrame(att_detail_records)
+    if not df_att_details.empty:
+        df_att_details = df_att_details.sort_values(["날짜", "출퇴근시간", "이름"], ascending=[True, True, True]).reset_index(drop=True)
 
     realtime_info = {
         "period_all_gross": period_all_gross,
@@ -493,6 +629,7 @@ def fetch_and_calculate_salary(
         "ongoing_all_net": ongoing_all_net,
         "ongoing_approved_net": ongoing_approved_net,
         "ongoing_pending_cnt": ongoing_pending_cnt,
+        "df_att_details": df_att_details,
     }
     return pd.DataFrame(ins_list), pd.DataFrame(part_list), warnings, df_reg_changes, realtime_info
 
@@ -1027,6 +1164,9 @@ with tab_calc:
         with ctrl_2:
             if st.button("시트 새로고침", use_container_width=True):
                 st.cache_data.clear()
+                for k in list(st.session_state.keys()):
+                    if k.startswith(("applied_ins_", "applied_part_", "payroll_ver_", "prorated_overrides")):
+                        st.session_state.pop(k, None)
                 st.rerun()
 
         start_dt, end_dt = get_settlement_period(base_date, start_day=payroll_start_day)
@@ -1084,17 +1224,36 @@ with tab_calc:
                 for w in warnings:
                     st.markdown(f"- {w}")
 
+        period_key = f"{selected_store}_{start_dt.strftime('%Y%m%d')}_{end_dt.strftime('%Y%m%d')}"
+        ins_state_key = f"applied_ins_{period_key}"
+        part_state_key = f"applied_part_{period_key}"
+        ver_key = f"payroll_ver_{period_key}"
+
+        if ver_key not in st.session_state:
+            st.session_state[ver_key] = 0
+        if ins_state_key not in st.session_state:
+            st.session_state[ins_state_key] = df_ins_raw.copy()
+        if part_state_key not in st.session_state:
+            st.session_state[part_state_key] = df_part_raw.copy()
+
+        cur_ver = st.session_state[ver_key]
+
+        if st.session_state.get("payroll_edit_msg"):
+            st.success(st.session_state.pop("payroll_edit_msg"))
+
         render_section_banner(
             "1. 정규직 직원 급여 내역",
             badge="월급제 · 고정급",
-            subtitle="계산급여 = 계약급여 - 제세금 | 입금급여 = 계산급여 ± 변동급여",
+            subtitle="계산급여 = 계약급여 - 제세금 | 입금급여 = 계산급여 ± 변동급여 (셀 수정 후 아래 '수정내역 반영' 버튼 클릭)",
             accent="indigo",
         )
 
         if not df_reg_changes.empty:
             with st.container(border=True):
                 st.markdown(
-                    f"📌 **이번 정산 기간({start_dt.strftime('%m/%d')}~{end_dt.strftime('%m/%d')}) 정규직 특근·휴무 등록 내역 ({len(df_reg_changes)}건)** — 아래 표의 `변동급여 (+/-)` 입력 시 참고하세요."
+                    f"📌 **이번 정산 기간({start_dt.strftime('%m/%d')}~{end_dt.strftime('%m/%d')}) 정규직 특근·휴무 자동 반영 내역 ({len(df_reg_changes)}건)** "
+                    f"<span style='font-size:0.8rem; color:#475569;'>— 1일 기준액: <code>계산급여 × 12 ÷ 365</code>(원 미만 절사) / 시간단위: <code>1일 ÷ 8시간 × 시간</code> 기준으로 아래 표 <b>변동급여</b>에 자동 세팅되었습니다.</span>",
+                    unsafe_allow_html=True,
                 )
                 st.dataframe(
                     df_reg_changes,
@@ -1103,10 +1262,7 @@ with tab_calc:
                     row_height=28,
                 )
 
-        if "prorated_overrides" not in st.session_state:
-            st.session_state["prorated_overrides"] = {}
-        if "ins_editor_ver" not in st.session_state:
-            st.session_state["ins_editor_ver"] = 0
+        df_ins_current = st.session_state[ins_state_key].copy()
 
         if not df_ins_raw.empty:
             total_period_days = (end_dt - start_dt).days + 1
@@ -1143,24 +1299,23 @@ with tab_calc:
                     f"= 입금급여 **{target_in_pay:,}원** (변동급여 `{diff_var_pay:+,}원` 자동 입력)"
                 )
                 if st.button(f"⚡ [{sel_p_emp}] 님 입금급여를 {target_in_pay:,}원으로 아래 표에 즉시 적용", type="primary", use_container_width=True):
-                    st.session_state["prorated_overrides"][sel_p_emp] = {
-                        "변동급여": diff_var_pay,
-                        "변동급여사유": f"일할계산({p_work_days}/{p_base_days}일)",
-                    }
-                    st.session_state["ins_editor_ver"] += 1
+                    upd_ins = df_ins_current.copy()
+                    upd_ins["변동급여사유"] = upd_ins["변동급여사유"].fillna("").astype(str)
+                    for idx, r in upd_ins.iterrows():
+                        if str(r.get("이름", "")).strip() == sel_p_emp:
+                            c_p = clean_int(r.get("계약급여", 0))
+                            t_p = clean_int(r.get("제세금", 0))
+                            cal_p = max(0, c_p - t_p)
+                            upd_ins.at[idx, "계산급여"] = cal_p
+                            upd_ins.at[idx, "변동급여"] = int(diff_var_pay)
+                            upd_ins.at[idx, "변동급여사유"] = f"일할계산({p_work_days}/{p_base_days}일)"
+                            upd_ins.at[idx, "입금급여"] = max(0, cal_p + int(diff_var_pay))
+                    st.session_state[ins_state_key] = upd_ins
+                    st.session_state[ver_key] += 1
+                    st.session_state["payroll_edit_msg"] = f"✅ [{sel_p_emp}] 님 일할 계산 금액({target_in_pay:,}원)이 정규직 급여 표에 반영되었습니다."
                     st.rerun()
 
-            if st.session_state["prorated_overrides"]:
-                df_ins_raw["변동급여사유"] = df_ins_raw["변동급여사유"].fillna("").astype(object)
-                for idx, r in df_ins_raw.iterrows():
-                    nm = r["이름"]
-                    if nm in st.session_state["prorated_overrides"]:
-                        ov = st.session_state["prorated_overrides"][nm]
-                        df_ins_raw.at[idx, "변동급여"] = int(ov["변동급여"])
-                        df_ins_raw.at[idx, "변동급여사유"] = str(ov["변동급여사유"])
-                        df_ins_raw.at[idx, "입금급여"] = int(clean_int(df_ins_raw.at[idx, "계산급여"]) + ov["변동급여"])
-
-        if df_ins_raw.empty:
+        if df_ins_current.empty and df_ins_raw.empty:
             st.caption("ℹ️ '정규직' 탭에 재직 중인 직원이 없습니다.")
             df_ins_edited = pd.DataFrame(
                 columns=[
@@ -1170,36 +1325,72 @@ with tab_calc:
                 ]
             )
         else:
-            df_ins_edited = st.data_editor(
-                df_ins_raw,
-                num_rows="dynamic",
-                use_container_width=True,
-                key=f"editor_ins_{selected_store}_{st.session_state['ins_editor_ver']}",
-                column_config={
-                    "계약급여": st.column_config.NumberColumn("계약급여", format="%,d"),
-                    "제세금": st.column_config.NumberColumn("제세금 (공제)", format="%,d"),
-                    "계산급여": st.column_config.NumberColumn("계산급여 (계약-제세금)", format="%,d", disabled=True),
-                    "변동급여": st.column_config.NumberColumn("변동급여 (+/-)", format="%+,d"),
-                    "변동급여사유": st.column_config.TextColumn("변동급여사유"),
-                    "입금급여": st.column_config.NumberColumn("입금급여 (실이체액)", format="%,d", disabled=True),
-                },
-            )
-            ins_calc_list, ins_in_list = [], []
-            for _, row in df_ins_edited.iterrows():
-                c_pay = clean_int(row.get("계약급여", 0))
-                tax_pay = clean_int(row.get("제세금", 0))
-                var_pay = clean_int(row.get("변동급여", 0))
-                calc_pay = max(0, c_pay - tax_pay)
-                in_pay = max(0, calc_pay + var_pay)
-                ins_calc_list.append(calc_pay)
-                ins_in_list.append(in_pay)
-            df_ins_edited["계산급여"] = ins_calc_list
-            df_ins_edited["입금급여"] = ins_in_list
+            for str_c in ["이름", "주민번호", "은행명", "계좌번호", "변동급여사유", "비고", "텔레그램ID", "이메일"]:
+                if str_c in df_ins_current.columns:
+                    df_ins_current[str_c] = df_ins_current[str_c].fillna("").astype(str)
+
+            with st.form(key=f"form_ins_{period_key}_{cur_ver}", border=False):
+                form_ins_df = st.data_editor(
+                    df_ins_current,
+                    num_rows="dynamic",
+                    use_container_width=True,
+                    key=f"editor_ins_{period_key}_{cur_ver}",
+                    column_config={
+                        "계약급여": st.column_config.NumberColumn("계약급여", format="%,d"),
+                        "제세금": st.column_config.NumberColumn("제세금 (공제)", format="%,d"),
+                        "계산급여": st.column_config.NumberColumn("계산급여 (계약-제세금)", format="%,d", disabled=True),
+                        "변동급여": st.column_config.NumberColumn("변동급여 (+/-)", format="%,d"),
+                        "변동급여사유": st.column_config.TextColumn("변동급여사유"),
+                        "입금급여": st.column_config.NumberColumn("입금급여 (실이체액)", format="%,d", disabled=True),
+                    },
+                )
+                ib1, ib2 = st.columns([3.0, 1.0])
+                apply_ins_btn = ib1.form_submit_button(
+                    "💾 정규직 급여 수정내역 반영 (재계산)",
+                    type="primary",
+                    use_container_width=True,
+                )
+                reset_ins_btn = ib2.form_submit_button(
+                    "↺ 초기값 복원",
+                    use_container_width=True,
+                )
+
+            if apply_ins_btn:
+                recalc_ins = form_ins_df.copy().reset_index(drop=True)
+                ins_calc_list, ins_in_list, ins_c_list, ins_t_list, ins_v_list = [], [], [], [], []
+                for _, row in recalc_ins.iterrows():
+                    c_pay = clean_int(row.get("계약급여", 0))
+                    tax_pay = clean_int(row.get("제세금", 0))
+                    var_pay = clean_int(row.get("변동급여", 0))
+                    calc_pay = max(0, c_pay - tax_pay)
+                    in_pay = max(0, calc_pay + var_pay)
+                    ins_c_list.append(c_pay)
+                    ins_t_list.append(tax_pay)
+                    ins_v_list.append(var_pay)
+                    ins_calc_list.append(calc_pay)
+                    ins_in_list.append(in_pay)
+                recalc_ins["계약급여"] = ins_c_list
+                recalc_ins["제세금"] = ins_t_list
+                recalc_ins["변동급여"] = ins_v_list
+                recalc_ins["계산급여"] = ins_calc_list
+                recalc_ins["입금급여"] = ins_in_list
+                st.session_state[ins_state_key] = recalc_ins
+                st.session_state[ver_key] += 1
+                st.session_state["payroll_edit_msg"] = "✅ 정규직 급여 수정내역이 반영되어 입금급여·세무사 양식·대량이체 파일이 갱신되었습니다."
+                st.rerun()
+
+            if reset_ins_btn:
+                st.session_state[ins_state_key] = df_ins_raw.copy()
+                st.session_state[ver_key] += 1
+                st.session_state["payroll_edit_msg"] = "↺ 정규직 급여 내역을 시트 기본값(특근 자동세팅 포함)으로 복원했습니다."
+                st.rerun()
+
+            df_ins_edited = st.session_state[ins_state_key].copy()
 
         render_section_banner(
             "2. 파트타임 직원 급여 내역",
             badge="시급제 · 매니저 승인분",
-            subtitle=f"세전 {high_tax_threshold:,}원 미만 {base_tax_rate*100:g}% / 이상 {high_tax_rate*100:g}% 공제",
+            subtitle=f"세전 {high_tax_threshold:,}원 미만 {base_tax_rate*100:g}% / 이상 {high_tax_rate*100:g}% 공제 (셀 수정 후 아래 '수정내역 반영' 버튼 클릭)",
             accent="blue",
         )
         p_leg_c1, p_leg_c2 = st.columns([3.2, 1.0], vertical_alignment="center")
@@ -1210,19 +1401,24 @@ with tab_calc:
                 '<span style="background:#DBEAFE; color:#1D4ED8; font-weight:700; padding:2px 8px; border-radius:6px;">시급 12,500원 이상</span>'
                 '<span style="background:#FEE2E2; color:#B91C1C; font-weight:700; padding:2px 8px; border-radius:6px;">공제율 3.3%</span>'
                 '<span style="background:#F3E8FF; color:#6B21A8; font-weight:700; padding:2px 8px; border-radius:6px;">이름: 둘 다 해당</span>'
-                '<span style="color:#64748B;">(그외비용·사유는 바로 입력 가능)</span>'
+                '<span style="color:#64748B;">(모든 항목 수정 후 [수정내역 반영] 클릭)</span>'
                 '</div>',
                 unsafe_allow_html=True,
             )
         with p_leg_c2:
-            part_full_edit = st.checkbox(
-                "전체 열 직접 편집",
+            part_row_add_mode = st.checkbox(
+                "행 추가/삭제 모드",
                 value=False,
-                key=f"part_full_edit_{selected_store}",
-                help="시급·총급여·공제율까지 수동 수정하거나 행을 추가할 때 체크하세요.",
+                key=f"part_row_add_{selected_store}",
+                help="명부 외 임시 행을 직접 추가하거나 행을 삭제할 때 체크하세요.",
             )
 
-        if not df_part_raw.empty and not part_full_edit:
+        df_part_current = st.session_state[part_state_key].copy()
+        for str_c in ["이름", "주민번호", "은행명", "계좌번호", "총시간", "공제율", "그외비용사유", "비고", "근무일자", "텔레그램ID", "이메일"]:
+            if str_c in df_part_current.columns:
+                df_part_current[str_c] = df_part_current[str_c].fillna("").astype(str)
+
+        if not df_part_current.empty and not part_row_add_mode:
             def _style_part_payroll(row):
                 wage_val = clean_int(row.get("시급", 0))
                 rate_val = parse_rate(row.get("공제율", 0))
@@ -1244,55 +1440,229 @@ with tab_calc:
                         styles.append("")
                 return styles
 
-            part_editable_cols = {"그외비용", "그외비용사유"}
-            part_disabled_cols = [c for c in df_part_raw.columns if c not in part_editable_cols]
-            part_data_input = df_part_raw.style.apply(_style_part_payroll, axis=1)
+            part_data_input = df_part_current.style.apply(_style_part_payroll, axis=1)
         else:
-            part_disabled_cols = False
-            part_data_input = df_part_raw
+            part_data_input = df_part_current
 
-        df_part_edited = st.data_editor(
-            part_data_input,
-            num_rows="dynamic" if part_full_edit else "fixed",
-            disabled=part_disabled_cols,
-            use_container_width=True,
-            key=f"editor_part_{selected_store}_{'edit' if part_full_edit else 'styled'}",
-            column_config={
-                "시급": st.column_config.NumberColumn("시급", format="%,d"),
-                "총급여": st.column_config.NumberColumn("총급여", format="%,d"),
-                "그외비용": st.column_config.NumberColumn("그외비용", format="%,d"),
-                "최종급여": st.column_config.NumberColumn("최종급여", format="%,d"),
-            },
-        )
+        with st.form(key=f"form_part_{period_key}_{cur_ver}", border=False):
+            form_part_df = st.data_editor(
+                part_data_input,
+                num_rows="dynamic" if part_row_add_mode else "fixed",
+                use_container_width=True,
+                key=f"editor_part_{period_key}_{cur_ver}_{'dyn' if part_row_add_mode else 'fix'}",
+                column_config={
+                    "시급": st.column_config.NumberColumn("시급", format="%,d"),
+                    "총급여": st.column_config.NumberColumn("총급여", format="%,d"),
+                    "그외비용": st.column_config.NumberColumn("그외비용", format="%,d"),
+                    "그외비용사유": st.column_config.TextColumn("그외비용사유"),
+                    "최종급여": st.column_config.NumberColumn("최종급여", format="%,d"),
+                },
+            )
+            pb1, pb2 = st.columns([3.0, 1.0])
+            apply_part_btn = pb1.form_submit_button(
+                "💾 파트타임 급여 수정내역 반영 (재계산)",
+                type="primary",
+                use_container_width=True,
+            )
+            reset_part_btn = pb2.form_submit_button(
+                "↺ 초기값 복원",
+                use_container_width=True,
+            )
 
-        if not df_part_edited.empty:
-            p_gross_list, p_rate_list, p_net_list = [], [], []
-            for idx, row in df_part_edited.iterrows():
-                orig_row = df_part_raw.loc[idx] if idx in df_part_raw.index else None
-                wage = clean_int(row.get("시급", 0))
-                mins = parse_hhmm_to_minutes(row.get("총시간", "00:00"))
-                extra_pay = clean_int(row.get("그외비용", 0))
-                calc_gross = int(round(wage * (mins / 60.0))) + extra_pay
+        if apply_part_btn:
+            recalc_part = form_part_df.copy()
+            if not recalc_part.empty:
+                p_wage_l, p_extra_l, p_gross_list, p_rate_list, p_net_list = [], [], [], [], []
+                for idx, row in recalc_part.iterrows():
+                    orig_row = df_part_current.loc[idx] if idx in df_part_current.index else None
+                    wage = clean_int(row.get("시급", 0))
+                    mins = parse_hhmm_to_minutes(row.get("총시간", "00:00"))
+                    extra_pay = clean_int(row.get("그외비용", 0))
+                    calc_gross = int(round(wage * (mins / 60.0))) + extra_pay
 
-                if orig_row is not None and clean_int(row.get("총급여", 0)) != clean_int(orig_row.get("총급여", 0)):
-                    gross_pay = clean_int(row.get("총급여", 0))
+                    if orig_row is None:
+                        typed_gross = clean_int(row.get("총급여", 0))
+                        gross_pay = typed_gross if (typed_gross > 0 and mins == 0) else calc_gross
+                    elif clean_int(row.get("총급여", 0)) != clean_int(orig_row.get("총급여", 0)):
+                        gross_pay = clean_int(row.get("총급여", 0))
+                    elif (
+                        wage != clean_int(orig_row.get("시급", 0))
+                        or mins != parse_hhmm_to_minutes(orig_row.get("총시간", "00:00"))
+                        or extra_pay != clean_int(orig_row.get("그외비용", 0))
+                    ):
+                        gross_pay = calc_gross
+                    else:
+                        gross_pay = clean_int(row.get("총급여", 0))
+
+                    if orig_row is not None and str(row.get("공제율", "")).strip() != str(orig_row.get("공제율", "")).strip():
+                        rate_float = parse_rate(row.get("공제율", 0))
+                    else:
+                        rate_float = high_tax_rate if gross_pay >= high_tax_threshold else base_tax_rate
+
+                    rate_fmt = f"{rate_float * 100:g}%"
+                    if (
+                        orig_row is not None
+                        and clean_int(row.get("최종급여", 0)) != clean_int(orig_row.get("최종급여", 0))
+                        and gross_pay == clean_int(orig_row.get("총급여", 0))
+                        and rate_fmt == str(orig_row.get("공제율", "")).strip()
+                    ):
+                        net_pay = clean_int(row.get("최종급여", 0))
+                    else:
+                        net_pay = int(round(gross_pay * (1.0 - rate_float)))
+
+                    p_wage_l.append(wage)
+                    p_extra_l.append(extra_pay)
+                    p_gross_list.append(gross_pay)
+                    p_rate_list.append(rate_fmt)
+                    p_net_list.append(net_pay)
+
+                recalc_part["시급"] = p_wage_l
+                recalc_part["그외비용"] = p_extra_l
+                recalc_part["총급여"] = p_gross_list
+                recalc_part["공제율"] = p_rate_list
+                recalc_part["최종급여"] = p_net_list
+
+            st.session_state[part_state_key] = recalc_part.reset_index(drop=True)
+            st.session_state[ver_key] += 1
+            st.session_state["payroll_edit_msg"] = "✅ 파트타임 급여 수정내역이 반영되어 최종급여·세무사 양식·대량이체 파일이 갱신되었습니다."
+            st.rerun()
+
+        if reset_part_btn:
+            st.session_state[part_state_key] = df_part_raw.copy()
+            st.session_state[ver_key] += 1
+            st.session_state["payroll_edit_msg"] = "↺ 파트타임 급여 내역을 시트 기본값으로 복원했습니다."
+            st.rerun()
+
+        df_part_edited = st.session_state[part_state_key].copy()
+
+        # =====================================================================
+        # [2-2] 파트타임 인별 근로내역 상세 확인 (출근일 · 시간대 · 일급 · 승인상태 검증)
+        # =====================================================================
+        df_att_details = realtime_info.get("df_att_details", pd.DataFrame())
+        with st.expander("🔍 파트타임 인별 근로내역 상세 확인 (일자별 출퇴근 시간 · 일 환산급여 · 승인상태 검증)", expanded=True):
+            if df_att_details is None or df_att_details.empty:
+                st.caption("선택한 정산 기간에 등록된 파트타임 출퇴근 기록이 없습니다.")
+            else:
+                part_pay_map = {}
+                if not df_part_edited.empty:
+                    for _, pr in df_part_edited.iterrows():
+                        p_nm = str(pr.get("이름", "")).strip()
+                        if p_nm:
+                            part_pay_map[p_nm] = pr
+
+                emp_order = []
+                if not df_part_edited.empty:
+                    for n_v in df_part_edited["이름"].tolist():
+                        n_s = str(n_v).strip()
+                        if n_s and n_s in set(df_att_details["이름"].tolist()) and n_s not in emp_order:
+                            emp_order.append(n_s)
+                for n_v in df_att_details["이름"].unique().tolist():
+                    if n_v and n_v not in emp_order:
+                        emp_order.append(n_v)
+
+                ALL_VIEW_OPT = "📋 전체 직원 일자순 모아보기"
+                det_labels = {}
+                for e_nm in emp_order:
+                    sub_e = df_att_details[df_att_details["이름"] == e_nm]
+                    app_e = sub_e[sub_e["승인여부"] == True]
+                    pend_cnt = int((sub_e["승인여부"] != True).sum())
+                    app_days = app_e["날짜"].nunique()
+                    app_hm = minutes_to_hhmm(int(app_e["분"].sum()))
+                    disp_nm = sub_e.iloc[0]["표시이름"]
+                    if e_nm in part_pay_map:
+                        net_v = clean_int(part_pay_map[e_nm].get("최종급여", 0))
+                        pend_tag = f" · ⚠️미승인 {pend_cnt}건" if pend_cnt > 0 else ""
+                        det_labels[e_nm] = f"{disp_nm} — 출근 {app_days}일({len(app_e)}회) · {app_hm} · 실지급 {net_v:,}원{pend_tag}"
+                    else:
+                        det_labels[e_nm] = f"{disp_nm} — 총 {len(sub_e)}회 (승인 {len(app_e)}회 / 미승인 {pend_cnt}건)"
+                det_labels[ALL_VIEW_OPT] = f"{ALL_VIEW_OPT} (총 {len(df_att_details)}건)"
+
+                sel_det_emp = st.selectbox(
+                    "근로내역을 확인할 직원 선택",
+                    options=list(det_labels.keys()),
+                    format_func=lambda k: det_labels[k],
+                    key=f"payroll_det_emp_{period_key}",
+                )
+
+                if sel_det_emp == ALL_VIEW_OPT:
+                    all_disp = df_att_details[[
+                        "일자(요일)", "표시이름", "구분", "출퇴근시간", "근무시간", "일환산급여", "매니저확인", "비고"
+                    ]].copy()
+                    all_disp = all_disp.rename(columns={"표시이름": "직원명", "일환산급여": "일 환산급여(세전)"})
+                    st.dataframe(
+                        all_disp,
+                        use_container_width=True,
+                        hide_index=True,
+                        row_height=29,
+                        column_config={
+                            "일 환산급여(세전)": st.column_config.NumberColumn("일 환산급여(세전)", format="%,d원"),
+                        },
+                    )
                 else:
-                    gross_pay = calc_gross
+                    emp_sub = df_att_details[df_att_details["이름"] == sel_det_emp].copy()
+                    app_sub = emp_sub[emp_sub["승인여부"] == True]
+                    pend_sub = emp_sub[emp_sub["승인여부"] != True]
+                    app_mins_sum = int(app_sub["분"].sum())
+                    app_days_cnt = app_sub["날짜"].nunique()
 
-                if orig_row is not None and str(row.get("공제율", "")).strip() != str(orig_row.get("공제율", "")).strip():
-                    rate_float = parse_rate(row.get("공제율", 0))
-                else:
-                    rate_float = high_tax_rate if gross_pay >= high_tax_threshold else base_tax_rate
+                    if sel_det_emp in part_pay_map:
+                        pr_row = part_pay_map[sel_det_emp]
+                        w_show = clean_int(pr_row.get("시급", 0))
+                        g_show = clean_int(pr_row.get("총급여", 0))
+                        r_show = str(pr_row.get("공제율", "")).strip()
+                        n_show = clean_int(pr_row.get("최종급여", 0))
+                    else:
+                        w_show = int(emp_sub.iloc[0]["시급"]) if not emp_sub.empty else 0
+                        g_show = int(round(w_show * (app_mins_sum / 60.0)))
+                        rf_tmp = high_tax_rate if g_show >= high_tax_threshold else base_tax_rate
+                        r_show = f"{rf_tmp * 100:g}%"
+                        n_show = int(round(g_show * (1.0 - rf_tmp)))
 
-                net_pay = int(round(gross_pay * (1.0 - rate_float)))
+                    emp_sub["일 환산급여(세전)"] = emp_sub["분"].apply(
+                        lambda m_v: int(round(w_show * (int(m_v) / 60.0))) if w_show > 0 else 0
+                    )
 
-                p_gross_list.append(gross_pay)
-                p_rate_list.append(f"{rate_float * 100:g}%")
-                p_net_list.append(net_pay)
+                    pend_html = (
+                        f' <span style="color:#DC2626; font-size:0.8rem; font-weight:700;">(미승인 {len(pend_sub)}건 제외됨)</span>'
+                        if not pend_sub.empty
+                        else ""
+                    )
+                    st.markdown(
+                        (
+                            '<div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;">'
+                            '<div style="flex:1 1 150px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:0.5rem 0.75rem;">'
+                            '<div style="font-size:0.74rem; color:#64748B; font-weight:700;">승인 출근일 / 횟수</div>'
+                            f'<div style="font-size:0.98rem; color:#0F172A; font-weight:800;">{app_days_cnt}일 ({len(app_sub)}회){pend_html}</div>'
+                            '</div>'
+                            '<div style="flex:1 1 160px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:0.5rem 0.75rem;">'
+                            '<div style="font-size:0.74rem; color:#64748B; font-weight:700;">승인 합계시간</div>'
+                            f'<div style="font-size:0.98rem; color:#1D4ED8; font-weight:800;">{minutes_to_hhmm(app_mins_sum)} ({app_mins_sum // 60}시간 {app_mins_sum % 60}분)</div>'
+                            '</div>'
+                            '<div style="flex:1 1 150px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:0.5rem 0.75rem;">'
+                            '<div style="font-size:0.74rem; color:#64748B; font-weight:700;">적용 시급 · 공제율</div>'
+                            f'<div style="font-size:0.98rem; color:#0F172A; font-weight:800;">{w_show:,}원 · {r_show}</div>'
+                            '</div>'
+                            '<div style="flex:1 1 210px; background:#EFF6FF; border:1px solid #BFDBFE; border-radius:8px; padding:0.5rem 0.75rem;">'
+                            '<div style="font-size:0.74rem; color:#1E40AF; font-weight:700;">세전 총급여 → 실입금액</div>'
+                            f'<div style="font-size:0.98rem; color:#1E3A8A; font-weight:800;">{g_show:,}원 → {n_show:,}원</div>'
+                            '</div>'
+                            '</div>'
+                        ),
+                        unsafe_allow_html=True,
+                    )
 
-            df_part_edited["총급여"] = p_gross_list
-            df_part_edited["공제율"] = p_rate_list
-            df_part_edited["최종급여"] = p_net_list
+                    emp_disp = emp_sub[[
+                        "일자(요일)", "구분", "출퇴근시간", "근무시간", "일 환산급여(세전)", "매니저확인", "비고"
+                    ]]
+                    st.dataframe(
+                        emp_disp,
+                        use_container_width=True,
+                        hide_index=True,
+                        row_height=29,
+                        column_config={
+                            "일 환산급여(세전)": st.column_config.NumberColumn("일 환산급여(세전)", format="%,d원"),
+                        },
+                    )
 
         sum_reg = df_ins_edited["입금급여"].apply(clean_int).sum() if not df_ins_edited.empty else 0
         sum_part = df_part_edited["최종급여"].apply(clean_int).sum() if not df_part_edited.empty else 0
@@ -1421,6 +1791,7 @@ with tab_calc:
                     "세무사 전달용 본문 및 첨부(.txt) 내용 (발송 전 직접 수정 가능)",
                     value=generated_txt,
                     height=260,
+                    key=f"tax_txt_{period_key}_{cur_ver}",
                 )
 
         with panel_right:

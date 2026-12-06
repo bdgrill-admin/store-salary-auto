@@ -22,7 +22,21 @@ KST = datetime.timezone(datetime.timedelta(hours=9))
 SHIFT_OPTIONS = ["평일", "주말(점심)", "주말(저녁)", "기타"]
 EMP_PLACEHOLDER = "이름 선택"
 REG_CHANGE_TYPES = ["➕ 추가출근", "➖ 기타휴무", "🔄 대체휴무"]
-REG_CHANGE_UNITS = ["1일", "시간단위(사유란 기재)"]
+REG_UNIT_MODES = ["일 단위", "시간 단위"]
+
+
+def parse_reg_unit_mode_and_qty(unit_str: str, memo_str: str = "") -> tuple:
+    u = str(unit_str or "").strip()
+    m = str(memo_str or "").strip()
+    if "시간" in u:
+        m_hr = re.search(r"(\d+(?:\.\d+)?)\s*시간", u)
+        if not m_hr and m:
+            m_hr = re.search(r"(\d+(?:\.\d+)?)\s*시간", m)
+        qty = float(m_hr.group(1)) if m_hr else 4.0
+        return "시간 단위", max(0.5, qty)
+    m_day = re.search(r"(\d+(?:\.\d+)?)", u)
+    qty = float(m_day.group(1)) if m_day else 1.0
+    return "일 단위", max(0.5, qty)
 
 
 def kst_now() -> datetime.datetime:
@@ -820,27 +834,57 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
         if not reg_names:
             st.warning("'정규직' 시트에 등록된 재직 직원이 없습니다.")
         else:
-            with st.form(key=f"dlg_reg_change_form_{selected_store}", border=False, clear_on_submit=True):
+            rc_ver_key = f"dlg_rc_form_ver_{selected_store}"
+            if rc_ver_key not in st.session_state:
+                st.session_state[rc_ver_key] = 0
+            rc_v = st.session_state[rc_ver_key]
+
+            with st.container(border=True):
                 rc1, rc2 = st.columns(2)
                 with rc1:
-                    reg_date = st.date_input("발생 날짜", value=cur_sel_date)
+                    reg_date = st.date_input("발생 날짜", value=cur_sel_date, key=f"dlg_rc_dt_{selected_store}_{rc_v}")
                 with rc2:
-                    reg_emp = st.selectbox("정규직 선택", options=reg_names)
+                    reg_emp = st.selectbox("정규직 선택", options=reg_names, key=f"dlg_rc_emp_{selected_store}_{rc_v}")
 
-                rc3, rc4 = st.columns(2)
+                rc3, rc4, rc5 = st.columns([1.25, 0.95, 1.0])
                 with rc3:
-                    reg_type = st.selectbox("변동 구분", options=REG_CHANGE_TYPES)
+                    reg_type = st.selectbox("변동 구분", options=REG_CHANGE_TYPES, key=f"dlg_rc_tp_{selected_store}_{rc_v}")
                 with rc4:
-                    reg_unit = st.selectbox("단위", options=REG_CHANGE_UNITS)
+                    reg_unit_mode = st.selectbox("입력 단위", options=REG_UNIT_MODES, key=f"dlg_rc_um_{selected_store}_{rc_v}")
+                with rc5:
+                    if reg_unit_mode == "시간 단위":
+                        reg_qty = st.number_input(
+                            "시간 입력 (시간)",
+                            min_value=0.5,
+                            max_value=24.0,
+                            value=4.0,
+                            step=0.5,
+                            format="%g",
+                            key=f"dlg_rc_hr_{selected_store}_{rc_v}",
+                        )
+                        reg_unit_saved = f"{reg_qty:g}시간"
+                    else:
+                        reg_qty = st.number_input(
+                            "일수 입력 (일)",
+                            min_value=0.5,
+                            max_value=31.0,
+                            value=1.0,
+                            step=0.5,
+                            format="%g",
+                            key=f"dlg_rc_dy_{selected_store}_{rc_v}",
+                        )
+                        reg_unit_saved = f"{reg_qty:g}일"
 
                 reg_memo = st.text_input(
-                    "사유 및 정산 메모",
-                    placeholder="예: 추가출근:사유 / 개인사정결근:사유 / OO시간추가근무:사유",
+                    "사유 및 정산 메모 (선택)",
+                    placeholder="예: 점심 출근 지원 / 개인 사정 휴무 / 대체휴무 등",
+                    key=f"dlg_rc_mm_{selected_store}_{rc_v}",
                 )
-                submitted_reg = st.form_submit_button(
-                    "📌 정규직 특근/휴무 기록 저장",
+                submitted_reg = st.button(
+                    f"📌 정규직 특근/휴무 기록 저장 ({reg_unit_saved})",
                     type="primary",
                     use_container_width=True,
+                    key=f"dlg_rc_sub_{selected_store}_{rc_v}",
                 )
 
             if submitted_reg:
@@ -850,14 +894,15 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
                         reg_date.strftime("%Y-%m-%d"),
                         reg_emp,
                         reg_type,
-                        reg_unit,
+                        reg_unit_saved,
                         reg_memo.strip(),
                         "대기",
                         now_f,
                     ]
                     append_regular_change(store_cfg["db_id"], app_cfg, selected_store, row_vals)
                     load_regular_changes.clear(store_cfg["db_id"])
-                    st.session_state["edited_banner"] = f"✅ [{reg_emp}] {reg_date.strftime('%m/%d')} {reg_type} 기록 완료!"
+                    st.session_state[rc_ver_key] += 1
+                    st.session_state["edited_banner"] = f"✅ [{reg_emp}] {reg_date.strftime('%m/%d')} {reg_type} ({reg_unit_saved}) 기록 완료!"
                     st.rerun()
 
             df_rc = load_regular_changes(store_cfg["db_id"])
@@ -895,7 +940,11 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
 
                         def_emp_idx = reg_names.index(target_rc["이름"]) if target_rc["이름"] in reg_names else 0
                         def_type_idx = REG_CHANGE_TYPES.index(target_rc["구분"]) if target_rc["구분"] in REG_CHANGE_TYPES else 0
-                        def_unit_idx = REG_CHANGE_UNITS.index(target_rc["일수_시간"]) if target_rc["일수_시간"] in REG_CHANGE_UNITS else 0
+                        parsed_um, parsed_qty = parse_reg_unit_mode_and_qty(
+                            target_rc.get("일수_시간", ""),
+                            target_rc.get("상세메모", ""),
+                        )
+                        def_um_idx = REG_UNIT_MODES.index(parsed_um)
 
                         ec1, ec2 = st.columns(2)
                         with ec1:
@@ -903,11 +952,34 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
                         with ec2:
                             edit_rc_emp = st.selectbox("정규직 수정", options=reg_names, index=def_emp_idx, key=f"dlg_ed_rc_emp_{selected_store}_{target_rc_row}")
 
-                        ec3, ec4 = st.columns(2)
+                        ec3, ec4, ec5 = st.columns([1.25, 0.95, 1.0])
                         with ec3:
                             edit_rc_type = st.selectbox("변동 구분 수정", options=REG_CHANGE_TYPES, index=def_type_idx, key=f"dlg_ed_rc_tp_{selected_store}_{target_rc_row}")
                         with ec4:
-                            edit_rc_unit = st.selectbox("단위 수정", options=REG_CHANGE_UNITS, index=def_unit_idx, key=f"dlg_ed_rc_un_{selected_store}_{target_rc_row}")
+                            edit_rc_um = st.selectbox("입력 단위 수정", options=REG_UNIT_MODES, index=def_um_idx, key=f"dlg_ed_rc_um_{selected_store}_{target_rc_row}")
+                        with ec5:
+                            if edit_rc_um == "시간 단위":
+                                edit_rc_qty = st.number_input(
+                                    "시간 수정 (시간)",
+                                    min_value=0.5,
+                                    max_value=24.0,
+                                    value=float(parsed_qty if parsed_um == "시간 단위" else 4.0),
+                                    step=0.5,
+                                    format="%g",
+                                    key=f"dlg_ed_rc_hr_{selected_store}_{target_rc_row}",
+                                )
+                                edit_rc_unit = f"{edit_rc_qty:g}시간"
+                            else:
+                                edit_rc_qty = st.number_input(
+                                    "일수 수정 (일)",
+                                    min_value=0.5,
+                                    max_value=31.0,
+                                    value=float(parsed_qty if parsed_um == "일 단위" else 1.0),
+                                    step=0.5,
+                                    format="%g",
+                                    key=f"dlg_ed_rc_dy_{selected_store}_{target_rc_row}",
+                                )
+                                edit_rc_unit = f"{edit_rc_qty:g}일"
 
                         edit_rc_memo = st.text_input(
                             "사유 및 정산 메모 수정",
