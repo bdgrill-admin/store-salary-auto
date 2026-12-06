@@ -46,6 +46,7 @@ else:
         st.Page("views/payroll.py", title="▪\u00A0\u00A0급여정산"),
         st.Page("views/settlement.py", title="▪\u00A0\u00A0월말정산"),
         st.Page("views/menu_mgmt.py", title="▪\u00A0\u00A0메뉴·판매가관리"),
+        st.Page("views/marketing.py", title="▪\u00A0\u00A0마케팅본부"),
         st.Page("views/homepage.py", title="▪\u00A0\u00A0홈페이지관리"),
         st.Page("views/manual.py", title="▪\u00A0\u00A0매니저매뉴얼"),
         st.Page("views/settings.py", title="▪\u00A0\u00A0환경설정"),
