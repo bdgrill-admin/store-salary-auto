@@ -473,10 +473,10 @@ def fetch_and_calculate_salary(
             "시급": wage,
             "총시간": att["total_hhmm"],
             "총급여": gross_pay,
+            "기타급여": 0,
             "공제율": rate_str,
-            "그외비용": 0,
-            "그외비용사유": "",
             "최종급여": net_pay,
+            "기타급여사유": "",
             "비고": disp_memo,
             "근무일자": att["work_dates"],
             "텔레그램ID": str(rec.get("텔레그램ID", "")).strip(),
@@ -494,10 +494,10 @@ def fetch_and_calculate_salary(
                 "시급": 0,
                 "총시간": att["total_hhmm"],
                 "총급여": 0,
+                "기타급여": 0,
                 "공제율": f"{base_tax_rate * 100:g}%",
-                "그외비용": 0,
-                "그외비용사유": "",
                 "최종급여": 0,
+                "기타급여사유": "",
                 "비고": "명부 미등록",
                 "근무일자": att["work_dates"],
                 "텔레그램ID": "",
@@ -722,7 +722,8 @@ def _parse_grid_values(all_rows: list):
                 wage_val, mins_val = 0, 0
             else:
                 part_sum += net_val
-                gross_val = clean_int(vals[col_map["총급여"]]) if ("총급여" in col_map and col_map["총급여"] < len(vals)) else net_val
+                extra_h = clean_int(vals[col_map["기타급여"]]) if ("기타급여" in col_map and col_map["기타급여"] < len(vals)) else 0
+                gross_val = (clean_int(vals[col_map["총급여"]]) + extra_h) if ("총급여" in col_map and col_map["총급여"] < len(vals)) else net_val
                 wage_val = clean_int(vals[col_map["시급"]]) if ("시급" in col_map and col_map["시급"] < len(vals)) else 0
                 mins_val = parse_hhmm_to_minutes(vals[col_map["총시간"]]) if ("총시간" in col_map and col_map["총시간"] < len(vals)) else 0
                 total_part_mins += mins_val
@@ -992,6 +993,13 @@ def build_tax_accountant_text(df_ins: pd.DataFrame, df_part: pd.DataFrame):
             rate_str = str(row.get("공제율", "0%")).strip()
             if not rate_str.endswith("%"):
                 rate_str += "%"
+            extra_pay = clean_int(row.get("기타급여", 0))
+            extra_rsn = str(row.get("기타급여사유", "")).strip()
+            extra_line = (
+                f"*기타급여: {extra_pay:+,}원" + (f" ({extra_rsn})\n" if extra_rsn else "\n")
+                if extra_pay != 0
+                else ""
+            )
             line = (
                 f"이름: {name}\n"
                 f"주민번호: {format_ssn(row.get('주민번호', ''))}\n"
@@ -1001,6 +1009,7 @@ def build_tax_accountant_text(df_ins: pd.DataFrame, df_part: pd.DataFrame):
                 f"시급: {clean_int(row.get('시급', 0)):,}원\n"
                 f"총시간 : {row.get('총시간', '')}\n"
                 f"*총급여: {clean_int(row.get('총급여', 0)):,}원\n"
+                f"{extra_line}"
                 f"*최종급여({rate_str} 차감지급액): {clean_int(row.get('최종급여', 0)):,}원\n"
             )
             output_lines.append(line)
@@ -1015,9 +1024,16 @@ def build_individual_payslip_text(store_name: str, row: pd.Series, is_part_time:
 
     if is_part_time:
         gross = clean_int(row.get("총급여", 0))
+        extra = clean_int(row.get("기타급여", 0))
+        extra_rsn = str(row.get("기타급여사유", "")).strip()
         net = clean_int(row.get("최종급여", 0))
-        deduct = gross - net
+        deduct = max(0, (gross + extra) - net)
         rate_str = str(row.get("공제율", "")).strip()
+        extra_str = (
+            f"• 기타급여: {extra:+,}원" + (f" ({extra_rsn})\n" if extra_rsn else "\n")
+            if extra != 0
+            else ""
+        )
         return (
             f"🥩 [{store_name}] {end_dt.year}년 {end_dt.month}월분 급여명세서\n"
             f"━━━━━━━━━━━━━━━━━━\n"
@@ -1027,6 +1043,7 @@ def build_individual_payslip_text(store_name: str, row: pd.Series, is_part_time:
             f"• 시급: {clean_int(row.get('시급', 0)):,}원\n"
             f"• 총 근무시간: {row.get('총시간', '')}\n"
             f"• 세전 총급여: {gross:,}원\n"
+            f"{extra_str}"
             f"• 세금 공제({rate_str}): -{deduct:,}원\n"
             f"• 실수령액: {net:,}원\n"
             f"━━━━━━━━━━━━━━━━━━\n"
@@ -1413,8 +1430,20 @@ with tab_calc:
                 help="명부 외 임시 행을 직접 추가하거나 행을 삭제할 때 체크하세요.",
             )
 
+        PART_DISPLAY_COLS = [
+            "이름", "주민번호", "은행명", "계좌번호", "시급", "총시간",
+            "총급여", "기타급여", "공제율", "최종급여", "기타급여사유",
+            "비고", "근무일자", "텔레그램ID", "이메일",
+        ]
+        if not st.session_state[part_state_key].empty and "기타급여" not in st.session_state[part_state_key].columns:
+            st.session_state[part_state_key] = df_part_raw.copy()
+
         df_part_current = st.session_state[part_state_key].copy()
-        for str_c in ["이름", "주민번호", "은행명", "계좌번호", "총시간", "공제율", "그외비용사유", "비고", "근무일자", "텔레그램ID", "이메일"]:
+        for col_c in PART_DISPLAY_COLS:
+            if col_c not in df_part_current.columns:
+                df_part_current[col_c] = 0 if col_c in ("시급", "총급여", "기타급여", "최종급여") else ""
+        df_part_current = df_part_current[PART_DISPLAY_COLS].copy()
+        for str_c in ["이름", "주민번호", "은행명", "계좌번호", "총시간", "공제율", "기타급여사유", "비고", "근무일자", "텔레그램ID", "이메일"]:
             if str_c in df_part_current.columns:
                 df_part_current[str_c] = df_part_current[str_c].fillna("").astype(str)
 
@@ -1453,9 +1482,9 @@ with tab_calc:
                 column_config={
                     "시급": st.column_config.NumberColumn("시급", format="%,d"),
                     "총급여": st.column_config.NumberColumn("총급여", format="%,d"),
-                    "그외비용": st.column_config.NumberColumn("그외비용", format="%,d"),
-                    "그외비용사유": st.column_config.TextColumn("그외비용사유"),
+                    "기타급여": st.column_config.NumberColumn("기타급여", format="%,d"),
                     "최종급여": st.column_config.NumberColumn("최종급여", format="%,d"),
+                    "기타급여사유": st.column_config.TextColumn("기타급여사유"),
                 },
             )
             pb1, pb2 = st.columns([3.0, 1.0])
@@ -1477,8 +1506,8 @@ with tab_calc:
                     orig_row = df_part_current.loc[idx] if idx in df_part_current.index else None
                     wage = clean_int(row.get("시급", 0))
                     mins = parse_hhmm_to_minutes(row.get("총시간", "00:00"))
-                    extra_pay = clean_int(row.get("그외비용", 0))
-                    calc_gross = int(round(wage * (mins / 60.0))) + extra_pay
+                    extra_pay = clean_int(row.get("기타급여", 0))
+                    calc_gross = int(round(wage * (mins / 60.0)))
 
                     if orig_row is None:
                         typed_gross = clean_int(row.get("총급여", 0))
@@ -1488,27 +1517,28 @@ with tab_calc:
                     elif (
                         wage != clean_int(orig_row.get("시급", 0))
                         or mins != parse_hhmm_to_minutes(orig_row.get("총시간", "00:00"))
-                        or extra_pay != clean_int(orig_row.get("그외비용", 0))
                     ):
                         gross_pay = calc_gross
                     else:
                         gross_pay = clean_int(row.get("총급여", 0))
 
+                    taxable_gross = max(0, gross_pay + extra_pay)
                     if orig_row is not None and str(row.get("공제율", "")).strip() != str(orig_row.get("공제율", "")).strip():
                         rate_float = parse_rate(row.get("공제율", 0))
                     else:
-                        rate_float = high_tax_rate if gross_pay >= high_tax_threshold else base_tax_rate
+                        rate_float = high_tax_rate if taxable_gross >= high_tax_threshold else base_tax_rate
 
                     rate_fmt = f"{rate_float * 100:g}%"
                     if (
                         orig_row is not None
                         and clean_int(row.get("최종급여", 0)) != clean_int(orig_row.get("최종급여", 0))
                         and gross_pay == clean_int(orig_row.get("총급여", 0))
+                        and extra_pay == clean_int(orig_row.get("기타급여", 0))
                         and rate_fmt == str(orig_row.get("공제율", "")).strip()
                     ):
                         net_pay = clean_int(row.get("최종급여", 0))
                     else:
-                        net_pay = int(round(gross_pay * (1.0 - rate_float)))
+                        net_pay = int(round(taxable_gross * (1.0 - rate_float)))
 
                     p_wage_l.append(wage)
                     p_extra_l.append(extra_pay)
@@ -1517,10 +1547,11 @@ with tab_calc:
                     p_net_list.append(net_pay)
 
                 recalc_part["시급"] = p_wage_l
-                recalc_part["그외비용"] = p_extra_l
                 recalc_part["총급여"] = p_gross_list
+                recalc_part["기타급여"] = p_extra_l
                 recalc_part["공제율"] = p_rate_list
                 recalc_part["최종급여"] = p_net_list
+                recalc_part = recalc_part[PART_DISPLAY_COLS]
 
             st.session_state[part_state_key] = recalc_part.reset_index(drop=True)
             st.session_state[ver_key] += 1
@@ -1609,11 +1640,13 @@ with tab_calc:
                         pr_row = part_pay_map[sel_det_emp]
                         w_show = clean_int(pr_row.get("시급", 0))
                         g_show = clean_int(pr_row.get("총급여", 0))
+                        ex_show = clean_int(pr_row.get("기타급여", 0))
                         r_show = str(pr_row.get("공제율", "")).strip()
                         n_show = clean_int(pr_row.get("최종급여", 0))
                     else:
                         w_show = int(emp_sub.iloc[0]["시급"]) if not emp_sub.empty else 0
                         g_show = int(round(w_show * (app_mins_sum / 60.0)))
+                        ex_show = 0
                         rf_tmp = high_tax_rate if g_show >= high_tax_threshold else base_tax_rate
                         r_show = f"{rf_tmp * 100:g}%"
                         n_show = int(round(g_show * (1.0 - rf_tmp)))
@@ -1627,6 +1660,7 @@ with tab_calc:
                         if not pend_sub.empty
                         else ""
                     )
+                    ex_html = f" (기타 {ex_show:+,}원)" if ex_show != 0 else ""
                     st.markdown(
                         (
                             '<div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;">'
@@ -1644,7 +1678,7 @@ with tab_calc:
                             '</div>'
                             '<div style="flex:1 1 210px; background:#EFF6FF; border:1px solid #BFDBFE; border-radius:8px; padding:0.5rem 0.75rem;">'
                             '<div style="font-size:0.74rem; color:#1E40AF; font-weight:700;">세전 총급여 → 실입금액</div>'
-                            f'<div style="font-size:0.98rem; color:#1E3A8A; font-weight:800;">{g_show:,}원 → {n_show:,}원</div>'
+                            f'<div style="font-size:0.98rem; color:#1E3A8A; font-weight:800;">{g_show:,}원{ex_html} → {n_show:,}원</div>'
                             '</div>'
                             '</div>'
                         ),
@@ -1900,9 +1934,9 @@ with tab_calc:
                             )
                     if not df_part_edited.empty:
                         for _, r in df_part_edited.iterrows():
-                            extra_val = clean_int(r.get("그외비용", 0))
-                            extra_rsn = str(r.get("그외비용사유", "")).strip()
-                            extra_note = f" [그외비용 {extra_val:+,}원: {extra_rsn}]" if extra_val != 0 else ""
+                            extra_val = clean_int(r.get("기타급여", 0))
+                            extra_rsn = str(r.get("기타급여사유", "")).strip()
+                            extra_note = f" [기타급여 {extra_val:+,}원: {extra_rsn}]" if extra_val != 0 else ""
                             transfer_lines.append(
                                 f"- [파트] {r['이름']} ({r['은행명']} {r['계좌번호']}): {clean_int(r['최종급여']):,}원{extra_note}"
                             )
