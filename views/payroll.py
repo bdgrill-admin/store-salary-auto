@@ -1730,70 +1730,153 @@ with tab_calc:
                     f"귀속월({prev_ym}) 매출({cur_sales_val:,}원) 대비 이번 정산 인건비율이 **{est_labor_pct:.1f}%**로 목표 기준선보다 **+{diff_est:.1f}%p** 높습니다."
                 )
 
+        period_short = f"{start_dt.strftime('%m/%d')}~{end_dt.strftime('%m/%d')}"
         render_section_banner(
             "이번 정산 요약 및 전년 비교",
-            badge=f"{curr_ym} 정산",
+            badge=f"{curr_ym} 정산 ({period_short})",
+            subtitle=f"급여 집계기간: {start_dt.strftime('%Y.%m.%d')}~{end_dt.strftime('%Y.%m.%d')} · 귀속매출 비교: {prev_ym}월 vs {prev_yoy_ym}월",
             accent="slate",
         )
-        m1, m2, m3 = st.columns(3)
-        m4, m5 = st.columns(2)
+
+        def _make_delta_pill(diff_v: int, label_txt: str, inverse: bool = False) -> str:
+            if diff_v == 0:
+                bg, fg, arr = "#F1F5F9", "#475569", "·"
+            elif (diff_v > 0 and not inverse) or (diff_v < 0 and inverse):
+                bg, fg, arr = "#ECFDF5", "#047857", ("↑" if diff_v > 0 else "↓")
+            else:
+                bg, fg, arr = "#FFF1F2", "#BE123C", ("↑" if diff_v > 0 else "↓")
+            return (
+                f'<div style="display:inline-block; background:{bg}; color:{fg}; font-size:0.73rem; '
+                f'font-weight:700; padding:2px 7px; border-radius:999px; margin-top:5px;">'
+                f'{arr} {label_txt}</div>'
+            )
+
+        def _make_neutral_pill(label_txt: str) -> str:
+            return (
+                f'<div style="display:inline-block; background:#F1F5F9; color:#334155; font-size:0.73rem; '
+                f'font-weight:700; padding:2px 7px; border-radius:999px; margin-top:5px;">'
+                f'{label_txt}</div>'
+            )
+
+        def _render_kpi_box(title: str, src_tag: str, main_val: str, pill_html: str, foot_txt: str, border_color: str = "#2563EB") -> str:
+            return (
+                f'<div style="background:#FFFFFF; border:1px solid #E2E8F0; border-top:3px solid {border_color}; '
+                f'border-radius:12px; padding:0.75rem 0.85rem; display:flex; flex-direction:column; justify-content:space-between; min-width:0;">'
+                f'<div>'
+                f'<div style="font-size:0.78rem; font-weight:800; color:#334155; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{title}</div>'
+                f'<div style="font-size:0.69rem; font-weight:600; color:#64748B; margin-top:1px;">{src_tag}</div>'
+                f'<div style="font-size:1.14rem; font-weight:800; color:#0F172A; margin-top:5px; letter-spacing:-0.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{main_val}</div>'
+                f'{pill_html}'
+                f'</div>'
+                f'<div style="font-size:0.71rem; color:#64748B; margin-top:7px; padding-top:5px; border-top:1px dashed #E2E8F0; line-height:1.35;">{foot_txt}</div>'
+                f'</div>'
+            )
 
         if not prev_row.empty:
             p_reg = int(prev_row.iloc[0]["정규직"])
             p_part = int(prev_row.iloc[0]["파트타임"])
             p_tot = int(prev_row.iloc[0]["총인건비"])
-            if p_reg > 0:
-                m1.metric("정규직 입금급여 소계(A)", f"{sum_reg:,}원", delta=f"{sum_reg - p_reg:+,}원 (전월 대비)", delta_color="inverse")
-            else:
-                m1.metric("정규직 입금급여 소계(A)", f"{sum_reg:,}원")
-            if p_part > 0:
-                m2.metric("파트타임 실지급 소계(B)", f"{sum_part:,}원", delta=f"{sum_part - p_part:+,}원 (전월 대비)", delta_color="inverse")
-            else:
-                m2.metric("파트타임 실지급 소계(B)", f"{sum_part:,}원")
-            m3.metric("총 이체 합계(A+B)", f"{total_payout:,}원", delta=f"{total_payout - p_tot:+,}원 (전월 대비)", delta_color="inverse")
+
+            pill_c1 = _make_delta_pill(sum_reg - p_reg, f"{sum_reg - p_reg:+,}원 ({prev_ym}정산 대비)", inverse=True) if p_reg > 0 else _make_neutral_pill(f"{prev_ym} 정규직 내역 없음")
+            foot_c1 = f"전월({prev_ym} 급여히스토리): {p_reg:,}원" if p_reg > 0 else f"전월({prev_ym}) 세부내역 미기록"
+
+            pill_c2 = _make_delta_pill(sum_part - p_part, f"{sum_part - p_part:+,}원 ({prev_ym}정산 대비)", inverse=True) if p_part > 0 else _make_neutral_pill(f"{prev_ym} 파트 내역 없음")
+            foot_c2 = f"전월({prev_ym} 급여히스토리): {p_part:,}원" if p_part > 0 else f"전월({prev_ym}) 세부내역 미기록"
+
+            pill_c3 = _make_delta_pill(total_payout - p_tot, f"{total_payout - p_tot:+,}원 ({prev_ym}정산 대비)", inverse=True) if p_tot > 0 else _make_neutral_pill(f"{prev_ym} 합계 없음")
+            foot_c3 = f"전월({prev_ym} 급여히스토리): {p_tot:,}원"
         else:
-            m1.metric("정규직 입금급여 소계(A)", f"{sum_reg:,}원")
-            m2.metric("파트타임 실지급 소계(B)", f"{sum_part:,}원")
-            m3.metric("총 이체 합계(A+B)", f"{total_payout:,}원")
+            pill_c1 = _make_neutral_pill(f"전월({prev_ym}) 비교데이터 없음")
+            foot_c1 = f"출처: 이번 정규직 표 합계"
+            pill_c2 = _make_neutral_pill(f"전월({prev_ym}) 비교데이터 없음")
+            foot_c2 = f"출처: 이번 파트타임 표 합계"
+            pill_c3 = _make_neutral_pill(f"전월({prev_ym}) 비교데이터 없음")
+            foot_c3 = f"출처: 정규직(A) + 파트타임(B)"
+
+        card1_html = _render_kpi_box(
+            "정규직 입금급여 소계(A)",
+            f"기준: {curr_ym}정산 ({period_short})",
+            f"{sum_reg:,}원",
+            pill_c1,
+            foot_c1,
+            border_color="#4F46E5",
+        )
+        card2_html = _render_kpi_box(
+            "파트타임 실지급 소계(B)",
+            f"기준: {curr_ym}정산 ({period_short})",
+            f"{sum_part:,}원",
+            pill_c2,
+            foot_c2,
+            border_color="#2563EB",
+        )
+        card3_html = _render_kpi_box(
+            "총 이체 합계(A+B)",
+            f"기준: {curr_ym}정산 ({period_short})",
+            f"{total_payout:,}원",
+            pill_c3,
+            foot_c3,
+            border_color="#0EA5E9",
+        )
 
         if cur_sales_val > 0 and yoy_sales_val > 0:
             diff_sales = cur_sales_val - yoy_sales_val
             pct_sales = diff_sales / yoy_sales_val * 100
-            m4.metric(
-                f"전년 대비 매출 ({prev_ym})",
-                f"{diff_sales:+,}원 ({pct_sales:+.1f}%)",
-                delta=f"당월귀속 {cur_sales_val:,}원 / 작년 {yoy_sales_val:,}원",
-                delta_color="off",
-            )
+            card4_val = f"{diff_sales:+,}원 ({pct_sales:+.1f}%)"
+            pill_c4 = _make_delta_pill(diff_sales, f"귀속월({prev_ym}월) {cur_sales_val:,}원", inverse=False)
+            foot_c4 = f"작년({prev_yoy_ym}월 매출시트): {yoy_sales_val:,}원"
         elif cur_sales_val > 0:
-            m4.metric(
-                f"귀속월 매출 ({prev_ym})",
-                f"{cur_sales_val:,}원",
-                delta=f"작년 {prev_yoy_ym} 매출 데이터 없음",
-                delta_color="off",
-            )
+            card4_val = f"{cur_sales_val:,}원"
+            pill_c4 = _make_neutral_pill(f"귀속월({prev_ym}월) 매출시트")
+            foot_c4 = f"작년({prev_yoy_ym}월) 매출 데이터 없음"
         elif yoy_sales_val > 0:
-            m4.metric(
-                f"작년 {prev_yoy_ym} 매출",
-                f"{yoy_sales_val:,}원",
-                delta=f"올해 {prev_ym} 매출 미입력",
-                delta_color="off",
-            )
+            card4_val = f"{yoy_sales_val:,}원"
+            pill_c4 = _make_neutral_pill(f"작년({prev_yoy_ym}월) 매출시트")
+            foot_c4 = f"올해({prev_ym}월) 매출 미입력"
         else:
-            m4.metric("전년 대비 매출", "매출 미입력", delta=f"{prev_ym} 매출 시트 확인", delta_color="off")
+            card4_val = "매출 미입력"
+            pill_c4 = _make_neutral_pill(f"{prev_ym}월 매출시트 확인")
+            foot_c4 = f"출처: 매출관리 시트 ({prev_ym}월)"
+
+        card4_html = _render_kpi_box(
+            f"전년 대비 매출 ({prev_ym}월)",
+            f"비교: {prev_ym}월 vs {prev_yoy_ym}월 (매출시트)",
+            card4_val,
+            pill_c4,
+            foot_c4,
+            border_color="#059669",
+        )
 
         if not yoy_row.empty:
             y_tot = int(yoy_row.iloc[0]["총인건비"])
             diff_yoy = total_payout - y_tot
             pct_yoy = (diff_yoy / y_tot * 100) if y_tot > 0 else 0.0
-            m5.metric(
-                f"전년 대비 인건비 ({curr_ym})",
-                f"{diff_yoy:+,}원 ({pct_yoy:+.1f}%)",
-                delta=f"작년 {yoy_ym}: {y_tot:,}원",
-                delta_color="off",
-            )
+            card5_val = f"{diff_yoy:+,}원 ({pct_yoy:+.1f}%)"
+            pill_c5 = _make_delta_pill(diff_yoy, f"이번({curr_ym}정산) {total_payout:,}원", inverse=True)
+            foot_c5 = f"작년({yoy_ym}정산 히스토리): {y_tot:,}원"
         else:
-            m5.metric("전년 대비 인건비", "데이터 없음", delta=f"작년 {yoy_ym} 기록 없음", delta_color="off")
+            card5_val = "데이터 없음"
+            pill_c5 = _make_neutral_pill(f"작년({yoy_ym}정산) 기록 없음")
+            foot_c5 = f"출처: 급여히스토리 시트 ({yoy_ym})"
+
+        card5_html = _render_kpi_box(
+            f"전년 대비 인건비 ({curr_ym}정산)",
+            f"비교: {curr_ym}정산 vs {yoy_ym}정산 (히스토리)",
+            card5_val,
+            pill_c5,
+            foot_c5,
+            border_color="#64748B",
+        )
+
+        st.markdown(
+            (
+                "<style>"
+                ".payroll-summary-5grid { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:10px; margin:4px 0 10px 0; }"
+                "@media (max-width: 1024px) { .payroll-summary-5grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } }"
+                "</style>"
+                f'<div class="payroll-summary-5grid">{card1_html}{card2_html}{card3_html}{card4_html}{card5_html}</div>'
+            ),
+            unsafe_allow_html=True,
+        )
 
         render_section_banner(
             "3. 세무사 전달 · 은행 이체 · 정산 확정",
