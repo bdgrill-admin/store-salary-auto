@@ -12,6 +12,7 @@
 ================================================================================
 """
 
+import os
 import re
 import sys
 import json
@@ -33,6 +34,59 @@ IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 
 DRAFTS_CACHE_DIR = BASE_DIR / ".drafts_tmp"
 DRAFTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+LOG_FILE = BASE_DIR / "sns_bot.log"
+LOCK_FILE = BASE_DIR / ".bot.lock"
+PID_FILE = BASE_DIR / ".bot.pid"
+_LOCK_HANDLE = None
+
+# Windows 콘솔(CP949) 및 백그라운드(pythonw.exe) UTF-8 출력 안전 보장
+for _stream_name in ("stdout", "stderr"):
+    _st = getattr(sys, _stream_name, None)
+    if _st is not None and hasattr(_st, "reconfigure"):
+        try:
+            _st.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
+def log_info(msg: str):
+    ts = datetime.datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
+    line = f"[{ts}] {msg}"
+    if sys.stdout is not None:
+        try:
+            print(line, flush=True)
+        except Exception:
+            pass
+    try:
+        if LOG_FILE.exists() and LOG_FILE.stat().st_size > 1_500_000:
+            tail = LOG_FILE.read_bytes()[-500_000:]
+            LOG_FILE.write_bytes(tail)
+        with open(LOG_FILE, "a", encoding="utf-8") as lf:
+            lf.write(line + "\n")
+    except Exception:
+        pass
+
+
+def acquire_single_instance_lock() -> bool:
+    """OS 커널 파일 잠금으로 동일 서버 PC 내 중복 실행을 원천 차단합니다."""
+    global _LOCK_HANDLE
+    try:
+        fh = open(LOCK_FILE, "a+b")
+        fh.seek(0)
+        if os.name == "nt":
+            import msvcrt
+            fh.write(b"1")
+            fh.flush()
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _LOCK_HANDLE = fh
+        PID_FILE.write_text(str(os.getpid()), encoding="utf-8")
+        return True
+    except Exception:
+        return False
 
 
 def kst_now() -> datetime.datetime:
@@ -40,18 +94,27 @@ def kst_now() -> datetime.datetime:
 
 
 def load_state() -> dict:
-    if STATE_FILE.exists():
-        try:
-            return json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    return {
+    cur_bot_id = BotConfig.TELEGRAM_BOT_TOKEN.split(":")[0].strip() if ":" in BotConfig.TELEGRAM_BOT_TOKEN else ""
+    data = {
+        "bot_id": cur_bot_id,
         "tg_offset": 0,
         "last_published_at": "",
         "next_auto_publish_at": "",
         "drafts": {},
         "scheduled_drafts": [],
     }
+    if STATE_FILE.exists():
+        try:
+            loaded = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data.update(loaded)
+        except Exception:
+            pass
+    if cur_bot_id and data.get("bot_id") != cur_bot_id:
+        data["bot_id"] = cur_bot_id
+        data["tg_offset"] = 0
+        save_state(data)
+    return data
 
 
 def save_state(state: dict):
@@ -435,7 +498,7 @@ def auto_renew_threads_token_if_needed(state: dict):
         BotConfig.THREADS_ACCESS_TOKEN = new_tok
         state["last_threads_token_refresh"] = now.isoformat()
         save_state(state)
-        print("[TOKEN] Threads 장기 토큰 60일 자동 연장 완료")
+        log_info("[TOKEN] Threads 장기 토큰 60일 자동 연장 완료")
 
 
 def check_scheduled_and_folder_queue(state: dict, force_once: bool = False):
@@ -502,7 +565,7 @@ def check_scheduled_and_folder_queue(state: dict, force_once: bool = False):
         state["next_auto_publish_at"] = compute_next_intermittent_datetime(now).isoformat()
         state["drafts"].pop(draft["id"], None)
         save_state(state)
-        print(f"[{now.strftime('%Y-%m-%d %H:%M:%S')}] 자동 큐 발행 완료:\n{res_txt}")
+        log_info(f"자동 큐 발행 완료: {target_p.name} | {res_txt}")
         if owner_cid:
             tg_send_text(
                 owner_cid,
@@ -534,17 +597,21 @@ def run_dry_test(photo_arg: str = "", memo_arg: str = ""):
 
 
 def run_daemon():
+    if not acquire_single_instance_lock():
+        log_info("[SKIP] 이미 분당그릴 SNS 봇이 백그라운드에서 실행 중입니다. 중복 실행을 방지합니다.")
+        return
+
     state = load_state()
     if not state.get("next_auto_publish_at"):
         state["next_auto_publish_at"] = compute_today_or_tomorrow_golden_time().isoformat()
         save_state(state)
 
-    print("============================================================")
-    print(" 🥩 분당그릴 스레드 · 인스타그램 자동 발행 봇 가동 시작")
-    print(f" • 대기 폴더(queue_photos): {len(list_queue_photos())}장")
-    print(f" • 다음 자동 큐 예정 시각 : {state['next_auto_publish_at'][:16].replace('T', ' ')}")
-    print(f" • 텔레그램 실시간 수신   : {'활성화' if BotConfig.TELEGRAM_BOT_TOKEN else '미설정 (폴더 큐만 작동)'}")
-    print("============================================================")
+    log_info("============================================================")
+    log_info(f"🥩 분당그릴 스레드 · 인스타그램 자동 발행 봇 가동 시작 (PID={os.getpid()})")
+    log_info(f"• 대기 폴더(queue_photos): {len(list_queue_photos())}장")
+    log_info(f"• 다음 자동 큐 예정 시각 : {state['next_auto_publish_at'][:16].replace('T', ' ')}")
+    log_info(f"• 텔레그램 실시간 수신   : {'활성화' if BotConfig.TELEGRAM_BOT_TOKEN else '미설정 (폴더 큐만 작동)'}")
+    log_info("============================================================")
 
     last_sched_check = 0.0
     while True:
@@ -566,10 +633,10 @@ def run_daemon():
                 check_scheduled_and_folder_queue(state, force_once=False)
                 last_sched_check = time.time()
         except KeyboardInterrupt:
-            print("\n봇을 안전하게 종료합니다.")
+            log_info("봇을 안전하게 종료합니다.")
             break
         except Exception as err:
-            print(f"[WARN] 루프 일시 오류 (5초 후 재시도): {err}")
+            log_info(f"[WARN] 루프 일시 오류 (5초 후 재시도): {err}")
             time.sleep(5)
 
 

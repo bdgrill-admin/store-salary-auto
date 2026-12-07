@@ -1,5 +1,11 @@
 .env
 state.json
+sns_bot.log
+.bot.lock
+.bot.pid
+.watchdog.lock
+.watchdog.pid
+.stop_watchdog
 .drafts_tmp/
 __pycache__/
 queue_photos/*
