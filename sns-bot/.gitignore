@@ -1,0 +1,8 @@
+.env
+state.json
+.drafts_tmp/
+__pycache__/
+queue_photos/*
+!queue_photos/.gitkeep
+published_archive/*
+!published_archive/.gitkeep
