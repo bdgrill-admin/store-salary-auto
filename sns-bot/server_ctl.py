@@ -77,7 +77,7 @@ def kill_pid_safely(pid: int):
         return
     if os.name == "nt":
         subprocess.run(
-            ["taskkill", "/PID", str(pid), "/F"],
+            ["taskkill", "/PID", str(pid), "/T", "/F"],
             creationflags=CREATE_NO_WINDOW,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
