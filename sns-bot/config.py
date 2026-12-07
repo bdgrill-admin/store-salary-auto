@@ -39,7 +39,7 @@ def get_env_int(key: str, default: int) -> int:
 class BotConfig:
     # 1. AI 카피라이팅 (Gemini API — 사진 비전 인식 + 사장님 말투 변환)
     GEMINI_API_KEY = get_env("GEMINI_API_KEY", "")
-    GEMINI_MODEL = get_env("GEMINI_MODEL", "gemini-2.5-flash")
+    GEMINI_MODEL = get_env("GEMINI_MODEL", "gemini-3-flash-preview")
 
     # 2. Meta 공식 Threads API
     THREADS_USER_ID = get_env("THREADS_USER_ID", "")

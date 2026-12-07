@@ -131,7 +131,6 @@ def generate_sns_dual_copy(image_bytes: bytes = None, mime_type: str = "image/jp
             },
         )
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{BotConfig.GEMINI_MODEL}:generateContent?key={api_key}"
     payload = {
         "system_instruction": {"parts": [{"text": STORE_SYSTEM_PROMPT}]},
         "contents": [{"role": "user", "parts": parts}],
@@ -141,22 +140,32 @@ def generate_sns_dual_copy(image_bytes: bytes = None, mime_type: str = "image/jp
         },
     }
 
-    try:
-        resp = requests.post(url, json=payload, timeout=25)
-        if resp.status_code == 200:
-            candidates = resp.json().get("candidates", [])
-            if candidates:
-                raw_txt = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
-                parsed = json.loads(raw_txt)
-                t_txt = str(parsed.get("threads_text", "")).strip()
-                i_txt = str(parsed.get("instagram_caption", "")).strip()
-                if t_txt and i_txt:
-                    return {
-                        "threads_text": t_txt[:490],
-                        "instagram_caption": i_txt[:2100],
-                        "engine": BotConfig.GEMINI_MODEL,
-                    }
-    except Exception:
-        pass
+    candidate_models = list(dict.fromkeys([
+        BotConfig.GEMINI_MODEL,
+        "gemini-flash-latest",
+        "gemini-3-flash-preview",
+        "gemini-3.1-flash-lite-preview",
+    ]))
+    for model_name in candidate_models:
+        if not model_name:
+            continue
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+        try:
+            resp = requests.post(url, json=payload, timeout=25)
+            if resp.status_code == 200:
+                candidates = resp.json().get("candidates", [])
+                if candidates:
+                    raw_txt = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+                    parsed = json.loads(raw_txt)
+                    t_txt = str(parsed.get("threads_text", "")).strip()
+                    i_txt = str(parsed.get("instagram_caption", "")).strip()
+                    if t_txt and i_txt:
+                        return {
+                            "threads_text": t_txt[:490],
+                            "instagram_caption": i_txt[:2100],
+                            "engine": model_name,
+                        }
+        except Exception:
+            continue
 
     return _build_fallback_copy(owner_memo, w_kr)
