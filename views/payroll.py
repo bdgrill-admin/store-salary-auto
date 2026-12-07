@@ -1422,15 +1422,14 @@ with tab_calc:
             )
 
             if apply_ins_btn:
+                st.session_state[ins_sync_key] = time.time()
+                time.sleep(0.22)
                 if has_ins_delta:
                     st.session_state[ins_state_key] = recalc_ins.copy()
                     st.session_state[ins_ver_key] += 1
                     st.session_state.pop(ins_sync_key, None)
                     st.session_state["payroll_edit_msg"] = "✅ 정규직 급여 수정내역이 반영되어 입금급여·세무사 양식·대량이체 파일이 갱신되었습니다."
                     st.rerun()
-                else:
-                    # 셀 입력 직후(150ms 디바운스 도착 전) 버튼 클릭 시 위젯 키를 유지해 다음 틱에서 자동 반영
-                    st.session_state[ins_sync_key] = time.time()
             elif has_ins_delta and (time.time() - float(st.session_state.get(ins_sync_key, 0.0))) < 3.0:
                 st.session_state[ins_state_key] = recalc_ins.copy()
                 st.session_state[ins_ver_key] += 1
@@ -1609,15 +1608,14 @@ with tab_calc:
         )
 
         if apply_part_btn:
+            st.session_state[part_sync_key] = time.time()
+            time.sleep(0.22)
             if has_part_delta:
                 st.session_state[part_state_key] = recalc_part.copy()
                 st.session_state[part_ver_key] += 1
                 st.session_state.pop(part_sync_key, None)
                 st.session_state["payroll_edit_msg"] = "✅ 파트타임 급여 수정내역이 반영되어 표 최종급여·세무사 양식·대량이체 파일이 모두 갱신되었습니다."
                 st.rerun()
-            else:
-                # 셀 입력 상태에서 Enter 없이 바로 버튼을 클릭한 경우(150ms 디바운스 대기) 위젯 키를 보존해 자동 후속 반영
-                st.session_state[part_sync_key] = time.time()
         elif has_part_delta and (time.time() - float(st.session_state.get(part_sync_key, 0.0))) < 3.0:
             st.session_state[part_state_key] = recalc_part.copy()
             st.session_state[part_ver_key] += 1
