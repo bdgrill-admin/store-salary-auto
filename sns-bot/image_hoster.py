@@ -108,4 +108,17 @@ def host_image_public_url(jpg_bytes: bytes, stem_hint: str = "bdgrill") -> tuple
             return True, r_ibb.json()["data"]["url"]
         return False, f"ImgBB 이미지 업로드 실패: {r_ibb.text[:160]}"
 
-    return False, "공개 이미지 호스팅 설정(GITHUB_TOKEN 또는 IMGBB_API_KEY)이 비어 있습니다."
+    # 3순위: 별도 키 없이 즉시 작동하는 24시간 임시 공개 HTTPS 호스팅 (Meta 서버 인제스트 후 자동 만료)
+    try:
+        r_tmp = requests.post(
+            "https://litterbox.catbox.moe/resources/internals/api.php",
+            data={"reqtype": "fileupload", "time": "24h"},
+            files={"fileToUpload": (filename, jpg_bytes, "image/jpeg")},
+            timeout=25,
+        )
+        if r_tmp.status_code == 200 and r_tmp.text.strip().startswith("https://"):
+            return True, r_tmp.text.strip()
+    except Exception as e:
+        return False, f"임시 이미지 호스팅 오류: {e}"
+
+    return False, "공개 이미지 호스팅 실패 (GITHUB_TOKEN 또는 IMGBB_API_KEY 설정을 권장합니다)."
