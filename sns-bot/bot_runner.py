@@ -26,7 +26,7 @@ import requests
 from config import BotConfig, BASE_DIR, QUEUE_DIR, ARCHIVE_DIR, STATE_FILE
 from copywriter import generate_sns_dual_copy
 from image_hoster import normalize_image_for_meta, host_image_public_url
-from publishers import publish_to_threads, publish_to_instagram
+from publishers import publish_to_threads, publish_to_instagram, refresh_threads_token
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
@@ -410,7 +410,36 @@ def handle_telegram_update(upd: dict, state: dict):
         tg_send_text(chat_id, preview_txt, reply_markup=kb)
 
 
+def auto_renew_threads_token_if_needed(state: dict):
+    """30일마다 Threads 60일 장기 토큰을 자동 연장하여 .env에 반영합니다."""
+    if not BotConfig.THREADS_ACCESS_TOKEN:
+        return
+    now = kst_now()
+    last_ref = state.get("last_threads_token_refresh", "")
+    if last_ref:
+        try:
+            days_passed = (now - datetime.datetime.fromisoformat(last_ref)).days
+            if days_passed < 25:
+                return
+        except Exception:
+            pass
+    ok, new_tok = refresh_threads_token(BotConfig.THREADS_ACCESS_TOKEN)
+    if ok and new_tok:
+        env_p = BASE_DIR / ".env"
+        if env_p.exists():
+            updated_lines = [
+                f"THREADS_ACCESS_TOKEN={new_tok}" if ln.startswith("THREADS_ACCESS_TOKEN=") else ln
+                for ln in env_p.read_text(encoding="utf-8").splitlines()
+            ]
+            env_p.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
+        BotConfig.THREADS_ACCESS_TOKEN = new_tok
+        state["last_threads_token_refresh"] = now.isoformat()
+        save_state(state)
+        print("[TOKEN] Threads 장기 토큰 60일 자동 연장 완료")
+
+
 def check_scheduled_and_folder_queue(state: dict, force_once: bool = False):
+    auto_renew_threads_token_if_needed(state)
     now = kst_now()
     owner_cid = str(BotConfig.TELEGRAM_OWNER_CHAT_ID).strip()
 
