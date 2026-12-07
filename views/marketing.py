@@ -12,7 +12,9 @@
 """
 
 import re
+import random
 import hashlib
+import datetime
 import requests
 import pandas as pd
 import streamlit as st
@@ -32,12 +34,21 @@ from homepage_utils import (
 from marketing_utils import (
     SIDE_HOOK_OPTIONS,
     CAMPAIGN_PRESETS,
+    GBP_STOCK_PHOTOS,
+    GBP_TOPIC_TEMPLATES,
+    kst_now,
     load_marketing_dashboard_data,
     append_marketing_campaign,
     update_campaign_status_and_memo,
     generate_channel_copy_pack,
     generate_smart_review_replies,
     generate_b2b_group_proposal,
+    build_gbp_bilingual_post,
+    optimize_and_upload_gbp_photo_to_github,
+    enqueue_gbp_posts,
+    mark_gbp_queue_item,
+    publish_gbp_local_post_official_api,
+    send_gbp_post_pack_to_telegram,
 )
 from settlement_utils import clean_int
 
@@ -102,6 +113,7 @@ mkt_data = load_marketing_dashboard_data(db_id, sales_id)
 df_margin = mkt_data["df_margin"]
 df_sales = mkt_data["df_sales"]
 df_campaigns = mkt_data["df_campaigns"]
+df_gbp_queue = mkt_data.get("df_gbp_queue", pd.DataFrame())
 chak_stats = mkt_data["chak_stats"]
 latest_meat_ym = mkt_data["latest_meat_ym"]
 
@@ -211,14 +223,15 @@ if st.session_state.get("mkt_flash_msg"):
     st.success(st.session_state.pop("mkt_flash_msg"))
 
 # ==============================================================================
-# 3. 5대 에이전트 워크스페이스 탭
+# 3. 6대 에이전트 워크스페이스 탭
 # ==============================================================================
-tab_cmo, tab_studio, tab_crm, tab_ops, tab_growth = st.tabs([
+tab_cmo, tab_studio, tab_crm, tab_ops, tab_gbp, tab_growth = st.tabs([
     "1. 🎯 CMO 캠페인 기획 · 손익",
     "2. ✍️ 플레이스 · 당근 · 숏폼 원고",
     "3. 🤝 리뷰 답글 · 50인 회식 제안",
     "4. 🚀 텔레그램 실행팩 · 홈페이지 배포",
-    "5. 📊 캠페인 이력 · 매출 회복 분석",
+    "5. 🌐 구글 비즈니스 소식·사진 자동화",
+    "6. 📊 캠페인 이력 · 매출 회복 분석",
 ])
 
 # ------------------------------------------------------------------------------
@@ -607,7 +620,238 @@ with tab_ops:
                     st.warning(f"시트에는 저장되었으나 GitHub 자동 배포에는 토큰 설정이 필요합니다: {msg} ('홈페이지관리' 메뉴 2번 탭 참고)")
 
 # ------------------------------------------------------------------------------
-# [탭 5] 그로스 성과 애널리스트 — 월별 매출 회복 추이 & 캠페인 이력 관리
+# [탭 5] 구글 비즈니스 프로필(구글 지도) 공식 '소식(Posts) & 사진' 간헐적 자동화
+# ------------------------------------------------------------------------------
+with tab_gbp:
+    pending_gbp = (
+        df_gbp_queue[df_gbp_queue["상태"] == "대기"].copy()
+        if (not df_gbp_queue.empty and "상태" in df_gbp_queue.columns)
+        else pd.DataFrame()
+    )
+    render_section_banner(
+        "1. 구글 비즈니스 프로필(구글 지도) 공식 소식 · 매장사진 간헐적 예약 큐 등록",
+        badge=f"대기 {len(pending_gbp)}건 / 누적 {len(df_gbp_queue)}건",
+        subtitle="계정 정지 위험이 전혀 없는 사장님 공식 Local Posts & Photos 기능으로 한·영 구글 지도 SEO 점수를 안전하게 끌어올립니다",
+        accent="blue",
+    )
+
+    gbp_left, gbp_right = st.columns([1.35, 1.15])
+
+    with gbp_left:
+        with st.container(border=True):
+            st.markdown("##### 📸 사진 일괄 업로드 & 간헐적 일정 편성")
+            uploaded_photos = st.file_uploader(
+                "업로드할 매장·고기·식사 사진 선택 (여러 장 동시 선택 가능 · JPG/PNG/WEBP)",
+                type=["jpg", "jpeg", "png", "webp"],
+                accept_multiple_files=True,
+                key="gbp_multi_uploader",
+            )
+            use_stock_if_empty = st.checkbox(
+                "파일 미선택 시 분당그릴 기본 고화질 사진 5종(원육·참숯·볶음밥·홀·외관)으로 큐 구성",
+                value=not bool(uploaded_photos),
+                key="gbp_use_stock_chk",
+            )
+
+            iv1, iv2, iv3 = st.columns(3)
+            start_pub_dt = iv1.date_input("첫 발행 시작일", value=kst_now().date(), key="gbp_start_dt")
+            min_gap_days = iv2.number_input("최소 간격 (일)", min_value=1, max_value=14, value=3, step=1, key="gbp_min_gap")
+            max_gap_days = iv3.number_input("최대 간격 (일)", min_value=2, max_value=21, value=6, step=1, key="gbp_max_gap")
+
+            topic_choices = ["🔄 8종 주제 자동 순환 배정 (추천)"] + [t["topic"] for t in GBP_TOPIC_TEMPLATES]
+            sel_topic_mode = st.selectbox("소식 원고 주제 배정 방식", options=topic_choices, index=0, key="gbp_topic_mode")
+            gbp_custom_note = st.text_input(
+                "공통 추가 안내 문구 (선택)",
+                placeholder="예: 12월 연말 6인 이상 사전예약 시 등뼈김치찌개+계란찜 무료 증정!",
+                key="gbp_custom_note_in",
+            )
+            gbp_cta_url = st.text_input(
+                "소식 하단 [예약하기] 버튼 연결 링크",
+                value="https://m.place.naver.com/restaurant/1699124309/booking",
+                key="gbp_cta_url_in",
+            )
+
+            if st.button("📅 간헐적 발행 큐에 일괄 등록하기 (한·영 SEO 원고 자동 생성)", type="primary", use_container_width=True):
+                gh_token = app_cfg.get("hp_github_token", "") or get_secret("GITHUB_TOKEN", "")
+                gh_repo = app_cfg.get("hp_github_repo", "bdgrill-admin/store-salary-auto")
+                gh_branch = app_cfg.get("hp_github_branch", "main")
+                site_url = app_cfg.get("hp_site_url", "https://bdgrill.kr/")
+
+                photo_urls = []
+                upload_warns = []
+                with st.spinner("사진 최적화 및 간헐적 발행 일정을 생성 중입니다..."):
+                    if uploaded_photos:
+                        for uf in uploaded_photos:
+                            ok_up, url_or_err = optimize_and_upload_gbp_photo_to_github(
+                                raw_bytes=uf.getvalue(),
+                                orig_filename=uf.name,
+                                github_token=gh_token,
+                                repo=gh_repo,
+                                branch=gh_branch,
+                                site_base_url=site_url,
+                            )
+                            if ok_up:
+                                photo_urls.append(url_or_err)
+                            else:
+                                upload_warns.append(f"{uf.name}: {url_or_err}")
+                                photo_urls.append(list(GBP_STOCK_PHOTOS.values())[len(photo_urls) % len(GBP_STOCK_PHOTOS)])
+                    elif use_stock_if_empty:
+                        photo_urls = list(GBP_STOCK_PHOTOS.values())
+
+                    if not photo_urls:
+                        st.warning("업로드할 사진을 선택하거나 기본 사진 사용 옵션을 체크해 주세요.")
+                    else:
+                        cur_d = start_pub_dt
+                        base_offset = len(df_gbp_queue)
+                        queue_items = []
+                        lo_g = int(min(min_gap_days, max_gap_days))
+                        hi_g = int(max(min_gap_days, max_gap_days))
+
+                        for i, p_url in enumerate(photo_urls):
+                            if i > 0:
+                                cur_d = cur_d + datetime.timedelta(days=random.randint(lo_g, hi_g))
+                            if sel_topic_mode.startswith("🔄"):
+                                t_idx = (base_offset + i) % len(GBP_TOPIC_TEMPLATES)
+                            else:
+                                t_idx = topic_choices.index(sel_topic_mode) - 1
+                            topic_lbl, post_txt = build_gbp_bilingual_post(t_idx, custom_note=gbp_custom_note)
+                            queue_items.append({
+                                "예정발행일": cur_d.strftime("%Y-%m-%d"),
+                                "주제분류": topic_lbl,
+                                "이미지URL": p_url,
+                                "한영소식원고": post_txt,
+                                "버튼링크": gbp_cta_url,
+                            })
+
+                        added_cnt = enqueue_gbp_posts(db_id, queue_items)
+                        st.cache_data.clear()
+                        warn_sfx = f" (참고: GitHub 토큰 미설정 등으로 기본 이미지 대체 {len(upload_warns)}건)" if upload_warns else ""
+                        st.session_state["mkt_flash_msg"] = (
+                            f"✅ 총 {added_cnt}건의 구글 비즈니스 공식 소식이 {lo_g}~{hi_g}일 간헐적 간격으로 예약 큐에 등록되었습니다!{warn_sfx}"
+                        )
+                        st.rerun()
+
+    with gbp_right:
+        with st.container(border=True):
+            st.markdown("##### 👀 한·영 구글 지도 SEO 원고 미리보기")
+            prev_idx = 0 if sel_topic_mode.startswith("🔄") else (topic_choices.index(sel_topic_mode) - 1)
+            prev_topic, prev_body = build_gbp_bilingual_post(prev_idx, custom_note=gbp_custom_note)
+            st.caption(f"주제 예시: **{prev_topic}** (판교·분당 내국인 + 구글맵 외국인 유저 동시 타겟)")
+            st.code(prev_body, language=None)
+
+        with st.expander("🔑 Google Business Profile 공식 API 무인 연동 설정 (선택)", expanded=False):
+            st.caption(
+                "구글 비즈니스 프로필 API 승인 완료 시 아래 인증값을 저장해 두면 `gbp_auto_poster.py` 및 즉시 발행 버튼이 **100% 무인으로 구글 지도에 직접 업로드**합니다. "
+                "(미설정 시에는 안전한 **텔레그램 사진+원고 원클릭 전송 모드**로 작동합니다.)"
+            )
+            in_gbp_cid = st.text_input("Google OAuth Client ID", value=app_cfg.get("gbp_client_id", ""), key="cfg_gbp_cid")
+            in_gbp_sec = st.text_input("Google OAuth Client Secret", value=app_cfg.get("gbp_client_secret", ""), type="password", key="cfg_gbp_sec")
+            in_gbp_rtk = st.text_input("Google OAuth Refresh Token", value=app_cfg.get("gbp_refresh_token", ""), type="password", key="cfg_gbp_rtk")
+            in_gbp_loc = st.text_input(
+                "GBP Location Resource Name",
+                value=app_cfg.get("gbp_location_name", ""),
+                placeholder="예: accounts/123456789/locations/987654321",
+                key="cfg_gbp_loc",
+            )
+            in_gbp_url = st.text_input(
+                "구글 비즈니스 관리 페이지 바로가기 URL",
+                value=app_cfg.get("gbp_manage_url", "https://business.google.com/locations"),
+                key="cfg_gbp_murl",
+            )
+            if st.button("💾 구글 비즈니스 API 설정 저장", use_container_width=True, key="btn_save_gbp_cfg"):
+                upd_c = dict(app_cfg)
+                upd_c.update({
+                    "gbp_client_id": in_gbp_cid.strip(),
+                    "gbp_client_secret": in_gbp_sec.strip(),
+                    "gbp_refresh_token": in_gbp_rtk.strip(),
+                    "gbp_location_name": in_gbp_loc.strip(),
+                    "gbp_manage_url": in_gbp_url.strip(),
+                })
+                save_store_settings(db_id, upd_c)
+                st.cache_data.clear()
+                st.success("구글 비즈니스 연동 설정이 저장되었습니다!")
+                st.rerun()
+
+    render_section_banner(
+        "2. 구글 비즈니스 발행 대기 큐 현황 & 원클릭 즉시 실행",
+        badge=f"대기 {len(pending_gbp)}건",
+        subtitle="예정일이 도래한 소식을 공식 API로 즉시 발행하거나 대표님 텔레그램으로 사진+원고를 전송합니다",
+        accent="emerald",
+    )
+    if df_gbp_queue.empty:
+        st.info("아직 큐에 등록된 구글 비즈니스 소식이 없습니다. 위에서 사진을 올려 간헐적 발행 큐를 생성해 보세요.")
+    else:
+        if not pending_gbp.empty:
+            next_item = pending_gbp.sort_values("예정발행일", ascending=True).iloc[0]
+            has_gbp_api = bool(
+                app_cfg.get("gbp_client_id", "").strip()
+                and app_cfg.get("gbp_refresh_token", "").strip()
+                and app_cfg.get("gbp_location_name", "").strip()
+            )
+            act1, act2 = st.columns(2)
+            with act1:
+                btn_api_lbl = (
+                    f"🚀 대기 1순위 [{next_item['큐ID']} · {next_item['예정발행일']}] 공식 API 무인 업로드"
+                    if has_gbp_api
+                    else f"📨 대기 1순위 [{next_item['큐ID']} · {next_item['예정발행일']}] 사진+원고 텔레그램 발송"
+                )
+                if st.button(btn_api_lbl, type="primary", use_container_width=True, key="btn_run_next_gbp"):
+                    with st.spinner("구글 비즈니스 소식 발행 처리 중..."):
+                        if has_gbp_api:
+                            ok_api, res_msg = publish_gbp_local_post_official_api(
+                                client_id=app_cfg.get("gbp_client_id", ""),
+                                client_secret=app_cfg.get("gbp_client_secret", ""),
+                                refresh_token=app_cfg.get("gbp_refresh_token", ""),
+                                location_resource_name=app_cfg.get("gbp_location_name", ""),
+                                summary_text=str(next_item.get("한영소식원고", "")),
+                                image_url=str(next_item.get("이미지URL", "")),
+                                cta_url=str(next_item.get("버튼링크", "")),
+                            )
+                            if ok_api:
+                                mark_gbp_queue_item(db_id, int(next_item["_sheet_row"]), "발행완료", res_msg)
+                                st.cache_data.clear()
+                                st.session_state["mkt_flash_msg"] = f"✅ [{next_item['큐ID']}] {res_msg}"
+                                st.rerun()
+                            else:
+                                st.error(res_msg)
+                        else:
+                            bot_tk = str(app_cfg.get("telegram_bot_token", "")).strip()
+                            owner_ids = [x.strip() for x in re.split(r"[,;\s]+", str(app_cfg.get("telegram_chat_id", ""))) if x.strip()]
+                            sent_n = send_gbp_post_pack_to_telegram(
+                                bot_token=bot_tk,
+                                chat_ids=owner_ids,
+                                summary_text=str(next_item.get("한영소식원고", "")),
+                                image_url=str(next_item.get("이미지URL", "")),
+                                gbp_manage_url=app_cfg.get("gbp_manage_url", "https://business.google.com/locations"),
+                            )
+                            if sent_n > 0:
+                                now_hm = kst_now().strftime("%m/%d %H:%M")
+                                mark_gbp_queue_item(db_id, int(next_item["_sheet_row"]), "발행완료", f"텔레그램 발송 완료 ({now_hm})")
+                                st.cache_data.clear()
+                                st.session_state["mkt_flash_msg"] = f"✅ [{next_item['큐ID']}] 사진과 한·영 원고를 대표님 텔레그램으로 발송하고 완료 처리했습니다!"
+                                st.rerun()
+                            else:
+                                st.error("텔레그램 전송 실패: 환경설정 탭의 봇 토큰 및 채팅 ID를 확인해 주세요.")
+            with act2:
+                if st.button(f"✓ [{next_item['큐ID']}] 직접 업로드 완료로 상태 변경", use_container_width=True, key="btn_mark_done_gbp"):
+                    now_hm = kst_now().strftime("%m/%d %H:%M")
+                    mark_gbp_queue_item(db_id, int(next_item["_sheet_row"]), "발행완료", f"수동 완료 체크 ({now_hm})")
+                    st.cache_data.clear()
+                    st.session_state["mkt_flash_msg"] = f"✅ [{next_item['큐ID']}] 항목을 발행완료 처리했습니다."
+                    st.rerun()
+
+        q_cols = [c for c in ["큐ID", "예정발행일", "주제분류", "상태", "발행결과", "이미지URL", "한영소식원고"] if c in df_gbp_queue.columns]
+        st.dataframe(
+            df_gbp_queue[q_cols],
+            use_container_width=True,
+            hide_index=True,
+            row_height=30,
+            column_config={
+                "이미지URL": st.column_config.LinkColumn("사진 링크"),
+            },
+        )
+
+# ------------------------------------------------------------------------------
+# [탭 6] 그로스 성과 애널리스트 — 월별 매출 회복 추이 & 캠페인 이력 관리
 # ------------------------------------------------------------------------------
 with tab_growth:
     render_section_banner(
