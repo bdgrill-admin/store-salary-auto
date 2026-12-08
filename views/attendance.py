@@ -790,27 +790,107 @@ def open_payment_dialog():
         chak_cnt, chak_sum = int(chak_mask.sum()), int(amt_series[chak_mask].sum())
         cancel_cnt, cancel_sum = int(cancel_mask.sum()), int(amt_series[cancel_mask].abs().sum())
         net_sum = bank_sum + chak_sum - cancel_sum
+        chak_net_sum = chak_sum - cancel_sum
 
-        cancel_txt = f" · 취소 {cancel_cnt}건(-{cancel_sum:,}원)" if cancel_cnt > 0 else ""
+        cancel_badge = (
+            f' <span style="color:#DC2626; font-size:0.78rem; font-weight:700;">(취소 {cancel_cnt}건 -{cancel_sum:,}원)</span>'
+            if cancel_cnt > 0
+            else ""
+        )
+        # 기간 + 계좌입금 / 지역화폐 색상 분리 요약 카드
         st.markdown(
-            f'<div style="background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:0.55rem 0.85rem; margin:0.15rem 0 0.45rem 0; font-size:0.88rem;">'
-            f'<span style="font-weight:800; color:#0F172A;">📅 {period_label}</span> &nbsp;|&nbsp; '
-            f'<span style="font-weight:800; color:#047857;">순합계 {net_sum:,}원 ({len(view_pay_df)}건)</span> '
-            f'<span style="color:#475569;">— 계좌입금 {bank_cnt}건({bank_sum:,}원) · 지역화폐 {chak_cnt}건({chak_sum:,}원){cancel_txt}</span>'
+            f'<div style="margin:0.15rem 0 0.45rem 0;">'
+            f'<div style="font-size:0.84rem; font-weight:800; color:#334155; margin-bottom:0.35rem;">📅 {period_label}</div>'
+            f'<div style="display:flex; flex-wrap:wrap; gap:8px;">'
+            f'  <div style="flex:1 1 180px; background:#F8FAFC; border:1.5px solid #CBD5E1; border-radius:9px; padding:0.5rem 0.78rem;">'
+            f'    <div style="font-size:0.76rem; font-weight:700; color:#475569;">순합계 ({len(view_pay_df)}건)</div>'
+            f'    <div style="font-size:1.08rem; font-weight:800; color:#0F172A; margin-top:2px;">{net_sum:,}원</div>'
+            f'  </div>'
+            f'  <div style="flex:1 1 180px; background:#EFF6FF; border:1.5px solid #93C5FD; border-radius:9px; padding:0.5rem 0.78rem;">'
+            f'    <div style="font-size:0.76rem; font-weight:800; color:#1D4ED8;">🏦 계좌입금 ({bank_cnt}건)</div>'
+            f'    <div style="font-size:1.08rem; font-weight:800; color:#1E3A8A; margin-top:2px;">{bank_sum:,}원</div>'
+            f'  </div>'
+            f'  <div style="flex:1 1 180px; background:#ECFDF5; border:1.5px solid #6EE7B7; border-radius:9px; padding:0.5rem 0.78rem;">'
+            f'    <div style="font-size:0.76rem; font-weight:800; color:#047857;">🎫 지역화폐 ({chak_cnt}건){cancel_badge}</div>'
+            f'    <div style="font-size:1.08rem; font-weight:800; color:#065F46; margin-top:2px;">{chak_net_sum:,}원</div>'
+            f'  </div>'
+            f'</div>'
             f'</div>',
             unsafe_allow_html=True,
         )
 
+        # 구분별 빠른 필터 (전체 / 계좌입금 / 지역화폐)
+        pay_type_filter = (
+            st.segmented_control(
+                "결제 구분 필터",
+                options=["전체", "계좌입금", "지역화폐"],
+                default="전체",
+                key=f"dlg_pay_type_filter_{selected_store}",
+                label_visibility="collapsed",
+                width="stretch",
+            )
+            or "전체"
+        )
+
+        def _fmt_gubun_badge(g_str: str) -> str:
+            if g_str == "계좌입금":
+                return "🏦 계좌입금"
+            if g_str == "지역화폐":
+                return "🎫 지역화폐"
+            if g_str == "지역화폐(취소)":
+                return "⚠️ 지역화폐(취소)"
+            return g_str
+
         pay_disp = pd.DataFrame({
             "일시": [_fmt_pay_dt(i) for i in range(len(view_pay_df))],
-            "구분": gubun_fmt_series,
+            "구분": gubun_fmt_series.apply(_fmt_gubun_badge),
             "입금자 / 상세": view_pay_df.get("입금자_상세", pd.Series([""] * len(view_pay_df))),
             "금액": view_pay_df.get("금액", pd.Series([""] * len(view_pay_df))).apply(_fmt_pay_amt),
             "상태": view_pay_df.get("확인여부", pd.Series(["대기"] * len(view_pay_df))).apply(
                 lambda x: "✓ 확인완료" if str(x).strip() == "확인완료" else "● 미확인"
             ),
         })
-        st.dataframe(pay_disp, width="stretch", hide_index=True, row_height=30)
+
+        if pay_type_filter == "계좌입금":
+            pay_disp = pay_disp[gubun_fmt_series.values == "계좌입금"].reset_index(drop=True)
+        elif pay_type_filter == "지역화폐":
+            pay_disp = pay_disp[gubun_fmt_series.values != "계좌입금"].reset_index(drop=True)
+        else:
+            pay_disp = pay_disp.reset_index(drop=True)
+
+        if pay_disp.empty:
+            st.info(f"선택한 구분({pay_type_filter})에 해당하는 내역이 없습니다.")
+        else:
+            def _style_pay_row(row):
+                g_val = str(row["구분"])
+                s_val = str(row["상태"])
+                if "취소" in g_val:
+                    bg = "background-color: #FEF2F2;"
+                    g_css = f"{bg} color: #B91C1C; font-weight: 800;"
+                    amt_css = f"{bg} color: #B91C1C; font-weight: 800;"
+                elif "지역화폐" in g_val:
+                    bg = "background-color: #ECFDF5;"
+                    g_css = f"{bg} color: #047857; font-weight: 800;"
+                    amt_css = f"{bg} color: #065F46; font-weight: 800;"
+                else:
+                    bg = "background-color: #EFF6FF;"
+                    g_css = f"{bg} color: #1D4ED8; font-weight: 800;"
+                    amt_css = f"{bg} color: #1E3A8A; font-weight: 800;"
+                st_css = (
+                    f"{bg} color: #D97706; font-weight: 700;"
+                    if "미확인" in s_val
+                    else f"{bg} color: #64748B;"
+                )
+                return [
+                    f"{bg} color: #334155;",
+                    g_css,
+                    f"{bg} color: #0F172A; font-weight: 600;",
+                    amt_css,
+                    st_css,
+                ]
+
+            styled_pay = pay_disp.style.apply(_style_pay_row, axis=1)
+            st.dataframe(styled_pay, width="stretch", hide_index=True, row_height=34)
 
 
 @st.dialog("보건증 갱신 · 만료 알림", width="large")
