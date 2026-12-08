@@ -1009,7 +1009,10 @@ def build_monthly_summary_df(
         months.update(df_entries["정산월"].unique().tolist())
     if not df_misc.empty:
         months.update(df_misc["정산월"].unique().tolist())
-    if not df_meat.empty:
+    if not df_meat.empty and months:
+        # 매출·지출 정산이 없는 고기단가 단독 과거월(예: 24.05~24.10)은 손익 차트 0원 왜곡 방지를 위해 제외
+        pass
+    elif not df_meat.empty:
         months.update(df_meat["정산월"].unique().tolist())
 
     months = sorted([m for m in months if re.match(r"^\d{2}\.\d{2}$", str(m))])
@@ -1079,6 +1082,20 @@ def build_monthly_summary_df(
         if col not in df_sum.columns:
             df_sum[col] = 0
     return df_sum
+
+
+def revert_temp_meat_ledger_data(db_id: str):
+    """임시 주입한 24.05~25.12 육류 매입원장 데이터를 제거하고 기존 25.10~ 이후 단가 상태로 원복합니다."""
+    gc = get_gspread_client()
+    ss = gc.open_by_key(db_id)
+    bundle = load_settlement_bundle(db_id)
+    cur_k = bundle["meat"]
+    if cur_k.empty:
+        return
+    restored = cur_k[cur_k["정산월"] >= "25.10"].copy()
+    mask_25 = restored["정산월"].isin(["25.10", "25.11", "25.12"])
+    restored.loc[mask_25, "총량(kg)"] = 0.0
+    _ensure_and_write_tab(ss, TAB_MEAT, MEAT_HEADERS, restored[MEAT_HEADERS])
 
 
 def build_meat_cost_trend_df(df_meat: pd.DataFrame, df_menu_history: pd.DataFrame | None = None) -> pd.DataFrame:

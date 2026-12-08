@@ -46,6 +46,7 @@ from settlement_utils import (
     build_monthly_summary_df,
     build_meat_cost_trend_df,
     build_settlement_excel,
+    revert_temp_meat_ledger_data,
 )
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
@@ -1131,6 +1132,153 @@ with tab_dash:
             hide_index=True,
             column_config=mt_col_cfg,
         )
+
+    # ---------------------------------------------------------------------
+    # [임시 데이터 검증 패널] 육류 매입 중량(kg) · 실전 수율(로스 반영) · 원산지 대조
+    # ---------------------------------------------------------------------
+    df_meat_kg_valid = (
+        df_meat_all[df_meat_all["총량(kg)"] > 0].copy()
+        if (df_meat_all is not None and not df_meat_all.empty and "총량(kg)" in df_meat_all.columns)
+        else pd.DataFrame()
+    )
+    if not df_meat_kg_valid.empty:
+        st.divider()
+        render_section_banner(
+            "[임시 검증] 육류 거래처 원장 매입량(kg) · 실전 수율(로스 반영) · 원산지 분석",
+            badge="하람F&B + 몬트락 20개월 실데이터",
+            subtitle="2024.05~2025.12 실제 거래처 원장(1원 단위 일치 검증) 및 2025년 OK포스 판매량(72,708건) 대조 결과",
+            accent="amber",
+        )
+
+        # 1) 월별·부위별 실제 매입 중량(kg) 피벗 차트 & 표
+        piv_kg = (
+            df_meat_kg_valid.pivot_table(index="정산월", columns="부위명", values="총량(kg)", aggfunc="sum", fill_value=0.0)
+            .round(1)
+        )
+        ordered_cuts = [c for c in ["삼겹살", "목살", "항정살", "가브리살", "갈매기살", "돼지갈비", "꼬들살", "늑간살"] if c in piv_kg.columns]
+        piv_kg = piv_kg[ordered_cuts]
+
+        st.markdown("##### 1) 월별 · 부위별 실제 원육 매입 중량 추이 (kg)")
+        st.bar_chart(piv_kg, height=250)
+
+        piv_disp = piv_kg.copy()
+        piv_disp["월 총매입(kg)"] = piv_disp.sum(axis=1).round(1)
+        piv_disp = piv_disp.reset_index().sort_values("정산월", ascending=False)
+        kg_col_cfg = {
+            c: st.column_config.NumberColumn(c, format="%.1f kg")
+            for c in piv_disp.columns if c != "정산월"
+        }
+        st.dataframe(piv_disp, width="stretch", hide_index=True, column_config=kg_col_cfg)
+
+        # 2) 이론 원가(로스 0%) vs 2025 실측 수율 반영 '진짜 1인분 실원가' 시뮬레이터
+        st.markdown("##### 2) 이론 원가(로스 0%) vs 손질 수율(트리밍 로스) 반영 실전 1인분 원가율")
+        st.caption(
+            "2025년 1년 전수 대조 실측치: 원육 총 **7,741 kg** 매입 vs OK포스 고기류 **20,808건(정량 5,164 kg)** 판매 "
+            "→ **삼겹·오겹·목살 평균 실수율 66.8%** · **갈매기살 69.7%** · **항정살 67.6%** · **가브리살 60.6%** (지방 정형·감량·서비스 포함)"
+        )
+
+        yc1, yc2 = st.columns([1.2, 2.0], vertical_alignment="center")
+        avail_price_yms = sorted(df_meat_all[df_meat_all["kg단가"] > 0]["정산월"].unique().tolist(), reverse=True)
+        default_ym_idx = avail_price_yms.index(selected_ym) if selected_ym in avail_price_yms else 0
+        with yc1:
+            sim_ym = st.selectbox("비교 기준 정산월", options=avail_price_yms, index=default_ym_idx, key="sim_yield_ym")
+        with yc2:
+            yield_pct = st.slider(
+                "평균 손질 실수율 (%) — 2025년 분당그릴 실측 기본값 67%",
+                min_value=50,
+                max_value=100,
+                value=67,
+                step=1,
+                key="sim_yield_pct",
+            )
+
+        sub_sim = df_meat_all[df_meat_all["정산월"] == sim_ym]
+        sim_pmap = {str(r["부위명"]): clean_int(r["kg단가"]) for _, r in sub_sim.iterrows()}
+        measured_yield_map = {"삼겹살": 66.8, "목살": 66.8, "갈매기살": 69.7, "항정살": 67.6, "가브리살": 60.6}
+
+        sim_rows = []
+        for sp in MEAT_MENU_SPECS:
+            part = sp["부위명"]
+            kp = sim_pmap.get(part, 0)
+            if kp <= 0:
+                continue
+            wg = sp["중량g"]
+            sp_price = sp["판매가"]
+            theo_cost = int(round(kp * wg / 1000.0))
+            theo_pct = round(theo_cost / sp_price * 100.0, 1)
+            raw_needed_g = int(round(wg / (yield_pct / 100.0)))
+            real_cost = int(round(kp * raw_needed_g / 1000.0))
+            real_pct = round(real_cost / sp_price * 100.0, 1)
+            sim_rows.append({
+                "메뉴(부위)": f"{part} ({wg}g)",
+                "판매가": sp_price,
+                "1kg 매입단가": kp,
+                "이론 1인분 원가": theo_cost,
+                "이론 원가율": theo_pct,
+                "실투입 원육량": f"{raw_needed_g}g",
+                "실전 1인분 원가": real_cost,
+                "실전 원가율": real_pct,
+                "25년 실측수율": f"{measured_yield_map.get(part, 67.0):.1f}%",
+            })
+
+        # 주력 500g 세트메뉴(삼겹+목살 500g = 48,000원 기준) 실전 마진 추가 비교
+        if sim_pmap.get("삼겹살", 0) > 0 and sim_pmap.get("목살", 0) > 0:
+            set_kp = int(round((sim_pmap["삼겹살"] + sim_pmap["목살"]) / 2.0))
+            set_price = 48000
+            set_theo = int(round(set_kp * 500 / 1000.0))
+            set_raw_g = int(round(500 / (yield_pct / 100.0)))
+            set_real = int(round(set_kp * set_raw_g / 1000.0))
+            sim_rows.append({
+                "메뉴(부위)": "삼겹·목살 SET (500g)",
+                "판매가": set_price,
+                "1kg 매입단가": set_kp,
+                "이론 1인분 원가": set_theo,
+                "이론 원가율": round(set_theo / set_price * 100.0, 1),
+                "실투입 원육량": f"{set_raw_g}g",
+                "실전 1인분 원가": set_real,
+                "실전 원가율": round(set_real / set_price * 100.0, 1),
+                "25년 실측수율": "66.8%",
+            })
+
+        if sim_rows:
+            st.dataframe(
+                pd.DataFrame(sim_rows),
+                width="stretch",
+                hide_index=True,
+                column_config={
+                    "판매가": st.column_config.NumberColumn("판매가", format="%,d원"),
+                    "1kg 매입단가": st.column_config.NumberColumn("1kg 단가", format="%,d원"),
+                    "이론 1인분 원가": st.column_config.NumberColumn("이론 원가(로스 0%)", format="%,d원"),
+                    "이론 원가율": st.column_config.NumberColumn("이론 원가율", format="%.1f%%"),
+                    "실전 1인분 원가": st.column_config.NumberColumn(f"실전 원가(수율 {yield_pct}%)", format="%,d원"),
+                    "실전 원가율": st.column_config.NumberColumn("실전 원가율", format="%.1f%%"),
+                },
+            )
+
+        # 3) 원산지 혼입 감지 샘플 & 임시 데이터 원복 버튼
+        with st.expander("🔍 거래처 원장 내 원산지(국내산 ↔ 제주산) 혼입 자동 감지 이력 보기 (24.05~25.12)", expanded=False):
+            st.caption(
+                "메뉴 개편(2024.09.28 흑돼지 메뉴 종료) 이후에도 거래처 사정으로 '제주산' 표기 품목이 단발 입고된 달이 실제로 감지되었습니다. "
+                "향후 원장 업로더 정식 도입 시 아래와 같이 즉시 경고를 띄울 수 있습니다."
+            )
+            st.markdown(
+                "- **24.05 ~ 24.09** (흑돼지오겹 운영기): `삼겹살` 국내산 1,193kg + **제주산 944kg** / `목살` 국내산 526kg + **제주산 80kg**\n"
+                "- **24.11** (일반 한돈 전환 이후): `삼겹살` 국내산 595.6kg + ⚠️ **제주산(`무항돈삼겹`) 6.5kg 단발 입고**\n"
+                "- **25.08** (일반 한돈 전환 이후): `갈매기살` 국내산 11.4kg + ⚠️ **제주산(`무항흑갈매기`) 2.2kg 단발 입고**\n"
+                "- **25.09** (일반 한돈 전환 이후): `항정살` 국내산 19.8kg + ⚠️ **제주산(`무항돈항정`) 2.1kg 단발 입고**"
+            )
+
+        if st.button(
+            "↩️ 임시 육류 매입데이터 제거 (기존 25.10~26.11 단가 상태로 되돌리기)",
+            key="btn_revert_temp_meat",
+            width="stretch",
+        ):
+            with st.spinner("기존 고기원가 시트 상태로 원복 중..."):
+                revert_temp_meat_ledger_data(store_cfg["db_id"])
+            st.cache_data.clear()
+            st.session_state["settle_loaded_sig"] = ""
+            st.success("기존 고기원가 데이터 상태로 원복되었습니다.")
+            st.rerun()
 
 
 # -------------------------------------------------------------------------
