@@ -385,14 +385,12 @@ def render_section_banner(title: str, badge: str = "", subtitle: str = "", accen
     )
     sub_html = f'<div class="sec-banner-sub">{subtitle}</div>' if subtitle else ""
     st.markdown(
-        f"""
-        <div class="sec-banner" style="background:{p['bg']}; border-color:{p['border']}; border-left-color:{p['bar']};">
-            <div class="sec-banner-left">
-                <span class="sec-banner-title" style="color:{p['text']};">{title}</span>
-                {badge_html}
-            </div>
-            {sub_html}
-        </div>
-        """,
+        f'<div class="sec-banner" style="background:{p["bg"]}; border-color:{p["border"]}; border-left-color:{p["bar"]};">'
+        f'<div class="sec-banner-left">'
+        f'<span class="sec-banner-title" style="color:{p["text"]};">{title}</span>'
+        f'{badge_html}'
+        f'</div>'
+        f'{sub_html}'
+        f'</div>',
         unsafe_allow_html=True,
     )
