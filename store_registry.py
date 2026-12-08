@@ -188,7 +188,7 @@ def get_default_store_settings(store_name: str = "분당그릴") -> dict:
         "payment_wknd_biz_end": "22:00",
         "payment_wknd_break_start": "15:00",
         "payment_wknd_break_end": "17:00",
-        "payment_excluded_senders": "이용석, 박종현, 윤대관",
+        "payment_excluded_senders": "이용석",
     }
 
 
@@ -227,10 +227,53 @@ def save_store_settings(db_id: str, new_cfg: dict):
     ws.update(range_name="A1", values=rows, value_input_option="RAW")
 
 
+def parse_telegram_target(raw_target: str):
+    """
+    '8402872291', '-1005848413300', '-1005848413300:17', '-1005848413300/17' 등의 문자열에서
+    (chat_id, message_thread_id) 튜플을 추출합니다.
+    """
+    s = str(raw_target or "").strip()
+    if not s:
+        return "", 0
+    m = re.match(r"^(-?\d+)\s*[:/]\s*(\d+)$", s)
+    if m:
+        return m.group(1), int(m.group(2))
+    return s, 0
+
+
+def send_telegram_target(bot_token: str, raw_target: str, message: str, timeout: int = 5):
+    """
+    단일 대상(개인 채팅 ID, 그룹 ID, 또는 '방ID:토픽ID' 포럼 토픽)으로 텔레그램 메시지를 발송합니다.
+    반환값: (성공여부: bool, 상태문구: str)
+    """
+    token = str(bot_token or "").strip()
+    chat_id, thread_id = parse_telegram_target(raw_target)
+    if not token or not chat_id:
+        return False, "미설정"
+
+    payload = {"chat_id": chat_id, "text": message}
+    # 포럼 그룹의 기본 General 토픽(ID=1)은 thread_id 생략 시 가장 안정적으로 수신되며, 2 이상은 명시 전달
+    if thread_id > 1:
+        payload["message_thread_id"] = thread_id
+
+    try:
+        r = requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json=payload,
+            timeout=timeout,
+        )
+        if r.status_code == 200:
+            return True, "성공"
+        return False, f"오류({r.status_code})"
+    except Exception as e:
+        return False, f"실패({e})"
+
+
 def dispatch_telegram_alert(app_cfg: dict, target_key: str, message: str, default_target: str = "대표"):
     """
     수신 대상 설정('대표', '매니저', '모두', '끄기')에 따라
     공동대표(telegram_chat_id) 및 매니저(manager_telegram_chat_id)에게 텔레그램 알림을 분기 발송합니다.
+    개인 채팅 ID뿐 아니라 포럼 그룹 토픽('방ID:토픽ID', 예: '-1005848413300:17')도 지원합니다.
     """
     bot_token = str(app_cfg.get("telegram_bot_token", "")).strip()
     if not bot_token:
@@ -251,12 +294,5 @@ def dispatch_telegram_alert(app_cfg: dict, target_key: str, message: str, defaul
     if mode in ("매니저", "매니저만", "모두", "둘 다"):
         recipients.extend(mgr_ids)
 
-    for chat_id in dict.fromkeys(recipients):
-        try:
-            requests.post(
-                f"https://api.telegram.org/bot{bot_token}/sendMessage",
-                json={"chat_id": chat_id, "text": message},
-                timeout=4,
-            )
-        except Exception:
-            pass
+    for target_spec in dict.fromkeys(recipients):
+        send_telegram_target(bot_token, target_spec, message, timeout=5)

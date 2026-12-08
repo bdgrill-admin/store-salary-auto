@@ -23,6 +23,7 @@ from store_registry import (
     save_store_settings,
     get_gspread_client,
     DEFAULT_CONTRACT_FOLDER_ID,
+    send_telegram_target,
 )
 from ui_styles import apply_base_theme, render_section_banner
 
@@ -241,16 +242,16 @@ with st.form("settings_main_form"):
             )
             id_c1, id_c2 = st.columns(2)
             in_tg_chat_id = id_c1.text_input(
-                "대표 텔레그램 채팅 ID (공동대표 여러 명일 경우 쉼표 , 로 구분)",
+                "대표 텔레그램 채팅/토픽 ID (관제실 토픽은 '방ID:토픽ID', 복수는 쉼표 , 구분)",
                 value=current_cfg.get("telegram_chat_id", ""),
-                placeholder="예: 123456789, 987654321",
+                placeholder="예: -1005848413300:17 또는 8402872291",
             )
             in_mgr_tg_chat_id = id_c2.text_input(
-                "매니저 텔레그램 채팅 ID (여러 명일 경우 쉼표 , 로 구분)",
+                "매니저 텔레그램 채팅/토픽 ID (관제실 토픽은 '방ID:토픽ID', 복수는 쉼표 , 구분)",
                 value=current_cfg.get("manager_telegram_chat_id", ""),
-                placeholder="예: 555666777",
+                placeholder="예: 555666777 또는 -1001234567890:2",
             )
-            st.caption("각 수신자가 봇에게 먼저 `/start` 메시지를 보낸 뒤 발급된 숫자 채팅 ID를 입력하세요.")
+            st.caption("💡 개인방은 봇에게 `/start` 후 숫자 ID를, 포럼 관제실 그룹은 `방ID:토픽번호`(예: `-1005848413300:17`) 형식으로 입력하면 해당 토픽으로 알림이 모입니다.")
 
             st.divider()
             st.markdown("**업무별 텔레그램 알림 수신 대상 지정** (`대표` / `매니저` / `모두` / `끄기`)")
@@ -555,15 +556,13 @@ with d2:
                 sent_logs = []
                 for role_label, id_list in [("대표", owner_ids), ("매니저", mgr_ids)]:
                     for cid in dict.fromkeys(id_list):
-                        try:
-                            r = requests.post(
-                                f"https://api.telegram.org/bot{bot_token}/sendMessage",
-                                json={"chat_id": cid, "text": f"✅ [{selected_store}] 환경설정 연동 테스트 메시지입니다. ({role_label} 수신)"},
-                                timeout=6,
-                            )
-                            sent_logs.append(f"{role_label}({cid}): {'성공' if r.status_code == 200 else f'오류({r.status_code})'}")
-                        except Exception as e:
-                            sent_logs.append(f"{role_label}({cid}): 실패({e})")
+                        _, status_msg = send_telegram_target(
+                            bot_token,
+                            cid,
+                            f"✅ [{selected_store}] 환경설정 연동 테스트 메시지입니다. ({role_label} 수신)",
+                            timeout=6,
+                        )
+                        sent_logs.append(f"{role_label}({cid}): {status_msg}")
                 st.success(" / ".join(sent_logs))
 
 d3, d4 = st.columns(2)

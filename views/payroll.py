@@ -33,6 +33,7 @@ from store_registry import (
     get_secret,
     get_gspread_client,
     dispatch_telegram_alert,
+    send_telegram_target,
 )
 from ui_styles import apply_base_theme, render_section_banner
 
@@ -1130,14 +1131,8 @@ def send_email_simple(to_email: str, subject: str, body_text: str, app_cfg: dict
 
 
 def send_telegram_to_chat(bot_token: str, chat_id: str, message: str):
-    if not bot_token or not chat_id:
-        return False
-    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
-    try:
-        resp = requests.post(url, json={"chat_id": str(chat_id).strip(), "text": message}, timeout=5)
-        return resp.status_code == 200
-    except Exception:
-        return False
+    ok, _ = send_telegram_target(bot_token, chat_id, message, timeout=5)
+    return ok
 
 
 # =========================================================================
