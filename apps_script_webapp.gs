@@ -196,7 +196,7 @@ function handlePaymentAlert_(data) {
   var excludedRaw =
     cfg.payment_excluded_senders !== undefined
       ? String(cfg.payment_excluded_senders)
-      : "이용석, 박종현, 윤대관";
+      : "이용석";
   if (!isChak && isExcludedSender_(detail, safeText, excludedRaw)) {
     return { ok: true, skipped: "excluded_sender", detail: detail };
   }
@@ -227,19 +227,32 @@ function handlePaymentAlert_(data) {
       "• " + detailLabel + ": " + detail + "\n" +
       "• 시각: " + timeOnly;
 
+    var defaultThreadId = parseInt(String(cfg.payment_telegram_thread_id || "").trim(), 10);
     var chatIds = payChatIdsRaw.split(/[,;\s]+/).filter(function (x) {
       return x && x.trim().length > 0;
     });
     var seen = {};
     for (var i = 0; i < chatIds.length; i++) {
-      var cid = chatIds[i].trim();
-      if (seen[cid]) continue;
-      seen[cid] = true;
+      var rawTarget = chatIds[i].trim();
+      if (seen[rawTarget]) continue;
+      seen[rawTarget] = true;
+
+      // 'chat_id:thread_id' 형식(예: -1005848413300:3) 또는 환경설정 payment_telegram_thread_id 지원
+      var parts = rawTarget.split(":");
+      var targetChatId = parts[0].trim();
+      var targetThreadId = parts.length > 1 ? parseInt(parts[1].trim(), 10) : defaultThreadId;
+      if (!targetChatId) continue;
+
+      var tgPayload = { chat_id: targetChatId, text: tgMsg };
+      if (!isNaN(targetThreadId) && targetThreadId > 0) {
+        tgPayload.message_thread_id = targetThreadId;
+      }
+
       try {
         UrlFetchApp.fetch("https://api.telegram.org/bot" + botToken + "/sendMessage", {
           method: "post",
           contentType: "application/json",
-          payload: JSON.stringify({ chat_id: cid, text: tgMsg }),
+          payload: JSON.stringify(tgPayload),
           muteHttpExceptions: true,
         });
         sentCount++;

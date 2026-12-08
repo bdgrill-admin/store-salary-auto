@@ -321,9 +321,9 @@ with st.form("settings_main_form"):
         with st.container(border=True):
             pay_c1, pay_c2 = st.columns([1.5, 1.0])
             in_pay_tg_chat_id = pay_c1.text_input(
-                "계좌입금·지역화폐 알림 전용 텔레그램 방/채팅 ID (그룹방은 음수 ID, 복수는 쉼표 구분)",
+                "계좌입금·지역화폐 알림 전용 텔레그램 방/토픽 ID (토픽은 '방ID:토픽ID', 복수는 쉼표 구분)",
                 value=current_cfg.get("payment_telegram_chat_id", ""),
-                placeholder="예: -1001234567890",
+                placeholder="예: -1005848413300:3",
             )
             in_pay_webhook_secret = pay_c2.text_input(
                 "웹훅 보안키 (MacroDroid 전송 시 일치 확인용)",
@@ -373,8 +373,8 @@ with st.form("settings_main_form"):
             )
             in_pay_excluded_senders = st.text_input(
                 "계좌입금 알림 제외 입금자명 (대표 본인 이체 등 제외, 여러 명이면 쉼표 , 로 구분)",
-                value=current_cfg.get("payment_excluded_senders", "이용석, 박종현, 윤대관"),
-                placeholder="예: 이용석, 박종현, 윤대관",
+                value=current_cfg.get("payment_excluded_senders", "이용석"),
+                placeholder="예: 이용석, 분당그릴",
             )
             st.caption(
                 f"💡 MacroDroid 웹훅 전송 시 `dbId`에 현재 지점 시트 ID (`{store_cfg['db_id']}`)와 위 보안키를 입력하면 "
