@@ -2,15 +2,15 @@
 
 > 새 대화에서 분당그릴 전체 시스템(로컬 봇 · 통합관리 · SNS봇 · 관제실)을 빠르게 파악하기 위한 1장 요약입니다. (비밀번호·API 키·토큰 기재 금지)
 
-## 1. 프로젝트 구성 (3개 모듈 · 2개 저장소)
-1. **매장 통합관리 시스템 (Streamlit + Apps Script)**: `C:\Users\User\Desktop\store-salary-auto` (`github.com/bdgrill-admin/store-salary-auto`, 다매장 지원)
+## 1. 프로젝트 구성 (클라우드 웹앱 · 미니 PC 상시 봇 완전 분리)
+1. **매장 통합관리 시스템 (Streamlit Cloud + Apps Script)**: `C:\Users\User\Desktop\store-salary-auto` (`github.com/bdgrill-admin/store-salary-auto`, 다매장 지원)
    - 출퇴근·주간스케줄·직원관리·급여정산·월말정산·전자근로계약서·홈페이지(AEO/GEO `bdgrill.kr`)
    - `apps_script_webapp.gs`: 갤럭시 MacroDroid 우리은행 입금 / `chak` 지역화폐 결제 알림 수신 → 잔액·계좌 제거 → 구글 시트 `입금확인로그` 적재 → 텔레그램 발송 (`방ID:토픽ID` 형식 지원)
-2. **인스타그램 · 스레드 자동 발행 봇**: `C:\Users\User\Desktop\store-salary-auto\sns-bot`
-   - `bot_runner.py` + `config.py` + `publishers.py` (Meta 공식 Threads API & Instagram Graph API, `queue_photos/` 간헐적 자동 발행 + 텔레그램 사진/메모 원터치 컨펌)
-3. **미니 PC 로컬 자동화 봇**: `C:\Users\User\Desktop\naver_review_auto_bundle`
+2. **미니 PC 로컬 자동화 봇 번들**: `C:\Users\User\Desktop\naver_review_auto_bundle`
    - 개발 PC 수정 후 원격으로 전용 미니 PC에 `.py`/`.txt` 복사 (`.env`, `browser_profile`, `*.json` 덮어쓰기 금지)
    - 네이버/구글 리뷰 AI 답글(`14:30`/`14:40`), 네이버 예약 브리핑(`16:00`/`12:00`), OK포스 예약 24시간 실시간 연동(20초), 리뷰노트 체험단(`10:15`/`23:30`, 180일 중복 제외), OK포스 월매출·현금시재 정산(`23:45`)
+3. **인스타그램 · 스레드 자동 발행 봇 (미니 PC 상시 가동)**: `C:\Users\User\Desktop\naver_review_auto_bundle\sns-bot`
+   - `bot_runner.py` + `server_ctl.py` + `publishers.py` (전용 봇 `@bdgrill_sns_bot`, Meta 공식 Threads API & Instagram Graph API, `queue_photos/` 간헐적 자동 발행 + 텔레그램 원터치 컨펌, 사진 호스팅은 `sns-media` 전용 브랜치만 사용하여 `main` 웹앱 재시작 방지)
 
 ## 2. 텔레그램 통합 관제실 (`분당그릴 본사 관제실`, 다매장 확장형)
 - **그룹 ID (`chat_id`)**: `-1005848413300` (관리자 봇: `bdgrill0524`, `분당그릴SNS봇`)
