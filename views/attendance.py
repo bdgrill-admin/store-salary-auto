@@ -556,22 +556,36 @@ if health_alerts:
     auto_send_daily_health_telegram(selected_store, app_cfg, health_alerts)
 
 # 실시간 계좌입금 · 지역화폐 결제 집계 (날짜+시간 최신순 정렬)
+def _prepare_payment_log_df(raw_df: pd.DataFrame) -> pd.DataFrame:
+    if raw_df is None or raw_df.empty or "수신일시" not in raw_df.columns:
+        return pd.DataFrame()
+    tmp = raw_df.copy()
+    raw_dt_str = tmp["수신일시"].astype(str).str.strip()
+    dt_parsed = pd.to_datetime(raw_dt_str, format="mixed", errors="coerce")
+    fallback_parsed = pd.to_datetime(raw_dt_str.str[:10], format="mixed", errors="coerce")
+    tmp["_dt_sort"] = dt_parsed.fillna(fallback_parsed)
+    tmp["_pay_day_ts"] = tmp["_dt_sort"].dt.floor("D")
+
+    def _to_amt_int(v) -> int:
+        digits = re.sub(r"[^\d-]", "", str(v))
+        try:
+            return int(digits) if digits and digits != "-" else 0
+        except ValueError:
+            return 0
+
+    tmp["_amt_int"] = tmp["금액"].apply(_to_amt_int) if "금액" in tmp.columns else 0
+    sort_cols = ["_dt_sort", "_sheet_row"] if "_sheet_row" in tmp.columns else ["_dt_sort"]
+    return tmp.sort_values(sort_cols, ascending=[False] * len(sort_cols), na_position="last").reset_index(drop=True)
+
+
 show_pay_board = app_cfg.get("show_payment_board", "TRUE").upper() == "TRUE"
-today_prefix = today_dt.strftime("%Y-%m-%d")
-today_pay_df = pd.DataFrame()
-if show_pay_board and df_pay is not None and not df_pay.empty and "수신일시" in df_pay.columns:
-    _pay_tmp = df_pay.copy()
-    _pay_tmp["_dt_sort"] = pd.to_datetime(_pay_tmp["수신일시"].astype(str).str.strip(), errors="coerce")
-    _is_today = (_pay_tmp["_dt_sort"].dt.date == today_dt) | (
-        _pay_tmp["_dt_sort"].isna() & _pay_tmp["수신일시"].astype(str).str.startswith(today_prefix)
-    )
-    _sort_cols = ["_dt_sort", "_sheet_row"] if "_sheet_row" in _pay_tmp.columns else ["_dt_sort"]
-    today_pay_df = (
-        _pay_tmp[_is_today]
-        .sort_values(_sort_cols, ascending=[False] * len(_sort_cols), na_position="last")
-        .head(30)
-        .reset_index(drop=True)
-    )
+all_pay_df = _prepare_payment_log_df(df_pay) if show_pay_board else pd.DataFrame()
+today_ts = pd.Timestamp(today_dt)
+today_pay_df = (
+    all_pay_df[all_pay_df["_pay_day_ts"] == today_ts].reset_index(drop=True)
+    if not all_pay_df.empty
+    else pd.DataFrame()
+)
 
 pending_pay_rows = []
 if not today_pay_df.empty and "확인여부" in today_pay_df.columns:
@@ -594,9 +608,34 @@ pending_att_cnt = len(pending_att_df)
 # ==============================================================================
 @st.dialog("실시간 계좌입금 · 지역화폐 결제 확인", width="large")
 def open_payment_dialog():
+    _, _, _, live_raw_pay, _ = load_db_sheets(store_cfg["db_id"])
+    live_all_pay_df = _prepare_payment_log_df(live_raw_pay)
+
+    pay_mode_key = f"dlg_pay_mode_{selected_store}"
+    pay_date_key = f"dlg_pay_date_{selected_store}"
+    pay_start_key = f"dlg_pay_start_{selected_store}"
+    pay_end_key = f"dlg_pay_end_{selected_store}"
+
+    st.session_state.setdefault(pay_mode_key, "날짜별")
+    st.session_state.setdefault(pay_date_key, today_dt)
+    st.session_state.setdefault(pay_start_key, today_dt - datetime.timedelta(days=6))
+    st.session_state.setdefault(pay_end_key, today_dt)
+
+    if st.session_state[pay_date_key] > today_dt:
+        st.session_state[pay_date_key] = today_dt
+
+    def _shift_pay_date(delta_days: int):
+        cur_d = st.session_state.get(pay_date_key, today_dt)
+        nxt_d = cur_d + datetime.timedelta(days=delta_days)
+        st.session_state[pay_date_key] = min(today_dt, nxt_d)
+
+    def _reset_pay_today():
+        st.session_state[pay_date_key] = today_dt
+
     biz_only = app_cfg.get("payment_biz_hours_only", "TRUE").upper() == "TRUE"
+    ref_dt_for_biz = st.session_state.get(pay_date_key, today_dt) if st.session_state.get(pay_mode_key) == "날짜별" else today_dt
     if biz_only:
-        if today_dt.weekday() >= 5:
+        if ref_dt_for_biz.weekday() >= 5:
             wk_s = app_cfg.get("payment_wknd_biz_start", "12:00")
             wk_e = app_cfg.get("payment_wknd_biz_end", "22:00")
             brk_s = app_cfg.get("payment_wknd_break_start", "15:00").strip()
@@ -611,27 +650,118 @@ def open_payment_dialog():
         biz_info_txt = ""
 
     st.caption(f"{biz_info_txt}우리은행 계좌입금 및 지역화폐 결제 알림만 자동 기록됩니다.")
+
+    pay_mode_opts = ["날짜별", "최근 7일", "이번 달", "기간 선택"]
+    pay_mode = (
+        st.segmented_control(
+            "조회 범위",
+            options=pay_mode_opts,
+            key=pay_mode_key,
+            label_visibility="collapsed",
+            width="stretch",
+        )
+        or "날짜별"
+    )
+
+    weekdays_short = ["월", "화", "수", "목", "금", "토", "일"]
+    if pay_mode == "날짜별":
+        dc1, dc2, dc3, dc4 = st.columns([1.6, 0.8, 0.7, 0.8], vertical_alignment="center")
+        with dc1:
+            sel_pay_date = st.date_input(
+                "입금 조회 날짜",
+                max_value=today_dt,
+                key=pay_date_key,
+                label_visibility="collapsed",
+            )
+        with dc2:
+            st.button("◀ 전일", key=f"dlg_pay_prev_{selected_store}", on_click=_shift_pay_date, args=(-1,), width="stretch")
+        with dc3:
+            st.button(
+                "오늘",
+                key=f"dlg_pay_tdy_{selected_store}",
+                on_click=_reset_pay_today,
+                disabled=(sel_pay_date == today_dt),
+                width="stretch",
+            )
+        with dc4:
+            st.button(
+                "익일 ▶",
+                key=f"dlg_pay_next_{selected_store}",
+                on_click=_shift_pay_date,
+                args=(1,),
+                disabled=(sel_pay_date >= today_dt),
+                width="stretch",
+            )
+        s_filter_dt, e_filter_dt = sel_pay_date, sel_pay_date
+        tdy_tag = " · 오늘" if sel_pay_date == today_dt else ""
+        period_label = f"{sel_pay_date.strftime('%Y-%m-%d')} ({weekdays_short[sel_pay_date.weekday()]}){tdy_tag}"
+    elif pay_mode == "최근 7일":
+        s_filter_dt, e_filter_dt = today_dt - datetime.timedelta(days=6), today_dt
+        period_label = f"{s_filter_dt.strftime('%m/%d')} ~ {e_filter_dt.strftime('%m/%d')} (최근 7일)"
+    elif pay_mode == "이번 달":
+        s_filter_dt, e_filter_dt = today_dt.replace(day=1), today_dt
+        period_label = f"{s_filter_dt.strftime('%Y-%m-%d')} ~ {e_filter_dt.strftime('%m/%d')} (이번 달)"
+    else:
+        rc1, rc2 = st.columns(2)
+        with rc1:
+            d_s = st.date_input("시작일", max_value=today_dt, key=pay_start_key)
+        with rc2:
+            d_e = st.date_input("종료일", max_value=today_dt, key=pay_end_key)
+        s_filter_dt, e_filter_dt = (d_s, d_e) if d_s <= d_e else (d_e, d_s)
+        period_label = f"{s_filter_dt.strftime('%Y-%m-%d')} ~ {e_filter_dt.strftime('%Y-%m-%d')}"
+
+    if not live_all_pay_df.empty:
+        s_ts, e_ts = pd.Timestamp(s_filter_dt), pd.Timestamp(e_filter_dt)
+        mask = (live_all_pay_df["_pay_day_ts"] >= s_ts) & (live_all_pay_df["_pay_day_ts"] <= e_ts)
+        view_pay_df = live_all_pay_df[mask].reset_index(drop=True)
+    else:
+        view_pay_df = pd.DataFrame()
+
+    view_pending_rows = []
+    if not view_pay_df.empty and "확인여부" in view_pay_df.columns and "_sheet_row" in view_pay_df.columns:
+        view_pending_rows = view_pay_df[view_pay_df["확인여부"].astype(str).str.strip() != "확인완료"]["_sheet_row"].tolist()
+    elif not view_pay_df.empty and "_sheet_row" in view_pay_df.columns:
+        view_pending_rows = view_pay_df["_sheet_row"].tolist()
+    view_pending_cnt = len(view_pending_rows)
+
     pb_c1, pb_c2 = st.columns(2)
     with pb_c1:
-        if st.button("내역 새로고침", key=f"dlg_refresh_pay_{selected_store}", use_container_width=True):
-            load_db_sheets.clear(store_cfg["db_id"])
-            st.rerun()
+        st.button(
+            "내역 새로고침",
+            key=f"dlg_refresh_pay_{selected_store}",
+            on_click=lambda: load_db_sheets.clear(store_cfg["db_id"]),
+            width="stretch",
+        )
     with pb_c2:
-        if pending_pay_cnt > 0:
-            if st.button(f"미확인 {pending_pay_cnt}건 확인완료", key=f"dlg_confirm_pay_{selected_store}", type="primary", use_container_width=True):
+        if view_pending_cnt > 0:
+            if st.button(
+                f"미확인 {view_pending_cnt}건 확인완료",
+                key=f"dlg_confirm_pay_{selected_store}",
+                type="primary",
+                width="stretch",
+            ):
                 with st.spinner("확인 처리 중..."):
-                    mark_payments_confirmed(store_cfg["db_id"], pending_pay_rows)
+                    mark_payments_confirmed(store_cfg["db_id"], view_pending_rows)
                     load_db_sheets.clear(store_cfg["db_id"])
-                    st.session_state["edited_banner"] = f"계좌입금·지역화폐 미확인 {pending_pay_cnt}건을 확인완료 처리했습니다."
+                    st.session_state["edited_banner"] = f"[{period_label}] 계좌입금·지역화폐 미확인 {view_pending_cnt}건을 확인완료 처리했습니다."
                     st.rerun()
+        else:
+            st.button("미확인 내역 없음", key=f"dlg_confirm_pay_done_{selected_store}", disabled=True, width="stretch")
 
-    if today_pay_df.empty:
-        st.info("오늘 수신된 계좌입금 또는 지역화폐 결제 내역이 아직 없습니다.")
+    if view_pay_df.empty:
+        empty_msg = (
+            "오늘 수신된 계좌입금 또는 지역화폐 결제 내역이 아직 없습니다."
+            if (pay_mode == "날짜별" and s_filter_dt == today_dt)
+            else f"선택한 기간({period_label})에 기록된 계좌입금·지역화폐 내역이 없습니다."
+        )
+        st.info(empty_msg)
     else:
         def _fmt_pay_gubun(g):
             gs = str(g).strip()
             if not gs:
                 return "계좌입금"
+            if "취소" in gs:
+                return "지역화폐(취소)"
             if "chak" in gs.lower() or "상품권" in gs:
                 return "지역화폐"
             return gs
@@ -639,26 +769,48 @@ def open_payment_dialog():
         def _fmt_pay_amt(v):
             digits = re.sub(r"[^\d-]", "", str(v))
             try:
-                return f"{int(digits):,}원" if digits else str(v)
+                return f"{int(digits):,}원" if digits and digits != "-" else str(v)
             except ValueError:
                 return str(v)
 
         def _fmt_pay_dt(row_idx):
-            dt_val = today_pay_df.at[row_idx, "_dt_sort"] if "_dt_sort" in today_pay_df.columns else pd.NaT
+            dt_val = view_pay_df.at[row_idx, "_dt_sort"] if "_dt_sort" in view_pay_df.columns else pd.NaT
             if pd.notna(dt_val):
                 return dt_val.strftime("%Y-%m-%d %H:%M:%S")
-            return str(today_pay_df.at[row_idx, "수신일시"]).strip()
+            return str(view_pay_df.at[row_idx, "수신일시"]).strip()
+
+        gubun_fmt_series = view_pay_df.get("구분", pd.Series([""] * len(view_pay_df))).apply(_fmt_pay_gubun)
+        amt_series = view_pay_df["_amt_int"]
+
+        bank_mask = gubun_fmt_series == "계좌입금"
+        chak_mask = gubun_fmt_series == "지역화폐"
+        cancel_mask = gubun_fmt_series == "지역화폐(취소)"
+
+        bank_cnt, bank_sum = int(bank_mask.sum()), int(amt_series[bank_mask].sum())
+        chak_cnt, chak_sum = int(chak_mask.sum()), int(amt_series[chak_mask].sum())
+        cancel_cnt, cancel_sum = int(cancel_mask.sum()), int(amt_series[cancel_mask].abs().sum())
+        net_sum = bank_sum + chak_sum - cancel_sum
+
+        cancel_txt = f" · 취소 {cancel_cnt}건(-{cancel_sum:,}원)" if cancel_cnt > 0 else ""
+        st.markdown(
+            f'<div style="background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:0.55rem 0.85rem; margin:0.15rem 0 0.45rem 0; font-size:0.88rem;">'
+            f'<span style="font-weight:800; color:#0F172A;">📅 {period_label}</span> &nbsp;|&nbsp; '
+            f'<span style="font-weight:800; color:#047857;">순합계 {net_sum:,}원 ({len(view_pay_df)}건)</span> '
+            f'<span style="color:#475569;">— 계좌입금 {bank_cnt}건({bank_sum:,}원) · 지역화폐 {chak_cnt}건({chak_sum:,}원){cancel_txt}</span>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
 
         pay_disp = pd.DataFrame({
-            "일시": [_fmt_pay_dt(i) for i in range(len(today_pay_df))],
-            "구분": today_pay_df.get("구분", pd.Series([""] * len(today_pay_df))).apply(_fmt_pay_gubun),
-            "입금자 / 상세": today_pay_df.get("입금자_상세", pd.Series([""] * len(today_pay_df))),
-            "금액": today_pay_df.get("금액", pd.Series([""] * len(today_pay_df))).apply(_fmt_pay_amt),
-            "상태": today_pay_df.get("확인여부", pd.Series(["대기"] * len(today_pay_df))).apply(
+            "일시": [_fmt_pay_dt(i) for i in range(len(view_pay_df))],
+            "구분": gubun_fmt_series,
+            "입금자 / 상세": view_pay_df.get("입금자_상세", pd.Series([""] * len(view_pay_df))),
+            "금액": view_pay_df.get("금액", pd.Series([""] * len(view_pay_df))).apply(_fmt_pay_amt),
+            "상태": view_pay_df.get("확인여부", pd.Series(["대기"] * len(view_pay_df))).apply(
                 lambda x: "✓ 확인완료" if str(x).strip() == "확인완료" else "● 미확인"
             ),
         })
-        st.dataframe(pay_disp, use_container_width=True, hide_index=True, row_height=30)
+        st.dataframe(pay_disp, width="stretch", hide_index=True, row_height=30)
 
 
 @st.dialog("보건증 갱신 · 만료 알림", width="large")
@@ -1027,11 +1179,15 @@ if show_pay_board:
     qb1, qb2, qb3 = st.columns(3)
     with qb1:
         if pending_pay_cnt > 0:
-            if st.button(f"● 계좌입금·지역화폐 미확인 {pending_pay_cnt}건", key="qbtn_pay_alert", use_container_width=True):
+            if st.button(f"● 계좌입금·지역화폐 미확인 {pending_pay_cnt}건", key="qbtn_pay_alert", width="stretch"):
+                st.session_state[f"dlg_pay_mode_{selected_store}"] = "날짜별"
+                st.session_state[f"dlg_pay_date_{selected_store}"] = today_dt
                 open_payment_dialog()
         else:
             pay_lbl = f"계좌입금·지역화폐 확인 (오늘 {len(today_pay_df)}건)" if not today_pay_df.empty else "계좌입금·지역화폐 확인 (0건)"
-            if st.button(pay_lbl, key="qbtn_pay_idle", use_container_width=True):
+            if st.button(pay_lbl, key="qbtn_pay_idle", width="stretch"):
+                st.session_state[f"dlg_pay_mode_{selected_store}"] = "날짜별"
+                st.session_state[f"dlg_pay_date_{selected_store}"] = today_dt
                 open_payment_dialog()
     with qb2:
         if health_alerts:
