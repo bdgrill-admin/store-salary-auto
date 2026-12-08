@@ -276,6 +276,46 @@ def apply_clean_style():
             align-items: center !important;
             gap: 0.42rem !important;
         }
+        .st-key-pay_ticker_slim [data-testid="stMarkdownContainer"],
+        .st-key-pay_ticker_box [data-testid="stMarkdownContainer"] {
+            min-height: 24px !important;
+        }
+        .st-key-pay_ticker_slim [data-testid="stMarkdownContainer"] p,
+        .st-key-pay_ticker_box [data-testid="stMarkdownContainer"] p {
+            margin: 0 !important;
+            line-height: 1.35 !important;
+        }
+        @media (max-width: 640px) {
+            .st-key-pay_ticker_slim,
+            .st-key-pay_ticker_box {
+                padding: 0.5rem 0.65rem !important;
+            }
+            .st-key-pay_ticker_slim div[data-testid="stHorizontalBlock"],
+            .st-key-pay_ticker_box div[data-testid="stHorizontalBlock"] {
+                flex-wrap: wrap !important;
+                row-gap: 0.45rem !important;
+                column-gap: 0.35rem !important;
+            }
+            .st-key-pay_ticker_slim div[data-testid="stHorizontalBlock"] > div:first-child,
+            .st-key-pay_ticker_box div[data-testid="stHorizontalBlock"] > div:first-child {
+                flex: 1 1 100% !important;
+                min-width: 100% !important;
+                width: 100% !important;
+                margin-bottom: 0.1rem !important;
+            }
+            .st-key-pay_ticker_slim div[data-testid="stHorizontalBlock"] > div:not(:first-child),
+            .st-key-pay_ticker_box div[data-testid="stHorizontalBlock"] > div:not(:first-child) {
+                flex: 1 1 0 !important;
+                min-width: 0 !important;
+                width: auto !important;
+            }
+            .st-key-pay_ticker_slim button,
+            .st-key-pay_ticker_box button {
+                padding: 0 0.35rem !important;
+                font-size: 0.78rem !important;
+                white-space: nowrap !important;
+            }
+        }
         .st-key-pay_ticker_slim button,
         .st-key-pay_ticker_box button {
             min-height: 32px !important;
@@ -334,7 +374,9 @@ def apply_clean_style():
             align-items: center;
             flex-wrap: wrap;
             gap: 6px 9px;
-            line-height: 1.25;
+            line-height: 1.3;
+            min-height: 32px;
+            padding: 2px 0;
         }
         .pay-ticker-title {
             font-size: 0.88rem;

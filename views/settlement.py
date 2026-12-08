@@ -186,8 +186,8 @@ with st.container(border=True):
     with mc2:
         pay_offset = st.checkbox(
             "인건비 익월 탭(+1개월) 매칭",
-            value=True,
-            help="예: 11월 정산(말일 마감) ↔ 급여히스토리 12월 탭(11/5~12/4 근무 · 12/5 입금분)",
+            value=False,
+            help="기본(꺼짐): 정산월과 같은 급여히스토리 탭 매칭 (예: 26.11 정산 ↔ 26.11 탭 = 11/5~12/4 근무)",
             key="settle_pay_offset",
         )
     with mc3:

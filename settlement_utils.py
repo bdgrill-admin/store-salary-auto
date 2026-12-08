@@ -509,13 +509,22 @@ def upsert_month_sales(sales_id: str, ym: str, amount: int):
     _write_sales_map(sales_id, cur)
 
 
+def _parse_special_amount(raw_val) -> int:
+    s = str(raw_val or "").strip()
+    if not s:
+        return 0
+    m = re.match(r"^([+-]?\d{1,3}(?:,\d{3})+|[+-]?\d{4,})(?:\s|\(|$|원)", s)
+    return clean_int(m.group(1)) if m else 0
+
+
 def _parse_payroll_grid(rows: list) -> dict:
-    """급여히스토리 YY.MM 탭 그리드에서 정규직/파트타임 총인건비 파싱."""
+    """급여히스토리 YY.MM 탭 그리드에서 정규직/파트타임 총인건비 파싱 (수정본 중복표·실지급액·특이사항·추가최종 반영)."""
     reg_tot = 0
     part_tot = 0
     if not rows:
         return {"정규직": 0, "파트타임": 0, "총인건비": 0}
 
+    skip_names = {"합계", "총계", "총계(A+B)", "소계", "소계(A)", "소계(B)", "실지급총계", "실지급액총계"}
     mode = None
     col_map = {}
     for r in rows:
@@ -524,27 +533,45 @@ def _parse_payroll_grid(rows: list) -> dict:
             mode = None
             col_map = {}
             continue
-        if "계약급여" in vals or "입금급여" in vals:
+        if "이름" in vals and ("계약급여" in vals or "입금급여" in vals):
             mode = "정규직"
             col_map = {v: i for i, v in enumerate(vals) if v}
+            reg_tot = 0
             continue
-        if "시급" in vals and ("최종급여" in vals or "총급여" in vals):
+        if "이름" in vals and "시급" in vals and any(k in vals for k in ("최종급여", "실지급액", "추가최종", "총급여")):
             mode = "파트타임"
             col_map = {v: i for i, v in enumerate(vals) if v}
+            part_tot = 0
+            continue
+        if "파출" in vals and "지급액" in vals:
+            mode = None
+            col_map = {}
             continue
         if not mode:
             continue
         name = vals[col_map.get("이름", 0)] if col_map.get("이름", 0) < len(vals) else ""
-        if not name or name in ("합계", "총계", "소계"):
+        if not name or name in skip_names or "프롬프트" in name:
             continue
         if mode == "정규직":
-            idx = col_map.get("입금급여", col_map.get("계산급여", -1))
+            idx = col_map.get("입금급여", col_map.get("최종급여", col_map.get("계산급여", -1)))
             if 0 <= idx < len(vals):
-                reg_tot += clean_int(vals[idx])
+                base_net = clean_int(vals[idx])
+                if base_net != 0:
+                    extra_sp = 0
+                    if "입금급여" not in col_map and "특이사항" in col_map and col_map["특이사항"] < len(vals):
+                        extra_sp = _parse_special_amount(vals[col_map["특이사항"]])
+                    reg_tot += base_net + extra_sp
         elif mode == "파트타임":
-            idx = col_map.get("최종급여", col_map.get("총급여", -1))
-            if 0 <= idx < len(vals):
-                part_tot += clean_int(vals[idx])
+            amt = 0
+            if "추가최종" in col_map and col_map["추가최종"] < len(vals):
+                amt = clean_int(vals[col_map["추가최종"]])
+            if amt == 0:
+                for k in ("최종급여", "실지급액", "입금급여", "총급여"):
+                    if k in col_map and col_map[k] < len(vals):
+                        amt = clean_int(vals[col_map[k]])
+                        if amt != 0:
+                            break
+            part_tot += amt
 
     return {"정규직": reg_tot, "파트타임": part_tot, "총인건비": reg_tot + part_tot}
 

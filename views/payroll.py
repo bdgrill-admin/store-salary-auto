@@ -691,66 +691,112 @@ def mark_reg_changes_settled(db_id: str, start_date: datetime.date, end_date: da
 # =========================================================================
 # 3. 급여 히스토리 저장 및 매출 연동 경영 분석 함수
 # =========================================================================
+def _parse_special_amount(raw_val) -> int:
+    """과거 급여 탭의 '특이사항' 열에서 선두 금액(예: '172,820', '98,554(하루치추가)')만 안전하게 추출."""
+    s = str(raw_val or "").strip()
+    if not s:
+        return 0
+    m = re.match(r"^([+-]?\d{1,3}(?:,\d{3})+|[+-]?\d{4,})(?:\s|\(|$|원)", s)
+    if not m:
+        return 0
+    return clean_int(m.group(1))
+
+
 def _parse_grid_values(all_rows: list):
     ins_sum, part_sum = 0, 0
     total_part_mins = 0
-    staff_items = []
+    reg_items = []
+    part_items = []
     mode = None
     col_map = {}
+
+    skip_names = {"소계", "소계(A)", "소계(B)", "합계", "총계", "총계(A+B)", "실지급총계", "실지급액총계"}
 
     for r in all_rows:
         vals = [str(v).strip() if v is not None else "" for v in r]
         if "이름" in vals and "계약급여" in vals:
+            # 같은 시트에 수정본 정규직 표가 다시 나오면 마지막(최종본) 표만 반영
             mode = "정규직"
             col_map = {v: i for i, v in enumerate(vals) if v}
+            ins_sum = 0
+            reg_items = []
             continue
         elif "이름" in vals and "시급" in vals:
+            # 같은 시트에 수정본 파트타임 표가 다시 나오면 마지막(최종본) 표만 반영 (예: 26.07)
             mode = "파트타임"
             col_map = {v: i for i, v in enumerate(vals) if v}
+            part_sum = 0
+            total_part_mins = 0
+            part_items = []
+            continue
+        elif "파출" in vals and "지급액" in vals:
+            mode = None
+            col_map = {}
             continue
 
-        if mode and "이름" in col_map and ("최종급여" in col_map or "입금급여" in col_map):
+        has_pay_col = any(k in col_map for k in ("추가최종", "입금급여", "최종급여", "실지급액"))
+        if mode and "이름" in col_map and has_pay_col:
             name_val = vals[col_map["이름"]] if col_map["이름"] < len(vals) else ""
-            if not name_val or name_val in ("소계", "합계", "실지급총계"):
-                continue
-
-            net_col_key = "입금급여" if "입금급여" in col_map else "최종급여"
-            net_val = clean_int(vals[col_map[net_col_key]]) if col_map[net_col_key] < len(vals) else 0
-            if net_val == 0:
+            if not name_val or name_val in skip_names or "프롬프트" in name_val:
                 continue
 
             if mode == "정규직":
+                net_col_key = "입금급여" if "입금급여" in col_map else ("최종급여" if "최종급여" in col_map else "실지급액")
+                base_net = clean_int(vals[col_map[net_col_key]]) if col_map[net_col_key] < len(vals) else 0
+                if base_net == 0:
+                    continue
+                extra_special = 0
+                if "입금급여" not in col_map and "특이사항" in col_map and col_map["특이사항"] < len(vals):
+                    extra_special = _parse_special_amount(vals[col_map["특이사항"]])
+                net_val = base_net + extra_special
                 ins_sum += net_val
                 gross_val = clean_int(vals[col_map["계약급여"]]) if ("계약급여" in col_map and col_map["계약급여"] < len(vals)) else net_val
-                wage_val, mins_val = 0, 0
+                reg_items.append({
+                    "구분": "정규직",
+                    "이름": name_val,
+                    "시급": 0,
+                    "근무분": 0,
+                    "총급여": gross_val,
+                    "최종급여": net_val,
+                })
             else:
+                net_val = 0
+                if "추가최종" in col_map and col_map["추가최종"] < len(vals):
+                    net_val = clean_int(vals[col_map["추가최종"]])
+                if net_val == 0:
+                    for k in ("최종급여", "실지급액", "입금급여"):
+                        if k in col_map and col_map[k] < len(vals):
+                            net_val = clean_int(vals[col_map[k]])
+                            if net_val != 0:
+                                break
+                if net_val == 0:
+                    continue
                 part_sum += net_val
                 extra_h = clean_int(vals[col_map["기타급여"]]) if ("기타급여" in col_map and col_map["기타급여"] < len(vals)) else 0
                 gross_val = (clean_int(vals[col_map["총급여"]]) + extra_h) if ("총급여" in col_map and col_map["총급여"] < len(vals)) else net_val
                 wage_val = clean_int(vals[col_map["시급"]]) if ("시급" in col_map and col_map["시급"] < len(vals)) else 0
                 mins_val = parse_hhmm_to_minutes(vals[col_map["총시간"]]) if ("총시간" in col_map and col_map["총시간"] < len(vals)) else 0
                 total_part_mins += mins_val
-
-            staff_items.append({
-                "구분": mode,
-                "이름": name_val,
-                "시급": wage_val,
-                "근무분": mins_val,
-                "총급여": gross_val,
-                "최종급여": net_val,
-            })
+                part_items.append({
+                    "구분": "파트타임",
+                    "이름": name_val,
+                    "시급": wage_val,
+                    "근무분": mins_val,
+                    "총급여": gross_val,
+                    "최종급여": net_val,
+                })
 
     return {
         "regular": ins_sum,
         "part": part_sum,
         "total": ins_sum + part_sum,
         "part_mins": total_part_mins,
-        "staff": staff_items,
+        "staff": reg_items + part_items,
     }
 
 
-def save_history_to_gsheet(hist_id: str, df_ins: pd.DataFrame, df_part: pd.DataFrame, end_date: datetime.date):
-    sheet_name = end_date.strftime("%y.%m")
+def save_history_to_gsheet(hist_id: str, df_ins: pd.DataFrame, df_part: pd.DataFrame, target_date: datetime.date):
+    sheet_name = target_date.strftime("%y.%m")
 
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
@@ -2013,7 +2059,7 @@ with tab_calc:
                 st.error("수신자 이메일 주소를 최소 1개 이상 입력해 주세요.")
             else:
                 with st.spinner("구글 시트 히스토리 저장, 세무사 보고 및 직원 개별 명세서 발송 중..."):
-                    save_msg, _ = save_history_to_gsheet(store_cfg["hist_id"], df_ins_edited, df_part_edited, end_dt)
+                    save_msg, _ = save_history_to_gsheet(store_cfg["hist_id"], df_ins_edited, df_part_edited, start_dt)
                     settled_cnt = mark_reg_changes_settled(store_cfg["db_id"], start_dt, end_dt)
                     st.cache_data.clear()
 
