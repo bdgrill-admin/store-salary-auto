@@ -244,14 +244,14 @@ with st.form("settings_main_form"):
             in_tg_chat_id = id_c1.text_input(
                 "대표 텔레그램 채팅/토픽 ID (관제실 토픽은 '방ID:토픽ID', 복수는 쉼표 , 구분)",
                 value=current_cfg.get("telegram_chat_id", ""),
-                placeholder="예: -1005848413300:17 또는 8402872291",
+                placeholder="예: -1005848413300:23 또는 8402872291",
             )
             in_mgr_tg_chat_id = id_c2.text_input(
                 "매니저 텔레그램 채팅/토픽 ID (관제실 토픽은 '방ID:토픽ID', 복수는 쉼표 , 구분)",
                 value=current_cfg.get("manager_telegram_chat_id", ""),
                 placeholder="예: 555666777 또는 -1001234567890:2",
             )
-            st.caption("💡 개인방은 봇에게 `/start` 후 숫자 ID를, 포럼 관제실 그룹은 `방ID:토픽번호`(예: `-1005848413300:17`) 형식으로 입력하면 해당 토픽으로 알림이 모입니다.")
+            st.caption("💡 개인방은 봇에게 `/start` 후 숫자 ID를, 포럼 관제실 그룹은 `방ID:토픽번호`(예: `-1005848413300:23`) 형식으로 입력하면 해당 토픽으로 알림이 모입니다.")
 
             st.divider()
             st.markdown("**업무별 텔레그램 알림 수신 대상 지정** (`대표` / `매니저` / `모두` / `끄기`)")
