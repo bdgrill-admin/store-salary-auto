@@ -5,6 +5,7 @@
 ================================================================================
 """
 
+import html
 import re
 import datetime
 import pandas as pd
@@ -250,6 +251,198 @@ def apply_clean_style():
             color: #0F172A;
             margin-top: 2px;
         }
+        /* 실시간 계좌입금 · 지역화폐 전광판 */
+        @keyframes payLivePulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.35; transform: scale(0.82); }
+        }
+        .st-key-pay_ticker_box {
+            background: #FFFFFF !important;
+            border: 1.5px solid #CBD5E1 !important;
+            border-radius: 12px !important;
+            padding: 0.62rem 0.85rem 0.68rem 0.85rem !important;
+            margin: 0.1rem 0 0.55rem 0 !important;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05) !important;
+        }
+        .st-key-pay_ticker_box div[data-testid="stHorizontalBlock"] {
+            align-items: center !important;
+            gap: 0.5rem !important;
+        }
+        .st-key-pay_ticker_box button[kind="primary"] {
+            background-color: #059669 !important;
+            border: 1.5px solid #047857 !important;
+            color: #FFFFFF !important;
+            font-weight: 800 !important;
+            box-shadow: 0 2px 8px rgba(5, 150, 105, 0.28) !important;
+        }
+        .st-key-pay_ticker_box button[kind="primary"]:hover {
+            background-color: #047857 !important;
+        }
+        .pay-live-dot {
+            display: inline-block;
+            width: 9px;
+            height: 9px;
+            border-radius: 999px;
+            background: #10B981;
+            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+            animation: payLivePulse 1.8s ease-in-out infinite;
+            flex-shrink: 0;
+        }
+        .pay-ticker-head {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 7px 10px;
+            line-height: 1.3;
+        }
+        .pay-ticker-title {
+            font-size: 0.94rem;
+            font-weight: 800;
+            color: #0F172A;
+            letter-spacing: -0.01em;
+        }
+        .pay-ticker-meta {
+            font-size: 0.76rem;
+            font-weight: 600;
+            color: #64748B;
+        }
+        .pay-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 0.78rem;
+            font-weight: 800;
+            padding: 2px 9px;
+            border-radius: 999px;
+            white-space: nowrap;
+        }
+        .pay-pill-bank {
+            background: #EFF6FF;
+            color: #1D4ED8;
+            border: 1px solid #93C5FD;
+        }
+        .pay-pill-chak {
+            background: #ECFDF5;
+            color: #047857;
+            border: 1px solid #6EE7B7;
+        }
+        .pay-pill-alert {
+            background: #FEF2F2;
+            color: #DC2626;
+            border: 1px solid #FCA5A5;
+        }
+        .pay-pill-ok {
+            background: #F1F5F9;
+            color: #475569;
+            border: 1px solid #CBD5E1;
+        }
+        .pay-ticker-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(192px, 1fr));
+            gap: 8px;
+            margin-top: 0.55rem;
+        }
+        .pay-card {
+            border-radius: 10px;
+            padding: 0.54rem 0.72rem;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            transition: transform 0.12s ease;
+        }
+        .pay-card-bank {
+            background: #EFF6FF;
+            border: 2px solid #3B82F6;
+        }
+        .pay-card-bank.pay-card-done {
+            background: #F8FAFC;
+            border: 1px solid #BFDBFE;
+            opacity: 0.76;
+        }
+        .pay-card-chak {
+            background: #ECFDF5;
+            border: 2px solid #10B981;
+        }
+        .pay-card-chak.pay-card-done {
+            background: #F8FAFC;
+            border: 1px solid #A7F3D0;
+            opacity: 0.76;
+        }
+        .pay-card-cancel {
+            background: #FEF2F2;
+            border: 2px solid #EF4444;
+        }
+        .pay-card-cancel.pay-card-done {
+            background: #FFF5F5;
+            border: 1px solid #FECACA;
+            opacity: 0.76;
+        }
+        .pay-card-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+        }
+        .pay-card-tag {
+            font-size: 0.73rem;
+            font-weight: 800;
+            padding: 1px 7px;
+            border-radius: 999px;
+            white-space: nowrap;
+        }
+        .pay-tag-bank { background: #DBEAFE; color: #1D4ED8; }
+        .pay-tag-chak { background: #D1FAE5; color: #047857; }
+        .pay-tag-cancel { background: #FEE2E2; color: #B91C1C; }
+        .pay-badge-new {
+            font-size: 0.71rem;
+            font-weight: 800;
+            color: #DC2626;
+            white-space: nowrap;
+        }
+        .pay-badge-done {
+            font-size: 0.71rem;
+            font-weight: 700;
+            color: #64748B;
+            white-space: nowrap;
+        }
+        .pay-card-amt {
+            font-size: 1.22rem;
+            font-weight: 900;
+            letter-spacing: -0.02em;
+            line-height: 1.25;
+            margin-top: 1px;
+        }
+        .pay-amt-bank { color: #1E3A8A; }
+        .pay-amt-chak { color: #065F46; }
+        .pay-amt-cancel { color: #991B1B; }
+        .pay-card-foot {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            font-size: 0.78rem;
+            color: #334155;
+            font-weight: 600;
+        }
+        .pay-card-payer {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            min-width: 0;
+        }
+        .pay-card-time {
+            color: #64748B;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .pay-ticker-more {
+            margin-top: 0.35rem;
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: #64748B;
+            text-align: right;
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -362,6 +555,27 @@ def load_db_sheets(db_id: str):
     df_sched = parse_rows(values_map.get("주간스케줄", []))
 
     return df_emp, df_reg, df_att, df_pay, df_sched
+
+
+@st.cache_data(ttl=12, show_spinner=False)
+def load_payment_log_only(db_id: str) -> pd.DataFrame:
+    """실시간 전광판 전용 경량 로더 ('입금확인로그' 단일 탭만 12초 캐시로 조회)."""
+    gc = get_gspread_client()
+    ss = gc.open_by_key(db_id)
+    try:
+        rows = ss.values_get("'입금확인로그'!A:Z").get("values", [])
+    except Exception:
+        return pd.DataFrame()
+    if len(rows) < 2:
+        return pd.DataFrame()
+    headers = [c.strip() for c in rows[0]]
+    out = []
+    for idx, r in enumerate(rows[1:], start=2):
+        row_d = {headers[j]: (r[j].strip() if j < len(r) else "") for j in range(len(headers)) if headers[j]}
+        if any(row_d.values()):
+            row_d["_sheet_row"] = idx
+            out.append(row_d)
+    return pd.DataFrame(out)
 
 
 def mark_payments_confirmed(db_id: str, sheet_rows: list):
@@ -578,6 +792,17 @@ def _prepare_payment_log_df(raw_df: pd.DataFrame) -> pd.DataFrame:
     return tmp.sort_values(sort_cols, ascending=[False] * len(sort_cols), na_position="last").reset_index(drop=True)
 
 
+def _fmt_pay_gubun(g) -> str:
+    gs = str(g).strip()
+    if not gs:
+        return "계좌입금"
+    if "취소" in gs:
+        return "지역화폐(취소)"
+    if "chak" in gs.lower() or "상품권" in gs:
+        return "지역화폐"
+    return gs
+
+
 show_pay_board = app_cfg.get("show_payment_board", "TRUE").upper() == "TRUE"
 all_pay_df = _prepare_payment_log_df(df_pay) if show_pay_board else pd.DataFrame()
 today_ts = pd.Timestamp(today_dt)
@@ -608,7 +833,7 @@ pending_att_cnt = len(pending_att_df)
 # ==============================================================================
 @st.dialog("실시간 계좌입금 · 지역화폐 결제 확인", width="large")
 def open_payment_dialog():
-    _, _, _, live_raw_pay, _ = load_db_sheets(store_cfg["db_id"])
+    live_raw_pay = load_payment_log_only(store_cfg["db_id"])
     live_all_pay_df = _prepare_payment_log_df(live_raw_pay)
 
     pay_mode_key = f"dlg_pay_mode_{selected_store}"
@@ -726,10 +951,14 @@ def open_payment_dialog():
 
     pb_c1, pb_c2 = st.columns(2)
     with pb_c1:
+        def _clear_pay_caches():
+            load_payment_log_only.clear(store_cfg["db_id"])
+            load_db_sheets.clear(store_cfg["db_id"])
+
         st.button(
             "내역 새로고침",
             key=f"dlg_refresh_pay_{selected_store}",
-            on_click=lambda: load_db_sheets.clear(store_cfg["db_id"]),
+            on_click=_clear_pay_caches,
             width="stretch",
         )
     with pb_c2:
@@ -742,6 +971,7 @@ def open_payment_dialog():
             ):
                 with st.spinner("확인 처리 중..."):
                     mark_payments_confirmed(store_cfg["db_id"], view_pending_rows)
+                    load_payment_log_only.clear(store_cfg["db_id"])
                     load_db_sheets.clear(store_cfg["db_id"])
                     st.session_state["edited_banner"] = f"[{period_label}] 계좌입금·지역화폐 미확인 {view_pending_cnt}건을 확인완료 처리했습니다."
                     st.rerun()
@@ -756,16 +986,6 @@ def open_payment_dialog():
         )
         st.info(empty_msg)
     else:
-        def _fmt_pay_gubun(g):
-            gs = str(g).strip()
-            if not gs:
-                return "계좌입금"
-            if "취소" in gs:
-                return "지역화폐(취소)"
-            if "chak" in gs.lower() or "상품권" in gs:
-                return "지역화폐"
-            return gs
-
         def _fmt_pay_amt(v):
             digits = re.sub(r"[^\d-]", "", str(v))
             try:
@@ -1253,52 +1473,205 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
 
 
 # ==============================================================================
-# 상단 상태 반응형 퀵 팝업 버튼 바 (데이터가 생기면 색상·문구 자동 강조)
+# 실시간 계좌입금 · 지역화폐 전광판 (15초 부분 자동갱신 · 출퇴근 입력 방해 없음)
+# ==============================================================================
+@st.fragment(run_every="15s")
+def render_live_payment_ticker(db_id: str, store_key: str):
+    now_kst = kst_now()
+    tdy = now_kst.date()
+    tdy_ts = pd.Timestamp(tdy)
+    now_hm_s = now_kst.strftime("%H:%M:%S")
+
+    try:
+        raw_df = load_payment_log_only(db_id)
+    except Exception:
+        with st.container(key="pay_ticker_box"):
+            st.markdown(
+                f'<div class="pay-ticker-head">'
+                f'<span class="pay-live-dot" style="background:#F59E0B;"></span>'
+                f'<span class="pay-ticker-title">실시간 계좌입금 · 지역화폐 전광판</span>'
+                f'<span class="pay-ticker-meta">일시 연결 지연 ({now_hm_s}) · 15초 후 자동 재시도</span>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+        return
+
+    all_df = _prepare_payment_log_df(raw_df)
+    tdy_df = (
+        all_df[all_df["_pay_day_ts"] == tdy_ts].reset_index(drop=True)
+        if not all_df.empty
+        else pd.DataFrame()
+    )
+
+    p_rows = []
+    if not tdy_df.empty and "확인여부" in tdy_df.columns and "_sheet_row" in tdy_df.columns:
+        p_rows = tdy_df[tdy_df["확인여부"].astype(str).str.strip() != "확인완료"]["_sheet_row"].tolist()
+    elif not tdy_df.empty and "_sheet_row" in tdy_df.columns:
+        p_rows = tdy_df["_sheet_row"].tolist()
+    p_cnt = len(p_rows)
+
+    with st.container(key="pay_ticker_box"):
+        if tdy_df.empty:
+            h_left, h_open = st.columns([4.4, 1.05], vertical_alignment="center")
+            with h_left:
+                st.markdown(
+                    f'<div class="pay-ticker-head">'
+                    f'<span class="pay-live-dot"></span>'
+                    f'<span class="pay-ticker-title">실시간 입금 · 지역화폐 전광판</span>'
+                    f'<span class="pay-pill pay-pill-ok">오늘 수신 0건</span>'
+                    f'<span class="pay-ticker-meta">15초 자동갱신 · {now_hm_s}</span>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+            with h_open:
+                if st.button("📋 전체 내역", key=f"ticker_open_{store_key}", width="stretch"):
+                    st.session_state[f"dlg_pay_mode_{store_key}"] = "날짜별"
+                    st.session_state[f"dlg_pay_date_{store_key}"] = tdy
+                    open_payment_dialog()
+            return
+
+        gubun_s = tdy_df.get("구분", pd.Series([""] * len(tdy_df))).apply(_fmt_pay_gubun)
+        amt_s = tdy_df["_amt_int"]
+        bank_mask = gubun_s == "계좌입금"
+        chak_mask = gubun_s == "지역화폐"
+        cancel_mask = gubun_s == "지역화폐(취소)"
+
+        bank_cnt, bank_sum = int(bank_mask.sum()), int(amt_s[bank_mask].sum())
+        chak_cnt, chak_sum = int(chak_mask.sum()), int(amt_s[chak_mask].sum())
+        cancel_cnt, cancel_sum = int(cancel_mask.sum()), int(amt_s[cancel_mask].abs().sum())
+        chak_net = chak_sum - cancel_sum
+
+        status_pill = (
+            f'<span class="pay-pill pay-pill-alert">● 미확인 {p_cnt}건</span>'
+            if p_cnt > 0
+            else '<span class="pay-pill pay-pill-ok">✓ 전체 확인완료</span>'
+        )
+        cancel_txt = f" (취소 {cancel_cnt})" if cancel_cnt > 0 else ""
+
+        header_html = (
+            f'<div class="pay-ticker-head">'
+            f'<span class="pay-live-dot"></span>'
+            f'<span class="pay-ticker-title">실시간 입금 · 지역화폐 전광판</span>'
+            f'<span class="pay-pill pay-pill-bank">🏦 계좌입금 {bank_cnt}건 · {bank_sum:,}원</span>'
+            f'<span class="pay-pill pay-pill-chak">🎫 지역화폐 {chak_cnt}건 · {chak_net:,}원{cancel_txt}</span>'
+            f'{status_pill}'
+            f'<span class="pay-ticker-meta">{now_hm_s} 기준</span>'
+            f'</div>'
+        )
+
+        if p_cnt > 0:
+            h_left, h_ok, h_open = st.columns([3.55, 1.3, 0.95], vertical_alignment="center")
+            with h_left:
+                st.markdown(header_html, unsafe_allow_html=True)
+            with h_ok:
+                if st.button(
+                    f"✓ 미확인 {p_cnt}건 확인",
+                    key=f"ticker_confirm_{store_key}",
+                    type="primary",
+                    width="stretch",
+                ):
+                    with st.spinner("확인 처리 중..."):
+                        mark_payments_confirmed(db_id, p_rows)
+                        load_payment_log_only.clear(db_id)
+                        load_db_sheets.clear(db_id)
+                    st.rerun(scope="fragment")
+            with h_open:
+                if st.button("📋 전체 내역", key=f"ticker_open_{store_key}", width="stretch"):
+                    st.session_state[f"dlg_pay_mode_{store_key}"] = "날짜별"
+                    st.session_state[f"dlg_pay_date_{store_key}"] = tdy
+                    open_payment_dialog()
+        else:
+            h_left, h_open = st.columns([4.4, 1.05], vertical_alignment="center")
+            with h_left:
+                st.markdown(header_html, unsafe_allow_html=True)
+            with h_open:
+                if st.button("📋 전체 내역", key=f"ticker_open_{store_key}", width="stretch"):
+                    st.session_state[f"dlg_pay_mode_{store_key}"] = "날짜별"
+                    st.session_state[f"dlg_pay_date_{store_key}"] = tdy
+                    open_payment_dialog()
+
+        # 오늘 최신 최대 6건을 바로 카드로 표시 (클릭 없이 한눈에 확인)
+        max_cards = 6
+        cards_html = []
+        for idx in range(min(len(tdy_df), max_cards)):
+            row = tdy_df.iloc[idx]
+            gubun = _fmt_pay_gubun(row.get("구분", ""))
+            amt_v = int(row.get("_amt_int", 0))
+            is_done = str(row.get("확인여부", "")).strip() == "확인완료"
+            dt_v = row.get("_dt_sort", pd.NaT)
+            time_str = dt_v.strftime("%H:%M") if pd.notna(dt_v) else str(row.get("수신일시", ""))[-8:-3]
+
+            payer_raw = str(row.get("입금자", "")).strip()
+            if not payer_raw:
+                payer_raw = "지역화폐 QR" if "지역화폐" in gubun else "-"
+            payer_esc = html.escape(payer_raw)
+
+            if gubun == "지역화폐(취소)":
+                card_cls, tag_cls, amt_cls = "pay-card-cancel", "pay-tag-cancel", "pay-amt-cancel"
+                tag_lbl = "⚠️ 취소"
+                amt_str = f"-{abs(amt_v):,}원"
+            elif gubun == "지역화폐":
+                card_cls, tag_cls, amt_cls = "pay-card-chak", "pay-tag-chak", "pay-amt-chak"
+                tag_lbl = "🎫 지역화폐"
+                amt_str = f"{amt_v:,}원"
+            else:
+                card_cls, tag_cls, amt_cls = "pay-card-bank", "pay-tag-bank", "pay-amt-bank"
+                tag_lbl = "🏦 계좌입금"
+                amt_str = f"{amt_v:,}원"
+
+            done_cls = " pay-card-done" if is_done else ""
+            st_badge = (
+                '<span class="pay-badge-done">✓ 확인</span>'
+                if is_done
+                else '<span class="pay-badge-new">● 미확인</span>'
+            )
+
+            cards_html.append(
+                f'<div class="pay-card {card_cls}{done_cls}">'
+                f'  <div class="pay-card-top">'
+                f'    <span class="pay-card-tag {tag_cls}">{tag_lbl}</span>'
+                f'    {st_badge}'
+                f'  </div>'
+                f'  <div class="pay-card-amt {amt_cls}">{amt_str}</div>'
+                f'  <div class="pay-card-foot">'
+                f'    <span class="pay-card-payer" title="{payer_esc}">{payer_esc}</span>'
+                f'    <span class="pay-card-time">{html.escape(time_str)}</span>'
+                f'  </div>'
+                f'</div>'
+            )
+
+        more_html = (
+            f'<div class="pay-ticker-more">오늘 총 {len(tdy_df)}건 중 최근 {max_cards}건 표시 · 이전 내역은 우측 <b>전체 내역</b>에서 확인</div>'
+            if len(tdy_df) > max_cards
+            else ""
+        )
+        st.markdown(
+            f'<div class="pay-ticker-grid">{"".join(cards_html)}</div>{more_html}',
+            unsafe_allow_html=True,
+        )
+
+
+# ==============================================================================
+# 상단 실시간 전광판 + 상태 반응형 퀵 팝업 버튼 바
 # ==============================================================================
 if show_pay_board:
-    qb1, qb2, qb3 = st.columns(3)
-    with qb1:
-        if pending_pay_cnt > 0:
-            if st.button(f"● 계좌입금·지역화폐 미확인 {pending_pay_cnt}건", key="qbtn_pay_alert", width="stretch"):
-                st.session_state[f"dlg_pay_mode_{selected_store}"] = "날짜별"
-                st.session_state[f"dlg_pay_date_{selected_store}"] = today_dt
-                open_payment_dialog()
-        else:
-            pay_lbl = f"계좌입금·지역화폐 확인 (오늘 {len(today_pay_df)}건)" if not today_pay_df.empty else "계좌입금·지역화폐 확인 (0건)"
-            if st.button(pay_lbl, key="qbtn_pay_idle", width="stretch"):
-                st.session_state[f"dlg_pay_mode_{selected_store}"] = "날짜별"
-                st.session_state[f"dlg_pay_date_{selected_store}"] = today_dt
-                open_payment_dialog()
-    with qb2:
-        if health_alerts:
-            if st.button(f"▲ 보건증 갱신 {len(health_alerts)}명 확인", key="qbtn_health_alert", use_container_width=True):
-                open_health_dialog()
-        else:
-            if st.button("보건증 정상 (0명)", key="qbtn_health_idle", use_container_width=True):
-                open_health_dialog()
-    with qb3:
-        if pending_att_cnt > 0:
-            if st.button(f"● 매니저 승인 대기 {pending_att_cnt}건", key="qbtn_mgr_alert", use_container_width=True):
-                open_manager_dialog(sel_date, date_str)
-        else:
-            if st.button("매니저 확인 (승인완료)", key="qbtn_mgr_idle", use_container_width=True):
-                open_manager_dialog(sel_date, date_str)
-else:
-    qb2, qb3 = st.columns(2)
-    with qb2:
-        if health_alerts:
-            if st.button(f"▲ 보건증 갱신 {len(health_alerts)}명 확인", key="qbtn_health_alert", use_container_width=True):
-                open_health_dialog()
-        else:
-            if st.button("보건증 정상 (0명)", key="qbtn_health_idle", use_container_width=True):
-                open_health_dialog()
-    with qb3:
-        if pending_att_cnt > 0:
-            if st.button(f"● 매니저 승인 대기 {pending_att_cnt}건", key="qbtn_mgr_alert", use_container_width=True):
-                open_manager_dialog(sel_date, date_str)
-        else:
-            if st.button("매니저 확인 (승인완료)", key="qbtn_mgr_idle", use_container_width=True):
-                open_manager_dialog(sel_date, date_str)
+    render_live_payment_ticker(store_cfg["db_id"], selected_store)
+
+qb2, qb3 = st.columns(2)
+with qb2:
+    if health_alerts:
+        if st.button(f"▲ 보건증 갱신 {len(health_alerts)}명 확인", key="qbtn_health_alert", use_container_width=True):
+            open_health_dialog()
+    else:
+        if st.button("보건증 정상 (0명)", key="qbtn_health_idle", use_container_width=True):
+            open_health_dialog()
+with qb3:
+    if pending_att_cnt > 0:
+        if st.button(f"● 매니저 승인 대기 {pending_att_cnt}건", key="qbtn_mgr_alert", use_container_width=True):
+            open_manager_dialog(sel_date, date_str)
+    else:
+        if st.button("매니저 확인 (승인완료)", key="qbtn_mgr_idle", use_container_width=True):
+            open_manager_dialog(sel_date, date_str)
 
 active_emp_names = []
 if not df_emp.empty:
