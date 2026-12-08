@@ -60,9 +60,16 @@ class BotConfig:
     # 방법 B: ImgBB 무료 API 키 (선택 대안)
     IMGBB_API_KEY = get_env("IMGBB_API_KEY", "")
 
+    # 0. 다매장 구분용 매장명 태그
+    STORE_NAME = get_env("STORE_NAME", "분당그릴")
+
     # 5. 텔레그램 현장 사진 수신 & 원터치 컨펌 봇
     TELEGRAM_BOT_TOKEN = get_env("TELEGRAM_BOT_TOKEN", "")
+    # 대표님 개인 채팅 ID (본인 인증 + 1:1 DM 지원)
     TELEGRAM_OWNER_CHAT_ID = get_env("TELEGRAM_OWNER_CHAT_ID", "")
+    # 관제실 그룹/토픽 연동 (미설정 시 기존 1:1 DM으로 동작)
+    TELEGRAM_SNS_CHAT_ID = get_env("TELEGRAM_SNS_CHAT_ID", "")
+    TELEGRAM_SNS_THREAD_ID = get_env_int("TELEGRAM_SNS_THREAD_ID", 0)
 
     # 6. 폴더 큐(queue_photos/) 간헐적 자동 발행 스케줄 규칙
     AUTO_QUEUE_ENABLED = get_env_bool("AUTO_QUEUE_ENABLED", True)

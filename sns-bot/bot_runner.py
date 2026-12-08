@@ -185,8 +185,47 @@ def tg_api(method: str, payload: dict = None, files: dict = None):
         return None
 
 
-def tg_send_text(chat_id: str, text: str, reply_markup: dict = None):
+def get_default_sns_target() -> tuple:
+    """자동 발행·예약 완료 알림을 보낼 기본 (chat_id, thread_id) 반환 (관제실 토픽 우선, 미설정 시 1:1 DM)."""
+    sns_cid = str(BotConfig.TELEGRAM_SNS_CHAT_ID).strip()
+    sns_tid = int(BotConfig.TELEGRAM_SNS_THREAD_ID or 0) or None
+    if sns_cid:
+        return sns_cid, sns_tid
+    return str(BotConfig.TELEGRAM_OWNER_CHAT_ID).strip(), None
+
+
+def is_allowed_sns_context(chat_id: str, thread_id, from_id: str = "") -> bool:
+    """
+    허용된 방/토픽에서 대표님이 보낸 요청인지 엄격히 검증합니다.
+    - 1:1 DM(owner_cid): 허용
+    - 관제실 그룹(TELEGRAM_SNS_CHAT_ID): 대표님 본인(from_id == owner_cid)이면서
+      지정된 SNS 토픽(TELEGRAM_SNS_THREAD_ID)일 때만 허용 -> 다른 토픽(매출·예약 등) 대화 오작동 원천 차단!
+    """
+    owner_cid = str(BotConfig.TELEGRAM_OWNER_CHAT_ID).strip()
+    sns_cid = str(BotConfig.TELEGRAM_SNS_CHAT_ID).strip()
+    sns_tid = int(BotConfig.TELEGRAM_SNS_THREAD_ID or 0) or None
+
+    if owner_cid and chat_id == owner_cid:
+        return True
+
+    if sns_cid and chat_id == sns_cid:
+        if owner_cid and from_id and from_id != owner_cid:
+            return False
+        if sns_tid is not None:
+            try:
+                msg_tid = int(thread_id) if thread_id is not None else None
+            except (TypeError, ValueError):
+                msg_tid = None
+            return msg_tid == sns_tid
+        return True
+
+    return not owner_cid and not sns_cid
+
+
+def tg_send_text(chat_id: str, text: str, reply_markup: dict = None, thread_id: int = None):
     body = {"chat_id": str(chat_id), "text": text[:4000]}
+    if thread_id:
+        body["message_thread_id"] = int(thread_id)
     if reply_markup:
         body["reply_markup"] = reply_markup
     return tg_api("sendMessage", body)
@@ -205,8 +244,9 @@ def tg_download_file_bytes(file_id: str) -> bytes:
 def build_draft_preview_message(draft: dict) -> tuple:
     has_img = bool(draft.get("image_path"))
     memo_line = f"• 입력 메모: {draft.get('memo')}\n" if draft.get("memo") else ""
+    store = BotConfig.STORE_NAME or "분당그릴"
     msg = (
-        f"📝 [분당그릴 SNS 원고 초안 완성]\n"
+        f"📝 [{store} SNS 원고 초안 완성]\n"
         f"{memo_line}"
         f"• 사진 첨부: {'있음 (비율 자동보정 완료)' if has_img else '없음 (스레드 텍스트 전용)'}\n"
         f"━━━━━━━━━━━━━━━━━━\n"
@@ -327,14 +367,17 @@ def create_draft_from_photo_or_memo(
 # Telegram Event Loop & Folder Queue Scheduler
 # ==============================================================================
 def handle_telegram_update(upd: dict, state: dict):
-    owner_cid = str(BotConfig.TELEGRAM_OWNER_CHAT_ID).strip()
+    store = BotConfig.STORE_NAME or "분당그릴"
 
     # 1) 인라인 버튼 클릭 처리
     if "callback_query" in upd:
         cb = upd["callback_query"]
         cb_id = cb["id"]
-        chat_id = str(cb.get("message", {}).get("chat", {}).get("id", ""))
-        if owner_cid and chat_id != owner_cid:
+        cb_msg = cb.get("message") or {}
+        chat_id = str((cb_msg.get("chat") or {}).get("id", ""))
+        thread_id = cb_msg.get("message_thread_id")
+        from_id = str((cb.get("from") or {}).get("id", ""))
+        if not is_allowed_sns_context(chat_id, thread_id, from_id=from_id):
             return
 
         data = str(cb.get("data", ""))
@@ -344,12 +387,12 @@ def handle_telegram_update(upd: dict, state: dict):
         action, did = data.split(":", 1)
         draft = state.get("drafts", {}).get(did)
         if not draft:
-            tg_send_text(chat_id, "⚠️ 이미 처리되었거나 만료된 초안입니다.")
+            tg_send_text(chat_id, "⚠️ 이미 처리되었거나 만료된 초안입니다.", thread_id=thread_id)
             return
 
         if action in ("pub_both", "pub_th", "pub_ig"):
             mode_map = {"pub_both": "both", "pub_th": "threads", "pub_ig": "instagram"}
-            tg_send_text(chat_id, "⏳ 공식 API로 업로드를 시작합니다 (약 10~20초 소요)...")
+            tg_send_text(chat_id, "⏳ 공식 API로 업로드를 시작합니다 (약 10~20초 소요)...", thread_id=thread_id)
             result_txt = execute_publish_draft(draft, mode=mode_map[action])
             state["last_published_at"] = kst_now().isoformat()
             state["next_auto_publish_at"] = compute_next_intermittent_datetime().isoformat()
@@ -357,7 +400,8 @@ def handle_telegram_update(upd: dict, state: dict):
             save_state(state)
             tg_send_text(
                 chat_id,
-                f"🎉 [발행 처리 결과]\n{result_txt}\n\n• 다음 자동 큐 예정: {state['next_auto_publish_at'][:16].replace('T', ' ')}",
+                f"🎉 [{store} 발행 처리 결과]\n{result_txt}\n\n• 다음 자동 큐 예정: {state['next_auto_publish_at'][:16].replace('T', ' ')}",
+                thread_id=thread_id,
             )
 
         elif action == "sched_gold":
@@ -366,11 +410,13 @@ def handle_telegram_update(upd: dict, state: dict):
                 "draft_id": did,
                 "publish_at": gold_dt.isoformat(),
                 "chat_id": chat_id,
+                "thread_id": thread_id,
             })
             save_state(state)
             tg_send_text(
                 chat_id,
                 f"🕔 퇴근 골든타임({gold_dt.strftime('%m/%d %H:%M')})에 스레드+인스타 동시 발행으로 예약되었습니다!",
+                thread_id=thread_id,
             )
 
         elif action == "regen":
@@ -380,7 +426,7 @@ def handle_telegram_update(upd: dict, state: dict):
             draft["instagram_caption"] = new_copy["instagram_caption"]
             save_state(state)
             msg, kb = build_draft_preview_message(draft)
-            tg_send_text(chat_id, "🔄 새로운 어조로 다시 작성했습니다!\n\n" + msg, reply_markup=kb)
+            tg_send_text(chat_id, "🔄 새로운 어조로 다시 작성했습니다!\n\n" + msg, reply_markup=kb, thread_id=thread_id)
 
         elif action == "cancel":
             if draft.get("image_path") and Path(draft["image_path"]).exists():
@@ -390,30 +436,34 @@ def handle_telegram_update(upd: dict, state: dict):
                     pass
             state["drafts"].pop(did, None)
             save_state(state)
-            tg_send_text(chat_id, "❌ 해당 초안을 취소했습니다.")
+            tg_send_text(chat_id, "❌ 해당 초안을 취소했습니다.", thread_id=thread_id)
         return
 
     # 2) 일반 메시지 / 현장 사진 수신 처리
     msg_obj = upd.get("message")
     if not msg_obj:
         return
-    chat_id = str(msg_obj.get("chat", {}).get("id", ""))
-    if owner_cid and chat_id != owner_cid:
+    chat_id = str((msg_obj.get("chat") or {}).get("id", ""))
+    thread_id = msg_obj.get("message_thread_id")
+    from_id = str((msg_obj.get("from") or {}).get("id", ""))
+    if not is_allowed_sns_context(chat_id, thread_id, from_id=from_id):
         return
 
-    text_in = str(msg_obj.get("text") or msg_obj.get("caption") or "").strip()
+    raw_text_in = str(msg_obj.get("text") or msg_obj.get("caption") or "").strip()
+    text_in = re.sub(r"^(/\S+?)@\S+", r"\1", raw_text_in).strip()
 
     if text_in.startswith("/start") or text_in.startswith("/help"):
         q_cnt = len(list_queue_photos())
         tg_send_text(
             chat_id,
             (
-                f"🥩 [분당그릴 스레드·인스타 자동 발행 봇]\n"
+                f"🥩 [{store} 스레드·인스타 자동 발행 봇]\n"
                 f"• 사진(+한줄 캡션)을 여기에 보내시면 AI가 스레드/인스타 원고를 작성해 확인 버튼을 띄워드려요.\n"
                 f"• 텍스트만 보내시면 스레드 단독 글 초안을 만들어 드립니다.\n"
                 f"• /status : 대기 폴더 사진({q_cnt}장) 및 다음 자동 발행 시각 확인\n"
                 f"• /queue_now : 대기 폴더(queue_photos)에서 지금 1장 꺼내 초안 만들기"
             ),
+            thread_id=thread_id,
         )
         return
 
@@ -422,10 +472,13 @@ def handle_telegram_update(upd: dict, state: dict):
         nxt = state.get("next_auto_publish_at", "미정")[:16].replace("T", " ")
         lst = state.get("last_published_at", "없음")[:16].replace("T", " ")
         sched_cnt = len(state.get("scheduled_drafts", []))
+        def_cid, def_tid = get_default_sns_target()
+        route_desc = f"{def_cid} (토픽 #{def_tid})" if def_tid else (def_cid or "미설정")
         tg_send_text(
             chat_id,
             (
-                f"📊 [분당그릴 SNS 자동화 상태]\n"
+                f"📊 [{store} SNS 자동화 상태]\n"
+                f"• 알림 수신 토픽/방: {route_desc}\n"
                 f"• queue_photos 대기 사진: {len(q_files)}장\n"
                 f"• 골든타임 예약 대기: {sched_cnt}건\n"
                 f"• 최근 발행 일시: {lst}\n"
@@ -433,18 +486,19 @@ def handle_telegram_update(upd: dict, state: dict):
                 f"• Threads 연동: {'ON' if BotConfig.THREADS_ACCESS_TOKEN else '미설정'}\n"
                 f"• Instagram 연동: {'ON' if BotConfig.IG_ACCESS_TOKEN else '미설정'}"
             ),
+            thread_id=thread_id,
         )
         return
 
     if text_in.startswith("/queue_now"):
         q_files = list_queue_photos()
         if not q_files:
-            tg_send_text(chat_id, "📂 `sns-bot/queue_photos` 폴더에 대기 중인 사진이 없습니다.")
+            tg_send_text(chat_id, "📂 `sns-bot/queue_photos` 폴더에 대기 중인 사진이 없습니다.", thread_id=thread_id)
             return
         target_p = q_files[0]
         hint = re.sub(r"[_\-]+", " ", target_p.stem).strip()
         memo_hint = "" if re.match(r"^(IMG|DSC|KakaoTalk|photo|\d+)", hint, re.I) else hint
-        tg_send_text(chat_id, f"📸 대기 사진 `{target_p.name}`으로 원고를 작성 중입니다...")
+        tg_send_text(chat_id, f"📸 대기 사진 `{target_p.name}`으로 원고를 작성 중입니다...", thread_id=thread_id)
         draft = create_draft_from_photo_or_memo(
             state,
             image_bytes=target_p.read_bytes(),
@@ -452,25 +506,25 @@ def handle_telegram_update(upd: dict, state: dict):
             source_queue_file=str(target_p),
         )
         preview_txt, kb = build_draft_preview_message(draft)
-        tg_send_text(chat_id, preview_txt, reply_markup=kb)
+        tg_send_text(chat_id, preview_txt, reply_markup=kb, thread_id=thread_id)
         return
 
     # 사진 메시지 수신
     if "photo" in msg_obj and msg_obj["photo"]:
         best_photo = msg_obj["photo"][-1]
-        tg_send_text(chat_id, "✍️ 사진 확인! 사장님 말투로 스레드 & 인스타 원고를 각각 작성 중입니다...")
+        tg_send_text(chat_id, "✍️ 사진 확인! 사장님 말투로 스레드 & 인스타 원고를 각각 작성 중입니다...", thread_id=thread_id)
         img_bytes = tg_download_file_bytes(best_photo["file_id"])
         draft = create_draft_from_photo_or_memo(state, image_bytes=img_bytes, memo=text_in)
         preview_txt, kb = build_draft_preview_message(draft)
-        tg_send_text(chat_id, preview_txt, reply_markup=kb)
+        tg_send_text(chat_id, preview_txt, reply_markup=kb, thread_id=thread_id)
         return
 
     # 텍스트 단독 메시지 수신 (스레드 썰 글감)
     if text_in and not text_in.startswith("/"):
-        tg_send_text(chat_id, "✍️ 보내주신 한 줄 메모로 스레드 글 초안을 다듬는 중입니다...")
+        tg_send_text(chat_id, "✍️ 보내주신 한 줄 메모로 스레드 글 초안을 다듬는 중입니다...", thread_id=thread_id)
         draft = create_draft_from_photo_or_memo(state, image_bytes=None, memo=text_in)
         preview_txt, kb = build_draft_preview_message(draft)
-        tg_send_text(chat_id, preview_txt, reply_markup=kb)
+        tg_send_text(chat_id, preview_txt, reply_markup=kb, thread_id=thread_id)
 
 
 def auto_renew_threads_token_if_needed(state: dict):
@@ -504,7 +558,8 @@ def auto_renew_threads_token_if_needed(state: dict):
 def check_scheduled_and_folder_queue(state: dict, force_once: bool = False):
     auto_renew_threads_token_if_needed(state)
     now = kst_now()
-    owner_cid = str(BotConfig.TELEGRAM_OWNER_CHAT_ID).strip()
+    default_cid, default_tid = get_default_sns_target()
+    store = BotConfig.STORE_NAME or "분당그릴"
 
     # 1) 텔레그램에서 [골든타임 예약] 걸어둔 항목 처리
     remaining_sched = []
@@ -519,8 +574,10 @@ def check_scheduled_and_folder_queue(state: dict, force_once: bool = False):
                 state["last_published_at"] = now.isoformat()
                 state["next_auto_publish_at"] = compute_next_intermittent_datetime(now).isoformat()
                 state["drafts"].pop(did, None)
-                if item.get("chat_id") or owner_cid:
-                    tg_send_text(item.get("chat_id") or owner_cid, f"⏰ [골든타임 예약 발행 완료]\n{res_txt}")
+                t_cid = item.get("chat_id") or default_cid
+                t_tid = item.get("thread_id") if item.get("chat_id") else default_tid
+                if t_cid:
+                    tg_send_text(t_cid, f"⏰ [{store} 골든타임 예약 발행 완료]\n{res_txt}", thread_id=t_tid)
         else:
             remaining_sched.append(item)
     if len(remaining_sched) != len(state.get("scheduled_drafts", [])):
@@ -554,9 +611,14 @@ def check_scheduled_and_folder_queue(state: dict, force_once: bool = False):
         source_queue_file=str(target_p),
     )
 
-    if BotConfig.AUTO_REQUIRE_APPROVAL and owner_cid:
+    if BotConfig.AUTO_REQUIRE_APPROVAL and default_cid:
         preview_txt, kb = build_draft_preview_message(draft)
-        tg_send_text(owner_cid, f"📂 [자동 큐 도래 — 승인 대기 ({target_p.name})]\n\n" + preview_txt, reply_markup=kb)
+        tg_send_text(
+            default_cid,
+            f"📂 [{store} 자동 큐 도래 — 승인 대기 ({target_p.name})]\n\n" + preview_txt,
+            reply_markup=kb,
+            thread_id=default_tid,
+        )
         state["next_auto_publish_at"] = compute_next_intermittent_datetime(now).isoformat()
         save_state(state)
     else:
@@ -566,16 +628,17 @@ def check_scheduled_and_folder_queue(state: dict, force_once: bool = False):
         state["drafts"].pop(draft["id"], None)
         save_state(state)
         log_info(f"자동 큐 발행 완료: {target_p.name} | {res_txt}")
-        if owner_cid:
+        if default_cid:
             tg_send_text(
-                owner_cid,
+                default_cid,
                 (
-                    f"🤖 [폴더 큐 간헐적 자동 발행 완료]\n"
+                    f"🤖 [{store} 폴더 큐 간헐적 자동 발행 완료]\n"
                     f"• 파일: {target_p.name}\n"
                     f"{res_txt}\n\n"
                     f"• 남은 큐 사진: {len(list_queue_photos())}장\n"
                     f"• 다음 예정 시각: {state['next_auto_publish_at'][:16].replace('T', ' ')}"
                 ),
+                thread_id=default_tid,
             )
 
 
