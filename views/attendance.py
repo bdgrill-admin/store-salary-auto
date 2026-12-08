@@ -251,40 +251,81 @@ def apply_clean_style():
             color: #0F172A;
             margin-top: 2px;
         }
-        /* 실시간 계좌입금 · 지역화폐 전광판 */
+        /* 실시간 계좌입금 · 지역화폐 전광판 (슬림 대기 바 + 활성 카드) */
         @keyframes payLivePulse {
             0%, 100% { opacity: 1; transform: scale(1); }
             50% { opacity: 0.35; transform: scale(0.82); }
+        }
+        .st-key-pay_ticker_slim {
+            background: #F8FAFC !important;
+            border: 1px solid #E2E8F0 !important;
+            border-radius: 10px !important;
+            padding: 0.34rem 0.68rem !important;
+            margin: 0.05rem 0 0.35rem 0 !important;
         }
         .st-key-pay_ticker_box {
             background: #FFFFFF !important;
             border: 1.5px solid #CBD5E1 !important;
             border-radius: 12px !important;
-            padding: 0.62rem 0.85rem 0.68rem 0.85rem !important;
-            margin: 0.1rem 0 0.55rem 0 !important;
-            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05) !important;
+            padding: 0.52rem 0.78rem 0.62rem 0.78rem !important;
+            margin: 0.05rem 0 0.45rem 0 !important;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
         }
+        .st-key-pay_ticker_slim div[data-testid="stHorizontalBlock"],
         .st-key-pay_ticker_box div[data-testid="stHorizontalBlock"] {
             align-items: center !important;
-            gap: 0.5rem !important;
+            gap: 0.42rem !important;
+        }
+        .st-key-pay_ticker_slim button,
+        .st-key-pay_ticker_box button {
+            min-height: 32px !important;
+            height: 32px !important;
+            padding: 0 0.6rem !important;
+            font-size: 0.81rem !important;
+            font-weight: 700 !important;
+            border-radius: 8px !important;
+        }
+        .st-key-pay_ticker_slim button[kind="secondary"],
+        .st-key-pay_ticker_box button[kind="secondary"] {
+            background-color: #FFFFFF !important;
+            color: #475569 !important;
+            border: 1px solid #CBD5E1 !important;
+        }
+        .st-key-pay_ticker_slim button[kind="secondary"]:hover,
+        .st-key-pay_ticker_box button[kind="secondary"]:hover {
+            background-color: #F1F5F9 !important;
+            color: #0F172A !important;
+            border-color: #94A3B8 !important;
         }
         .st-key-pay_ticker_box button[kind="primary"] {
             background-color: #059669 !important;
             border: 1.5px solid #047857 !important;
             color: #FFFFFF !important;
             font-weight: 800 !important;
-            box-shadow: 0 2px 8px rgba(5, 150, 105, 0.28) !important;
+            box-shadow: 0 2px 6px rgba(5, 150, 105, 0.25) !important;
         }
         .st-key-pay_ticker_box button[kind="primary"]:hover {
             background-color: #047857 !important;
         }
+        .st-key-pay_ticker_slim .st-key-qbtn_health_alert button,
+        .st-key-pay_ticker_box .st-key-qbtn_health_alert button {
+            background-color: #DC2626 !important;
+            color: #FFFFFF !important;
+            border: 1.5px solid #B91C1C !important;
+        }
+        .st-key-pay_ticker_slim .st-key-qbtn_mgr_alert button,
+        .st-key-pay_ticker_box .st-key-qbtn_mgr_alert button {
+            background-color: #D97706 !important;
+            color: #FFFFFF !important;
+            border: 1.5px solid #B45309 !important;
+        }
         .pay-live-dot {
             display: inline-block;
-            width: 9px;
-            height: 9px;
+            width: 8px;
+            height: 8px;
             border-radius: 999px;
             background: #10B981;
-            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.20);
             animation: payLivePulse 1.8s ease-in-out infinite;
             flex-shrink: 0;
         }
@@ -292,17 +333,17 @@ def apply_clean_style():
             display: flex;
             align-items: center;
             flex-wrap: wrap;
-            gap: 7px 10px;
-            line-height: 1.3;
+            gap: 6px 9px;
+            line-height: 1.25;
         }
         .pay-ticker-title {
-            font-size: 0.94rem;
+            font-size: 0.88rem;
             font-weight: 800;
-            color: #0F172A;
+            color: #1E293B;
             letter-spacing: -0.01em;
         }
         .pay-ticker-meta {
-            font-size: 0.76rem;
+            font-size: 0.78rem;
             font-weight: 600;
             color: #64748B;
         }
@@ -310,9 +351,9 @@ def apply_clean_style():
             display: inline-flex;
             align-items: center;
             gap: 4px;
-            font-size: 0.78rem;
+            font-size: 0.77rem;
             font-weight: 800;
-            padding: 2px 9px;
+            padding: 2px 8px;
             border-radius: 999px;
             white-space: nowrap;
         }
@@ -340,15 +381,14 @@ def apply_clean_style():
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(192px, 1fr));
             gap: 8px;
-            margin-top: 0.55rem;
+            margin-top: 0.5rem;
         }
         .pay-card {
             border-radius: 10px;
-            padding: 0.54rem 0.72rem;
+            padding: 0.52rem 0.72rem;
             display: flex;
             flex-direction: column;
             gap: 3px;
-            transition: transform 0.12s ease;
         }
         .pay-card-bank {
             background: #EFF6FF;
@@ -357,7 +397,7 @@ def apply_clean_style():
         .pay-card-bank.pay-card-done {
             background: #F8FAFC;
             border: 1px solid #BFDBFE;
-            opacity: 0.76;
+            opacity: 0.75;
         }
         .pay-card-chak {
             background: #ECFDF5;
@@ -366,7 +406,7 @@ def apply_clean_style():
         .pay-card-chak.pay-card-done {
             background: #F8FAFC;
             border: 1px solid #A7F3D0;
-            opacity: 0.76;
+            opacity: 0.75;
         }
         .pay-card-cancel {
             background: #FEF2F2;
@@ -375,7 +415,7 @@ def apply_clean_style():
         .pay-card-cancel.pay-card-done {
             background: #FFF5F5;
             border: 1px solid #FECACA;
-            opacity: 0.76;
+            opacity: 0.75;
         }
         .pay-card-top {
             display: flex;
@@ -384,7 +424,7 @@ def apply_clean_style():
             gap: 6px;
         }
         .pay-card-tag {
-            font-size: 0.73rem;
+            font-size: 0.72rem;
             font-weight: 800;
             padding: 1px 7px;
             border-radius: 999px;
@@ -437,8 +477,8 @@ def apply_clean_style():
             flex-shrink: 0;
         }
         .pay-ticker-more {
-            margin-top: 0.35rem;
-            font-size: 0.75rem;
+            margin-top: 0.32rem;
+            font-size: 0.74rem;
             font-weight: 600;
             color: #64748B;
             text-align: right;
@@ -1473,10 +1513,34 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
 
 
 # ==============================================================================
-# 실시간 계좌입금 · 지역화폐 전광판 (15초 부분 자동갱신 · 출퇴근 입력 방해 없음)
+# 실시간 계좌입금 · 지역화폐 전광판 + 상단 퀵 액션 통합 바 (15초 부분 자동갱신)
 # ==============================================================================
+def _render_health_and_mgr_buttons(h_col, m_col, health_cnt: int, pending_att: int, cur_sel_date, cur_date_str: str):
+    with h_col:
+        if health_cnt > 0:
+            if st.button(f"▲ 보건증 {health_cnt}명", key="qbtn_health_alert", use_container_width=True):
+                open_health_dialog()
+        else:
+            if st.button("보건증", key="qbtn_health_idle", use_container_width=True):
+                open_health_dialog()
+    with m_col:
+        if pending_att > 0:
+            if st.button(f"● 승인대기 {pending_att}건", key="qbtn_mgr_alert", use_container_width=True):
+                open_manager_dialog(cur_sel_date, cur_date_str)
+        else:
+            if st.button("매니저", key="qbtn_mgr_idle", use_container_width=True):
+                open_manager_dialog(cur_sel_date, cur_date_str)
+
+
 @st.fragment(run_every="15s")
-def render_live_payment_ticker(db_id: str, store_key: str):
+def render_live_payment_ticker(
+    db_id: str,
+    store_key: str,
+    health_cnt: int,
+    pending_att: int,
+    cur_sel_date,
+    cur_date_str: str,
+):
     now_kst = kst_now()
     tdy = now_kst.date()
     tdy_ts = pd.Timestamp(tdy)
@@ -1485,15 +1549,18 @@ def render_live_payment_ticker(db_id: str, store_key: str):
     try:
         raw_df = load_payment_log_only(db_id)
     except Exception:
-        with st.container(key="pay_ticker_box"):
-            st.markdown(
-                f'<div class="pay-ticker-head">'
-                f'<span class="pay-live-dot" style="background:#F59E0B;"></span>'
-                f'<span class="pay-ticker-title">실시간 계좌입금 · 지역화폐 전광판</span>'
-                f'<span class="pay-ticker-meta">일시 연결 지연 ({now_hm_s}) · 15초 후 자동 재시도</span>'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
+        with st.container(key="pay_ticker_slim"):
+            c_l, c_h, c_m = st.columns([4.2, 0.72, 0.78], vertical_alignment="center")
+            with c_l:
+                st.markdown(
+                    f'<div class="pay-ticker-head" title="마지막 시도: {now_hm_s}">'
+                    f'<span class="pay-live-dot" style="background:#F59E0B;"></span>'
+                    f'<span class="pay-ticker-title">입금·지역화폐</span>'
+                    f'<span class="pay-ticker-meta">연결 재시도 중...</span>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+            _render_health_and_mgr_buttons(c_h, c_m, health_cnt, pending_att, cur_sel_date, cur_date_str)
         return
 
     all_df = _prepare_payment_log_df(raw_df)
@@ -1510,62 +1577,63 @@ def render_live_payment_ticker(db_id: str, store_key: str):
         p_rows = tdy_df["_sheet_row"].tolist()
     p_cnt = len(p_rows)
 
-    with st.container(key="pay_ticker_box"):
-        if tdy_df.empty:
-            h_left, h_open = st.columns([4.4, 1.05], vertical_alignment="center")
-            with h_left:
+    # 오늘 수신 0건일 때: 두꺼운 박스 없이 얇은 1줄 통합 바 (보건증·매니저 버튼까지 1줄로 흡수)
+    if tdy_df.empty:
+        with st.container(key="pay_ticker_slim"):
+            c_l, c_p, c_h, c_m = st.columns([3.7, 0.85, 0.78, 0.85], vertical_alignment="center")
+            with c_l:
                 st.markdown(
-                    f'<div class="pay-ticker-head">'
+                    f'<div class="pay-ticker-head" title="15초 자동갱신 · {now_hm_s} 기준">'
                     f'<span class="pay-live-dot"></span>'
-                    f'<span class="pay-ticker-title">실시간 입금 · 지역화폐 전광판</span>'
-                    f'<span class="pay-pill pay-pill-ok">오늘 수신 0건</span>'
-                    f'<span class="pay-ticker-meta">15초 자동갱신 · {now_hm_s}</span>'
+                    f'<span class="pay-ticker-title">실시간 입금·지역화폐 대기중</span>'
                     f'</div>',
                     unsafe_allow_html=True,
                 )
-            with h_open:
-                if st.button("📋 전체 내역", key=f"ticker_open_{store_key}", width="stretch"):
+            with c_p:
+                if st.button("입금내역", key=f"ticker_open_{store_key}", width="stretch"):
                     st.session_state[f"dlg_pay_mode_{store_key}"] = "날짜별"
                     st.session_state[f"dlg_pay_date_{store_key}"] = tdy
                     open_payment_dialog()
-            return
+            _render_health_and_mgr_buttons(c_h, c_m, health_cnt, pending_att, cur_sel_date, cur_date_str)
+        return
 
-        gubun_s = tdy_df.get("구분", pd.Series([""] * len(tdy_df))).apply(_fmt_pay_gubun)
-        amt_s = tdy_df["_amt_int"]
-        bank_mask = gubun_s == "계좌입금"
-        chak_mask = gubun_s == "지역화폐"
-        cancel_mask = gubun_s == "지역화폐(취소)"
+    # 실제 입금·지역화폐가 들어온 경우에만 전광판 카드가 선명하게 펼쳐짐
+    gubun_s = tdy_df.get("구분", pd.Series([""] * len(tdy_df))).apply(_fmt_pay_gubun)
+    amt_s = tdy_df["_amt_int"]
+    bank_mask = gubun_s == "계좌입금"
+    chak_mask = gubun_s == "지역화폐"
+    cancel_mask = gubun_s == "지역화폐(취소)"
 
-        bank_cnt, bank_sum = int(bank_mask.sum()), int(amt_s[bank_mask].sum())
-        chak_cnt, chak_sum = int(chak_mask.sum()), int(amt_s[chak_mask].sum())
-        cancel_cnt, cancel_sum = int(cancel_mask.sum()), int(amt_s[cancel_mask].abs().sum())
-        chak_net = chak_sum - cancel_sum
+    bank_cnt, bank_sum = int(bank_mask.sum()), int(amt_s[bank_mask].sum())
+    chak_cnt, chak_sum = int(chak_mask.sum()), int(amt_s[chak_mask].sum())
+    cancel_cnt, cancel_sum = int(cancel_mask.sum()), int(amt_s[cancel_mask].abs().sum())
+    chak_net = chak_sum - cancel_sum
 
-        status_pill = (
-            f'<span class="pay-pill pay-pill-alert">● 미확인 {p_cnt}건</span>'
-            if p_cnt > 0
-            else '<span class="pay-pill pay-pill-ok">✓ 전체 확인완료</span>'
-        )
-        cancel_txt = f" (취소 {cancel_cnt})" if cancel_cnt > 0 else ""
+    status_pill = (
+        f'<span class="pay-pill pay-pill-alert">● 미확인 {p_cnt}건</span>'
+        if p_cnt > 0
+        else '<span class="pay-pill pay-pill-ok">✓ 확인완료</span>'
+    )
+    cancel_txt = f" (취소 {cancel_cnt})" if cancel_cnt > 0 else ""
 
-        header_html = (
-            f'<div class="pay-ticker-head">'
-            f'<span class="pay-live-dot"></span>'
-            f'<span class="pay-ticker-title">실시간 입금 · 지역화폐 전광판</span>'
-            f'<span class="pay-pill pay-pill-bank">🏦 계좌입금 {bank_cnt}건 · {bank_sum:,}원</span>'
-            f'<span class="pay-pill pay-pill-chak">🎫 지역화폐 {chak_cnt}건 · {chak_net:,}원{cancel_txt}</span>'
-            f'{status_pill}'
-            f'<span class="pay-ticker-meta">{now_hm_s} 기준</span>'
-            f'</div>'
-        )
+    header_html = (
+        f'<div class="pay-ticker-head" title="15초 자동갱신 · {now_hm_s} 기준">'
+        f'<span class="pay-live-dot"></span>'
+        f'<span class="pay-ticker-title">실시간 입금·지역화폐</span>'
+        f'<span class="pay-pill pay-pill-bank">🏦 입금 {bank_cnt}건 · {bank_sum:,}원</span>'
+        f'<span class="pay-pill pay-pill-chak">🎫 지역화폐 {chak_cnt}건 · {chak_net:,}원{cancel_txt}</span>'
+        f'{status_pill}'
+        f'</div>'
+    )
 
+    with st.container(key="pay_ticker_box"):
         if p_cnt > 0:
-            h_left, h_ok, h_open = st.columns([3.55, 1.3, 0.95], vertical_alignment="center")
-            with h_left:
+            c_l, c_ok, c_p, c_h, c_m = st.columns([3.05, 1.05, 0.78, 0.72, 0.78], vertical_alignment="center")
+            with c_l:
                 st.markdown(header_html, unsafe_allow_html=True)
-            with h_ok:
+            with c_ok:
                 if st.button(
-                    f"✓ 미확인 {p_cnt}건 확인",
+                    f"✓ {p_cnt}건 확인",
                     key=f"ticker_confirm_{store_key}",
                     type="primary",
                     width="stretch",
@@ -1575,20 +1643,22 @@ def render_live_payment_ticker(db_id: str, store_key: str):
                         load_payment_log_only.clear(db_id)
                         load_db_sheets.clear(db_id)
                     st.rerun(scope="fragment")
-            with h_open:
-                if st.button("📋 전체 내역", key=f"ticker_open_{store_key}", width="stretch"):
+            with c_p:
+                if st.button("전체내역", key=f"ticker_open_{store_key}", width="stretch"):
                     st.session_state[f"dlg_pay_mode_{store_key}"] = "날짜별"
                     st.session_state[f"dlg_pay_date_{store_key}"] = tdy
                     open_payment_dialog()
+            _render_health_and_mgr_buttons(c_h, c_m, health_cnt, pending_att, cur_sel_date, cur_date_str)
         else:
-            h_left, h_open = st.columns([4.4, 1.05], vertical_alignment="center")
-            with h_left:
+            c_l, c_p, c_h, c_m = st.columns([3.7, 0.85, 0.78, 0.85], vertical_alignment="center")
+            with c_l:
                 st.markdown(header_html, unsafe_allow_html=True)
-            with h_open:
-                if st.button("📋 전체 내역", key=f"ticker_open_{store_key}", width="stretch"):
+            with c_p:
+                if st.button("전체내역", key=f"ticker_open_{store_key}", width="stretch"):
                     st.session_state[f"dlg_pay_mode_{store_key}"] = "날짜별"
                     st.session_state[f"dlg_pay_date_{store_key}"] = tdy
                     open_payment_dialog()
+            _render_health_and_mgr_buttons(c_h, c_m, health_cnt, pending_att, cur_sel_date, cur_date_str)
 
         # 오늘 최신 최대 6건을 바로 카드로 표시 (클릭 없이 한눈에 확인)
         max_cards = 6
@@ -1641,7 +1711,7 @@ def render_live_payment_ticker(db_id: str, store_key: str):
             )
 
         more_html = (
-            f'<div class="pay-ticker-more">오늘 총 {len(tdy_df)}건 중 최근 {max_cards}건 표시 · 이전 내역은 우측 <b>전체 내역</b>에서 확인</div>'
+            f'<div class="pay-ticker-more">오늘 총 {len(tdy_df)}건 중 최근 {max_cards}건 표시 · 이전 내역은 우측 <b>전체내역</b>에서 확인</div>'
             if len(tdy_df) > max_cards
             else ""
         )
@@ -1652,26 +1722,21 @@ def render_live_payment_ticker(db_id: str, store_key: str):
 
 
 # ==============================================================================
-# 상단 실시간 전광판 + 상태 반응형 퀵 팝업 버튼 바
+# 상단 통합 상태 바 (전광판 + 보건증·매니저 버튼 1줄 통합)
 # ==============================================================================
 if show_pay_board:
-    render_live_payment_ticker(store_cfg["db_id"], selected_store)
-
-qb2, qb3 = st.columns(2)
-with qb2:
-    if health_alerts:
-        if st.button(f"▲ 보건증 갱신 {len(health_alerts)}명 확인", key="qbtn_health_alert", use_container_width=True):
-            open_health_dialog()
-    else:
-        if st.button("보건증 정상 (0명)", key="qbtn_health_idle", use_container_width=True):
-            open_health_dialog()
-with qb3:
-    if pending_att_cnt > 0:
-        if st.button(f"● 매니저 승인 대기 {pending_att_cnt}건", key="qbtn_mgr_alert", use_container_width=True):
-            open_manager_dialog(sel_date, date_str)
-    else:
-        if st.button("매니저 확인 (승인완료)", key="qbtn_mgr_idle", use_container_width=True):
-            open_manager_dialog(sel_date, date_str)
+    render_live_payment_ticker(
+        store_cfg["db_id"],
+        selected_store,
+        len(health_alerts),
+        pending_att_cnt,
+        sel_date,
+        date_str,
+    )
+else:
+    with st.container(key="pay_ticker_slim"):
+        _, qb2, qb3 = st.columns([4.2, 0.9, 1.0], vertical_alignment="center")
+        _render_health_and_mgr_buttons(qb2, qb3, len(health_alerts), pending_att_cnt, sel_date, date_str)
 
 active_emp_names = []
 if not df_emp.empty:
@@ -1697,7 +1762,8 @@ if not df_att.empty:
     else:
         df_att["총분"] = (df_att["총시간(소수)"] * 60).round().astype(int)
 
-# 확정된 주간 스케줄 기준 선택 날짜 출근 예정자 표시 (등록된 날에만 컴팩트 1줄 표시)
+# 확정된 주간 스케줄 기준 선택 날짜 출근 예정자 추출 (1. 일 근무현황 안으로 통합 표시)
+scheduled_items = []
 if df_sched is not None and not df_sched.empty and "주차" in df_sched.columns and "구분" in df_sched.columns:
     day_cols_kr = ["월", "화", "수", "목", "금", "토", "일"]
     sel_mon_str = (sel_date - datetime.timedelta(days=sel_date.weekday())).strftime("%Y-%m-%d")
@@ -1707,34 +1773,19 @@ if df_sched is not None and not df_sched.empty and "주차" in df_sched.columns 
             (df_sched["주차"].astype(str).str.strip() == sel_mon_str)
             & (df_sched["구분"].astype(str).str.strip() == "확정")
         ]
-        scheduled_items = []
         for _, sr in day_sched_df.iterrows():
             s_nm = str(sr.get("이름", "")).strip()
             s_tm = str(sr.get(sel_day_col, "")).strip()
             if s_nm and s_tm and s_tm not in ("-", "휴무", "없음", "❌휴무요청"):
                 scheduled_items.append((s_tm, s_nm))
-        if scheduled_items:
-            scheduled_items.sort(key=lambda x: (x[0], x[1]))
-            pills = " ".join(
-                f'<span style="display:inline-block; background:#EEF2FF; border:1px solid #C7D2FE; color:#3730A3; '
-                f'font-size:0.82rem; font-weight:700; padding:2px 9px; border-radius:999px; margin:2px 4px 2px 0;">'
-                f'{nm} {tm}</span>'
-                for tm, nm in scheduled_items
-            )
-            st.markdown(
-                f'<div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; '
-                f'padding:0.45rem 0.85rem; margin:0.25rem 0 0.2rem 0; line-height:1.7;">'
-                f'<span style="font-size:0.84rem; font-weight:800; color:#312E81; margin-right:6px;">'
-                f'▪ {sel_date.strftime("%m/%d")}({sel_day_col}) 출근 예정 ({len(scheduled_items)}명):</span> {pills}</div>',
-                unsafe_allow_html=True,
-            )
+        scheduled_items.sort(key=lambda x: (x[0], x[1]))
 
 if "edited_banner" in st.session_state and st.session_state["edited_banner"]:
     st.success(st.session_state["edited_banner"])
     st.session_state["edited_banner"] = ""
 
 # ==============================================================================
-# [메인 1] 일 근무현황 (화면 전체 폭 · 당일 요약 배지 통합)
+# [메인 1] 일 근무현황 (출근 예정자 통합 · 컴팩트 표시)
 # ==============================================================================
 selected_grid_record = None
 last_edited_row = st.session_state.get("last_edited_sheet_row", None)
@@ -1747,13 +1798,24 @@ if not df_att.empty and "날짜" in df_att.columns:
         day_tot_mins = int(day_df["총분"].sum())
 
 day_badge = f"출근 {len(day_df)}명 · {mins_to_korean(day_tot_mins)}" if not day_df.empty else "출근 0명"
+sched_inline_txt = (
+    "출근 예정: " + " · ".join(f"{nm} {tm}" for tm, nm in scheduled_items)
+    if scheduled_items
+    else ""
+)
 render_section_banner(
     "1. 일 근무현황",
     badge=day_badge,
-    subtitle="수정할 줄 왼쪽 체크박스를 누르면 아래에서 바로 수정됩니다",
+    subtitle=("체크박스로 선택해 아래에서 수정" if not day_df.empty else ""),
     accent="blue",
 )
 if not day_df.empty:
+    if sched_inline_txt:
+        st.markdown(
+            f'<div style="font-size:0.81rem; color:#4338CA; font-weight:700; margin:0 0 0.3rem 0.15rem;">'
+            f'{html.escape(sched_inline_txt)}</div>',
+            unsafe_allow_html=True,
+        )
     day_df["확인상태"] = day_df["매니저확인"].apply(
         lambda x: "✓ 확인완료" if str(x).strip().upper() == "TRUE" else "· 대기중"
     )
@@ -1792,10 +1854,24 @@ if not day_df.empty:
     if sel_rows:
         selected_grid_record = day_df.iloc[sel_rows[0]].to_dict()
 else:
+    if scheduled_items:
+        sched_chips = " ".join(
+            f'<span style="display:inline-block; background:#EEF2FF; border:1px solid #C7D2FE; color:#3730A3; '
+            f'font-size:0.8rem; font-weight:700; padding:1px 8px; border-radius:999px; margin-right:4px;">'
+            f'{html.escape(nm)} {html.escape(tm)}</span>'
+            for tm, nm in scheduled_items
+        )
+        empty_inner = (
+            f'<span style="color:#312E81; font-weight:800; margin-right:6px;">출근 예정 ({len(scheduled_items)}명)</span>'
+            f'{sched_chips}'
+            f'<span style="color:#64748B; font-size:0.82rem; margin-left:6px;">· 아직 등록된 근무 기록이 없습니다</span>'
+        )
+    else:
+        empty_inner = '아직 등록된 근무 기록이 없습니다. 아래에서 본인 이름을 선택해 등록해 주세요.'
     st.markdown(
-        '<div style="background:#F8FAFC; border:1px dashed #CBD5E1; border-radius:10px; '
-        'padding:0.72rem 1rem; color:#475569; font-size:0.88rem; font-weight:600;">'
-        f'{date_str}에 등록된 근무 기록이 아직 없습니다. 아래 <b>2. 출퇴근 시간 입력</b>에서 본인 이름을 선택해 등록해 주세요.</div>',
+        f'<div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:9px; '
+        f'padding:0.52rem 0.85rem; color:#475569; font-size:0.85rem; font-weight:600; line-height:1.7;">'
+        f'{empty_inner}</div>',
         unsafe_allow_html=True,
     )
 
@@ -1807,7 +1883,7 @@ if st.session_state.get("reset_emp_selector", False):
     st.session_state["form_reset_ver"] += 1
     st.session_state["reset_emp_selector"] = False
 
-left_col, right_col = st.columns([1.65, 1.0])
+left_col, right_col = st.columns([1.8, 1.0])
 
 with left_col:
     if selected_grid_record is not None:
@@ -1825,8 +1901,8 @@ with left_col:
 
     render_section_banner(
         "2. 출퇴근 시간 입력 / 수정",
-        badge=("수정 모드" if mode == "기존 수정" else "신규 입력"),
-        subtitle=("위 표 체크 해제 시 신규 입력으로 복귀" if mode == "기존 수정" else "이름 선택 → 시작·종료시간 입력 후 저장"),
+        badge=("수정 모드" if mode == "기존 수정" else ""),
+        subtitle=("위 표 체크 해제 시 신규 입력" if mode == "기존 수정" else ""),
         accent=("amber" if mode == "기존 수정" else "blue"),
     )
 
@@ -1923,27 +1999,21 @@ with left_col:
         hm_str = mins_to_hm(diff_mins)
         dec_hours = round(diff_mins / 60.0, 2)
 
-        # 단일 인라인 상태 바 (중복 안내 박스 제거)
-        if not is_emp_selected:
-            st.markdown(
-                '<div class="att-status-pill" style="background:#F8FAFC; border:1px solid #E2E8F0; color:#475569;">'
-                '<span>먼저 본인 이름을 선택하면 시간 입력칸이 활성화됩니다.</span>'
-                '<span style="font-size:0.78rem; color:#64748B;">수정: 위 표에서 해당 줄 체크</span></div>',
-                unsafe_allow_html=True,
-            )
-        elif diff_mins > 0:
-            st.markdown(
-                f'<div class="att-status-pill" style="background:#ECFDF5; border:1px solid #A7F3D0; color:#065F46;">'
-                f'<span>✓ 계산된 근무시간: {hm_str} ({mins_to_korean(diff_mins)})</span>'
-                f'<span style="font-size:0.78rem; color:#047857;">{start_t.strftime("%H:%M")} ~ {end_t.strftime("%H:%M")}</span></div>',
-                unsafe_allow_html=True,
-            )
-        else:
-            st.markdown(
-                '<div class="att-status-pill" style="background:#FFFBEB; border:1px solid #FDE68A; color:#92400E;">'
-                '<span>시작시간과 종료시간을 입력해 주세요.</span></div>',
-                unsafe_allow_html=True,
-            )
+        # 이름 선택 후에만 상태 바 표시 (미선택 시 중복 안내 제거)
+        if is_emp_selected:
+            if diff_mins > 0:
+                st.markdown(
+                    f'<div class="att-status-pill" style="background:#ECFDF5; border:1px solid #A7F3D0; color:#065F46;">'
+                    f'<span>✓ 계산된 근무시간: {hm_str} ({mins_to_korean(diff_mins)})</span>'
+                    f'<span style="font-size:0.78rem; color:#047857;">{start_t.strftime("%H:%M")} ~ {end_t.strftime("%H:%M")}</span></div>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.markdown(
+                    '<div class="att-status-pill" style="background:#FFFBEB; border:1px solid #FDE68A; color:#92400E;">'
+                    '<span>시작시간과 종료시간을 입력해 주세요.</span></div>',
+                    unsafe_allow_html=True,
+                )
 
         # 비고/수정사유 + 저장 버튼 1줄 배치
         act_c1, act_c2 = st.columns([1.65, 1.0], vertical_alignment="bottom")
@@ -2014,39 +2084,22 @@ with left_col:
 
 with right_col:
     if not is_emp_selected:
-        render_section_banner("3. 개인별 월별 근무시간 조회", badge="월별 누적", accent="indigo")
+        render_section_banner("3. 월별 근무시간 조회", accent="indigo")
         cur_p_start, cur_p_end = get_payroll_period(kst_today(), start_day=payroll_start_day)
-        day_pending_cnt = (
-            int((day_df["매니저확인"].astype(str).str.upper() != "TRUE").sum())
-            if (not day_df.empty and "매니저확인" in day_df.columns)
-            else 0
-        )
         with st.container(border=True):
             st.markdown(
                 (
-                    '<div class="att-kpi-grid">'
-                    '<div class="att-kpi-box">'
-                    '<div class="att-kpi-lbl">선택일 출근 인원</div>'
-                    f'<div class="att-kpi-val">{len(day_df)}명</div>'
+                    '<div style="padding:0.35rem 0.2rem; line-height:1.65;">'
+                    '<div style="font-size:0.84rem; font-weight:800; color:#312E81; margin-bottom:4px;">'
+                    f'정산월 {cur_p_start.strftime("%m/%d")} ~ {cur_p_end.strftime("%m/%d")}</div>'
+                    '<div style="font-size:0.84rem; color:#475569;">'
+                    '좌측에서 <b>본인 이름</b>을 선택하면 이번 달 누적 출근일과 근무시간이 바로 표시됩니다.</div>'
                     '</div>'
-                    '<div class="att-kpi-box">'
-                    '<div class="att-kpi-lbl">선택일 총 근무</div>'
-                    f'<div class="att-kpi-val">{mins_to_korean(day_tot_mins) if day_tot_mins > 0 else "0시간"}</div>'
-                    '</div>'
-                    '<div class="att-kpi-box">'
-                    '<div class="att-kpi-lbl">선택일 승인 대기</div>'
-                    f'<div class="att-kpi-val" style="color:{"#D97706" if day_pending_cnt > 0 else "#059669"};">{day_pending_cnt}건</div>'
-                    '</div>'
-                    '</div>'
-                    '<div style="font-size:0.83rem; color:#475569; line-height:1.5; '
-                    'background:#EEF2FF; border:1px solid #C7D2FE; border-radius:8px; padding:0.52rem 0.75rem;">'
-                    f'<b>진행 정산월:</b> {cur_p_start.strftime("%m/%d")} ~ {cur_p_end.strftime("%m/%d")}<br>'
-                    '좌측에서 <b>본인 이름</b>을 선택하면 개인 누적 출근일·시간이 표시됩니다.</div>'
                 ),
                 unsafe_allow_html=True,
             )
     else:
-        render_section_banner(f"3. {real_emp_name} 님 월별 근무시간", badge="월별 누적", accent="indigo")
+        render_section_banner(f"3. {real_emp_name} 님 월별 근무시간", accent="indigo")
 
         with st.container(border=True):
             month_options = get_recent_payroll_months(kst_today(), start_day=payroll_start_day, count=6)
