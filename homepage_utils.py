@@ -227,10 +227,13 @@ def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
                 "award": "한돈자조금관리위원회 공식 한돈인증점",
                 "image": [
                     f"{site_url}img/hero-exterior.jpg",
+                    f"{site_url}img/signboard.jpg",
                     f"{site_url}img/meat-cuts.jpg",
                     f"{site_url}img/charcoal.jpg",
                     f"{site_url}img/fried-rice.jpg",
                     f"{site_url}img/interior.jpg",
+                    f"{site_url}img/hall-evening.jpg",
+                    f"{site_url}img/hall-daytime.jpg",
                 ],
                 "telephone": f"+82-{phone.lstrip('0')}" if phone.startswith("0") else phone,
                 "priceRange": "₩₩ (18,000원~20,000원 / 1인분)",

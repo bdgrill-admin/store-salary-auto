@@ -158,7 +158,7 @@
     .handon-banner img { width: 58px; height: 58px; object-fit: contain; flex-shrink: 0; }
     .handon-banner-title { font-family: var(--serif); font-size: 1.02rem; font-weight: 700; color: var(--ink); }
     .handon-banner-sub { font-size: 0.86rem; color: var(--ink-soft); margin-top: 2px; }
-    .photo-row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .photo-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
     .photo-box { overflow: hidden; background: var(--bg-warm); aspect-ratio: 4 / 3; }
     .photo-box img { width: 100%; height: 100%; object-fit: cover; }
     section.block { padding: 56px 0; border-bottom: 1px solid var(--line); }
@@ -226,6 +226,9 @@
       </div>
 
       <div class="photo-row">
+        <div class="photo-box">
+          <img src="./img/signboard.jpg" alt="분당그릴 미금역 매장 낮 외관 간판" width="800" height="600" />
+        </div>
         <div class="photo-box">
           <img src="./img/meat-cuts.jpg" alt="분당그릴 특숙성 한돈 삼겹살과 목살 원육" width="1400" height="1866" />
         </div>
