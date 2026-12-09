@@ -1062,7 +1062,11 @@ def build_monthly_summary_df(
         total_expense = fixed_cost + mgmt_cost + var_cost + misc_cost
         pay_ym = next_ym(ym) if payroll_offset_next_month else ym
         labor_cost = int(payroll_map.get(pay_ym, {}).get("총인건비", 0))
-        net_profit = sales - total_expense - labor_cost if sales > 0 else 0
+        is_settled_m = (total_expense > 0) and (labor_cost > 0)
+        if sales > 0 and (total_expense > 0 or labor_cost > 0):
+            net_profit = sales - total_expense - labor_cost
+        else:
+            net_profit = 0
 
         # 손익분기점 (BEP) 계산: 고정비(공통+관리비+인건비) / 한계이익률(1 - 변동비율)
         fc_m = fixed_cost + mgmt_cost + labor_cost
@@ -1088,7 +1092,7 @@ def build_monthly_summary_df(
             "순이익": net_profit,
             "고기+식자재율(%)": round((meat_cost + food_cost) / sales * 100, 1) if sales > 0 else 0.0,
             "인건비율(%)": round(labor_cost / sales * 100, 1) if (sales > 0 and labor_cost > 0) else 0.0,
-            "영업이익률(%)": round(net_profit / sales * 100, 1) if (sales > 0 and labor_cost > 0) else 0.0,
+            "영업이익률(%)": round(net_profit / sales * 100, 1) if (sales > 0 and is_settled_m) else 0.0,
             "손익분기매출": bep_m,
             "BEP달성률(%)": bep_achieve_pct,
         })

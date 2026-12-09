@@ -172,7 +172,22 @@ if not df_entries_all.empty:
     existing_months.extend(df_entries_all["정산월"].unique().tolist())
 existing_months.extend(list(sales_map.keys()))
 
-month_options = list_selectable_months(existing_months, today=kst_today())
+today_d = kst_today()
+current_live_ym = f"{today_d.year % 100:02d}.{today_d.month:02d}"
+month_options = list_selectable_months(existing_months, today=today_d)
+
+# 당월(진행중)에 아직 지출 입력 내역이 없고 월말(28일 이후) 전이라면 직전 마감월을 기본 선택
+saved_entry_yms = set(df_entries_all["정산월"].unique().tolist()) if not df_entries_all.empty else set()
+default_ym_idx = 0
+if (
+    len(month_options) > 1
+    and month_options[0] == current_live_ym
+    and current_live_ym not in saved_entry_yms
+    and today_d.day < 28
+):
+    prev_target_ym = prev_ym(current_live_ym)
+    if prev_target_ym in month_options:
+        default_ym_idx = month_options.index(prev_target_ym)
 
 with st.container(key="settle_top_header"):
     hc1, hc2, hc3, hc4, hc5 = st.columns([1.55, 1.15, 0.9, 0.58, 0.65], vertical_alignment="center")
@@ -182,8 +197,8 @@ with st.container(key="settle_top_header"):
         selected_ym = st.selectbox(
             "정산월",
             options=month_options,
-            index=0,
-            format_func=lambda x: f"{ym_to_kor(x)} ({x})",
+            index=default_ym_idx,
+            format_func=lambda x: f"{ym_to_kor(x)} ({x} · 진행중)" if x == current_live_ym else f"{ym_to_kor(x)} ({x})",
             key="settle_ym_sel",
             label_visibility="collapsed",
         )
@@ -341,22 +356,45 @@ net_profit = cur_sales - total_exp - cur_labor if cur_sales > 0 else 0
 
 cogs_pct = round((meat_sum + food_sum) / cur_sales * 100, 1) if cur_sales > 0 else 0.0
 labor_pct = round(cur_labor / cur_sales * 100, 1) if (cur_sales > 0 and cur_labor > 0) else 0.0
-op_pct = round(net_profit / cur_sales * 100, 1) if (cur_sales > 0 and cur_labor > 0) else 0.0
+is_fully_settled = (total_exp > 0) and labor_confirmed
+op_pct = round(net_profit / cur_sales * 100, 1) if (cur_sales > 0 and is_fully_settled) else 0.0
 
+sales_sub_html = "POS 누적 실매출 (당월 진행중)" if selected_ym == current_live_ym else "POS 실매출"
 labor_val_html = f"{cur_labor:,}원" if labor_confirmed else "확정 대기"
 labor_sub_html = (
     f"인건비율 {labor_pct:.1f}% ({linked_pay_ym})"
     if labor_confirmed
     else f"{linked_pay_ym} 급여 확정 시 반영"
 )
-profit_color = "#059669" if net_profit >= 0 else "#E11D48"
+
+if total_exp == 0 and not labor_confirmed:
+    profit_border_color = "#94A3B8"
+    profit_text_color = "#64748B"
+    profit_val_html = "정산 대기"
+    profit_sub_html = "지출 · 인건비 확정 후 산출"
+elif not labor_confirmed:
+    pre_labor_profit = cur_sales - total_exp if cur_sales > 0 else -total_exp
+    profit_border_color = "#D97706"
+    profit_text_color = "#B45309"
+    profit_val_html = f"잠정 {pre_labor_profit:,}원"
+    profit_sub_html = "인건비 차감 전 (급여 확정 대기)"
+elif total_exp == 0:
+    profit_border_color = "#94A3B8"
+    profit_text_color = "#64748B"
+    profit_val_html = "지출 미입력"
+    profit_sub_html = "월말 지출 입력 후 산출"
+else:
+    profit_border_color = "#059669" if net_profit >= 0 else "#E11D48"
+    profit_text_color = profit_border_color
+    profit_val_html = f"{net_profit:,}원"
+    profit_sub_html = f"영업이익률 {op_pct:.1f}%"
 
 st.markdown(
     f'<div class="kpi-grid">'
     f'<div class="kpi-card" style="border-left:4px solid #2563EB;">'
     f'<div class="kpi-label">{ym_to_kor(selected_ym)} 매출</div>'
     f'<div class="kpi-val">{cur_sales:,}원</div>'
-    f'<div class="kpi-sub">POS 실매출</div>'
+    f'<div class="kpi-sub">{sales_sub_html}</div>'
     f'</div>'
     f'<div class="kpi-card" style="border-left:4px solid #D97706;">'
     f'<div class="kpi-label">총 지출 (인건비 제외)</div>'
@@ -368,10 +406,10 @@ st.markdown(
     f'<div class="kpi-val">{labor_val_html}</div>'
     f'<div class="kpi-sub">{labor_sub_html}</div>'
     f'</div>'
-    f'<div class="kpi-card" style="border-left:4px solid {profit_color};">'
+    f'<div class="kpi-card" style="border-left:4px solid {profit_border_color};">'
     f'<div class="kpi-label">월 순이익</div>'
-    f'<div class="kpi-val" style="color:{profit_color};">{net_profit:,}원</div>'
-    f'<div class="kpi-sub">영업이익률 {op_pct:.1f}%</div>'
+    f'<div class="kpi-val" style="color:{profit_text_color};">{profit_val_html}</div>'
+    f'<div class="kpi-sub">{profit_sub_html}</div>'
     f'</div>'
     f'</div>',
     unsafe_allow_html=True,
@@ -888,14 +926,19 @@ with tab_dash:
     if df_summary.empty:
         st.info("아직 저장된 월말정산 데이터가 없습니다. 4번 탭에서 기존 엑셀을 이관하거나 1번 탭에서 첫 정산을 저장해 보세요.")
     else:
+        df_chart_src = df_summary[
+            (df_summary["총지출(인건비제외)"] > 0) | (df_summary["인건비"] > 0) | (df_summary["정산월"] != current_live_ym)
+        ]
+        if df_chart_src.empty:
+            df_chart_src = df_summary
         ch1, ch2 = st.columns(2)
         with ch1:
             st.markdown("##### 📈 매출 · 총지출 · 인건비 · 순이익 추이")
-            chart_pl = df_summary.set_index("정산월")[["매출", "총지출(인건비제외)", "인건비", "순이익"]]
+            chart_pl = df_chart_src.set_index("정산월")[["매출", "총지출(인건비제외)", "인건비", "순이익"]]
             st.line_chart(chart_pl, height=280)
         with ch2:
             st.markdown("##### 🥩 고기값 · 식자재 추이")
-            chart_cogs = df_summary.set_index("정산월")[["고기값", "식자재"]]
+            chart_cogs = df_chart_src.set_index("정산월")[["고기값", "식자재"]]
             st.bar_chart(chart_cogs, height=280)
 
         st.markdown("##### 📋 월별 종합 손익표")
