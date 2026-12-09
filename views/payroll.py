@@ -1181,6 +1181,76 @@ def send_telegram_to_chat(bot_token: str, chat_id: str, message: str):
     return ok
 
 
+PAYROLL_SEND_LOG_TAB = "급여발송이력"
+PAYROLL_SEND_LOG_HEADERS = [
+    "발송일시",
+    "정산월",
+    "정산기간",
+    "이메일제목",
+    "수신이메일",
+    "총이체합계",
+    "대상인원",
+    "직원명세서발송",
+    "발송상태",
+    "발송본문",
+]
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_payroll_send_logs(db_id: str) -> pd.DataFrame:
+    if not db_id:
+        return pd.DataFrame(columns=PAYROLL_SEND_LOG_HEADERS)
+    try:
+        gc = get_gspread_client()
+        ss = gc.open_by_key(db_id)
+        titles = [ws.title.strip() for ws in ss.worksheets()]
+        if PAYROLL_SEND_LOG_TAB not in titles:
+            return pd.DataFrame(columns=PAYROLL_SEND_LOG_HEADERS)
+        rows = ss.values_get(f"'{PAYROLL_SEND_LOG_TAB}'!A:J").get("values", [])
+        if len(rows) < 2:
+            return pd.DataFrame(columns=PAYROLL_SEND_LOG_HEADERS)
+        hdrs = [str(c).strip() for c in rows[0]]
+        records = []
+        for idx, r in enumerate(rows[1:], start=2):
+            rec = {hdrs[i]: (str(r[i]).strip() if i < len(r) else "") for i in range(len(hdrs)) if hdrs[i]}
+            if any(rec.values()):
+                for h in PAYROLL_SEND_LOG_HEADERS:
+                    rec.setdefault(h, "")
+                rec["_row_order"] = idx
+                records.append(rec)
+        if not records:
+            return pd.DataFrame(columns=PAYROLL_SEND_LOG_HEADERS)
+        df_log = pd.DataFrame(records)
+        df_log = df_log.sort_values(["발송일시", "_row_order"], ascending=[False, False]).reset_index(drop=True)
+        return df_log
+    except Exception:
+        return pd.DataFrame(columns=PAYROLL_SEND_LOG_HEADERS)
+
+
+def append_payroll_send_log(db_id: str, log_entry: dict):
+    if not db_id:
+        return
+    gc = get_gspread_client()
+    ss = gc.open_by_key(db_id)
+    titles = [ws.title.strip() for ws in ss.worksheets()]
+    if PAYROLL_SEND_LOG_TAB in titles:
+        ws = ss.worksheet(PAYROLL_SEND_LOG_TAB)
+        first_row = ws.row_values(1)
+        if not first_row:
+            ws.update(range_name="A1", values=[PAYROLL_SEND_LOG_HEADERS], value_input_option="RAW")
+    else:
+        ws = ss.add_worksheet(title=PAYROLL_SEND_LOG_TAB, rows=300, cols=len(PAYROLL_SEND_LOG_HEADERS))
+        ws.update(range_name="A1", values=[PAYROLL_SEND_LOG_HEADERS], value_input_option="RAW")
+
+    row_vals = []
+    for h in PAYROLL_SEND_LOG_HEADERS:
+        val = str(log_entry.get(h, "") or "")
+        if h == "발송본문" and len(val) > 45000:
+            val = val[:45000] + "\n...(길이 초과 생략)"
+        row_vals.append(val)
+    ws.append_row(row_vals, value_input_option="RAW")
+
+
 # =========================================================================
 # 5. Streamlit 메인 대시보드 UI
 # =========================================================================
@@ -2112,7 +2182,8 @@ with tab_calc:
         )
         generated_txt = build_tax_accountant_text(df_ins_edited, df_part_edited)
 
-        today_str = datetime.datetime.now().strftime("%Y%m%d")
+        now_kst_dt = datetime.datetime.now(KST)
+        today_str = now_kst_dt.strftime("%Y%m%d")
         txt_filename = f"{selected_store}_급여내역_{today_str}.txt"
         default_subject = f"[{selected_store}] {end_dt.year}년 {end_dt.month}월분 인건비 급여 내역"
         bank_prefix = app_cfg.get("bank_transfer_prefix", selected_store).strip() or selected_store
@@ -2120,6 +2191,21 @@ with tab_calc:
         bulk_filename = f"{selected_store}_{end_dt.strftime('%Y%m')}_은행대량이체.xlsx"
         default_tax_mail = app_cfg.get("tax_accountant_email", "") or store_cfg.get("tax_email", "")
         default_auto_slip = app_cfg.get("auto_send_payslip", "TRUE").upper() == "TRUE"
+        period_full_str = f"{start_dt.strftime('%Y.%m.%d')}~{end_dt.strftime('%Y.%m.%d')}"
+
+        df_send_logs = load_payroll_send_logs(store_cfg["db_id"])
+        cur_period_logs = (
+            df_send_logs[
+                (df_send_logs["정산기간"] == period_full_str) | (df_send_logs["정산월"] == curr_ym)
+            ].reset_index(drop=True)
+            if not df_send_logs.empty
+            else pd.DataFrame()
+        )
+
+        if st.session_state.get("payroll_send_done_msg"):
+            st.success(st.session_state.pop("payroll_send_done_msg"))
+        if st.session_state.get("payroll_send_warn_msg"):
+            st.warning(st.session_state.pop("payroll_send_warn_msg"))
 
         panel_left, panel_right = st.columns([2.2, 1.1])
 
@@ -2147,18 +2233,27 @@ with tab_calc:
                     data=edited_txt.encode("utf-8"),
                     file_name=txt_filename,
                     mime="text/plain",
-                    use_container_width=True,
+                    width="stretch",
                 )
                 st.download_button(
                     label="은행 대량이체 엑셀 (.xlsx)",
                     data=bulk_excel_bytes,
                     file_name=bulk_filename,
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    use_container_width=True,
+                    width="stretch",
                 )
 
                 st.divider()
                 st.markdown("**일괄 정산 확정 (Apps Script 메일 연동)**")
+                if not cur_period_logs.empty:
+                    latest_lg = cur_period_logs.iloc[0]
+                    st.markdown(
+                        f'<div style="background:#ECFDF5; border:1px solid #A7F3D0; color:#065F46; border-radius:8px; '
+                        f'padding:0.45rem 0.65rem; font-size:0.78rem; margin-bottom:0.5rem; line-height:1.4;">'
+                        f'<b>✓ 최근 발송됨 ({len(cur_period_logs)}회)</b><br>'
+                        f'{latest_lg["발송일시"]} · {latest_lg["수신이메일"]}</div>',
+                        unsafe_allow_html=True,
+                    )
                 send_to_staff = st.checkbox(
                     "직원 개별 급여명세서 동시 발송 (이메일/텔레그램)",
                     value=default_auto_slip,
@@ -2169,7 +2264,7 @@ with tab_calc:
                 confirm_clicked = st.button(
                     "정산 확정 및 발송하기",
                     type="primary",
-                    use_container_width=True,
+                    width="stretch",
                 )
 
         if confirm_clicked:
@@ -2178,20 +2273,25 @@ with tab_calc:
                 st.error("수신자 이메일 주소를 최소 1개 이상 입력해 주세요.")
             else:
                 with st.spinner("구글 시트 히스토리 저장, 세무사 보고 및 직원 개별 명세서 발송 중..."):
+                    sent_ts_str = datetime.datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
                     save_msg, _ = save_history_to_gsheet(store_cfg["hist_id"], df_ins_edited, df_part_edited, start_dt)
                     settled_cnt = mark_reg_changes_settled(store_cfg["db_id"], start_dt, end_dt)
-                    st.cache_data.clear()
 
                     intro = f"안녕하세요, {selected_store}입니다.\n{email_subject} 전달드립니다.\n\n========================================\n\n"
+                    mail_ok_list, mail_fail_list = [], []
                     for recipient in recipient_list:
-                        send_email_simple(
-                            to_email=recipient,
-                            subject=email_subject,
-                            body_text=intro + edited_txt,
-                            app_cfg=app_cfg,
-                            attachment_bytes=edited_txt.encode("utf-8"),
-                            attachment_name=txt_filename,
-                        )
+                        try:
+                            send_email_simple(
+                                to_email=recipient,
+                                subject=email_subject,
+                                body_text=intro + edited_txt,
+                                app_cfg=app_cfg,
+                                attachment_bytes=edited_txt.encode("utf-8"),
+                                attachment_name=txt_filename,
+                            )
+                            mail_ok_list.append(recipient)
+                        except Exception as tax_mail_err:
+                            mail_fail_list.append(f"{recipient}(실패: {tax_mail_err})")
 
                     bot_token = app_cfg.get("telegram_bot_token", "").strip()
 
@@ -2229,43 +2329,170 @@ with tab_calc:
                                 if channels:
                                     staff_sent_logs.append(f"{emp_name}({', '.join(channels)})")
 
-                    recipients_str = ", ".join(recipient_list)
-                    transfer_lines = [
-                        f"✅ {email_subject} 발송 완료",
-                        f"• 세무사/지정 수신처({len(recipient_list)}곳): {recipients_str}",
-                        f"• 총 이체합계: {total_payout:,}원\n",
-                    ]
-                    if not df_ins_edited.empty:
-                        for _, r in df_ins_edited.iterrows():
-                            var_val = clean_int(r.get("변동급여", 0))
-                            var_rsn = str(r.get("변동급여사유", "")).strip()
-                            var_note = f" [변동급여 {var_val:+,}원: {var_rsn}]" if var_val != 0 else ""
-                            transfer_lines.append(
-                                f"- [정규직] {r['이름']} ({r['은행명']} {r['계좌번호']}): {clean_int(r['입금급여']):,}원{var_note}"
-                            )
-                    if not df_part_edited.empty:
-                        for _, r in df_part_edited.iterrows():
-                            extra_val = clean_int(r.get("기타급여", 0))
-                            extra_rsn = str(r.get("기타급여사유", "")).strip()
-                            extra_note = f" [기타급여 {extra_val:+,}원: {extra_rsn}]" if extra_val != 0 else ""
-                            transfer_lines.append(
-                                f"- [파트] {r['이름']} ({r['은행명']} {r['계좌번호']}): {clean_int(r['최종급여']):,}원{extra_note}"
-                            )
+                    has_staff_fail = any("실패" in s for s in staff_sent_logs)
+                    if mail_fail_list and not mail_ok_list:
+                        send_status = "실패"
+                    elif mail_fail_list or has_staff_fail:
+                        send_status = "일부실패"
+                    else:
+                        send_status = "발송완료"
 
+                    reg_cnt = len(df_ins_edited) if not df_ins_edited.empty else 0
+                    part_cnt = len(df_part_edited) if not df_part_edited.empty else 0
+                    headcount_str = f"정규 {reg_cnt}명 · 파트 {part_cnt}명"
+                    if not send_to_staff:
+                        staff_summary_str = "미발송(체크해제)"
+                    elif staff_sent_logs:
+                        staff_summary_str = ", ".join(staff_sent_logs)
+                    else:
+                        staff_summary_str = "연락처 등록 직원 없음"
+
+                    rec_log_str = ", ".join(mail_ok_list + mail_fail_list)
+                    try:
+                        append_payroll_send_log(
+                            store_cfg["db_id"],
+                            {
+                                "발송일시": sent_ts_str,
+                                "정산월": curr_ym,
+                                "정산기간": period_full_str,
+                                "이메일제목": email_subject,
+                                "수신이메일": rec_log_str,
+                                "총이체합계": f"{total_payout:,}원",
+                                "대상인원": headcount_str,
+                                "직원명세서발송": staff_summary_str,
+                                "발송상태": send_status,
+                                "발송본문": edited_txt,
+                            },
+                        )
+                    except Exception:
+                        pass
+
+                    st.cache_data.clear()
+
+                    if mail_ok_list:
+                        recipients_ok_str = ", ".join(mail_ok_list)
+                        transfer_lines = [
+                            f"✅ {email_subject} 발송 완료 ({sent_ts_str})",
+                            f"• 세무사/지정 수신처({len(mail_ok_list)}곳): {recipients_ok_str}",
+                            f"• 총 이체합계: {total_payout:,}원\n",
+                        ]
+                        if not df_ins_edited.empty:
+                            for _, r in df_ins_edited.iterrows():
+                                var_val = clean_int(r.get("변동급여", 0))
+                                var_rsn = str(r.get("변동급여사유", "")).strip()
+                                var_note = f" [변동급여 {var_val:+,}원: {var_rsn}]" if var_val != 0 else ""
+                                transfer_lines.append(
+                                    f"- [정규직] {r['이름']} ({r['은행명']} {r['계좌번호']}): {clean_int(r['입금급여']):,}원{var_note}"
+                                )
+                        if not df_part_edited.empty:
+                            for _, r in df_part_edited.iterrows():
+                                extra_val = clean_int(r.get("기타급여", 0))
+                                extra_rsn = str(r.get("기타급여사유", "")).strip()
+                                extra_note = f" [기타급여 {extra_val:+,}원: {extra_rsn}]" if extra_val != 0 else ""
+                                transfer_lines.append(
+                                    f"- [파트] {r['이름']} ({r['은행명']} {r['계좌번호']}): {clean_int(r['최종급여']):,}원{extra_note}"
+                                )
+
+                        if settled_cnt > 0:
+                            transfer_lines.append(f"\n📌 정규직근태변동 {settled_cnt}건 '완료' 처리")
+                        if staff_sent_logs:
+                            transfer_lines.append(f"\n📨 직원 개별 명세서 발송: {', '.join(staff_sent_logs)}")
+
+                        dispatch_telegram_alert(app_cfg, "tg_target_payroll", "\n".join(transfer_lines), default_target="대표")
+
+                if mail_ok_list:
+                    msg_done = f"✅ 발송 완료 ({sent_ts_str}) — 히스토리 저장({save_msg}) 및 `{', '.join(mail_ok_list)}` 이메일 발송이 기록되었습니다."
                     if settled_cnt > 0:
-                        transfer_lines.append(f"\n📌 정규직근태변동 {settled_cnt}건 '완료' 처리")
+                        msg_done += f" (정규직근태변동 {settled_cnt}건 '완료' 반영)"
                     if staff_sent_logs:
-                        transfer_lines.append(f"\n📨 직원 개별 명세서 발송: {', '.join(staff_sent_logs)}")
+                        msg_done += f" (직원 명세서: {', '.join(staff_sent_logs)})"
+                    st.session_state["payroll_send_done_msg"] = msg_done
+                if mail_fail_list:
+                    st.session_state["payroll_send_warn_msg"] = f"⚠️ 일부 이메일 발송 실패: {', '.join(mail_fail_list)}"
+                st.rerun()
 
-                    dispatch_telegram_alert(app_cfg, "tg_target_payroll", "\n".join(transfer_lines), default_target="대표")
+        # -----------------------------------------------------------------
+        # [3-2] 이메일 · 급여명세서 발송 내역 (구글 시트 '급여발송이력' 영구 보관)
+        # -----------------------------------------------------------------
+        with st.container(border=True):
+            lg_h1, lg_h2 = st.columns([3.0, 1.0], vertical_alignment="center")
+            with lg_h1:
+                st.markdown(
+                    f"📨 **이메일 · 급여명세서 발송 내역** "
+                    f"<span style='font-size:0.8rem; color:#64748B;'>— 총 {len(df_send_logs)}건 기록됨 (이번 정산월 {len(cur_period_logs)}건)</span>",
+                    unsafe_allow_html=True,
+                )
+            with lg_h2:
+                log_filter_mode = (
+                    st.segmented_control(
+                        "발송내역 필터",
+                        options=["전체 내역", f"{curr_ym} 정산만"],
+                        default="전체 내역",
+                        key=f"pay_send_log_flt_{selected_store}_{curr_ym}",
+                        label_visibility="collapsed",
+                        width="stretch",
+                    )
+                    or "전체 내역"
+                )
 
-                recipients_str = ", ".join(recipient_list)
-                msg_done = f"완료되었습니다! ({save_msg}) 및 `{recipients_str}` 발송이 끝났습니다."
-                if settled_cnt > 0:
-                    msg_done += f" (정규직근태변동 {settled_cnt}건 '완료' 반영)"
-                if staff_sent_logs:
-                    msg_done += f" (직원 명세서 발송: {', '.join(staff_sent_logs)})"
-                st.success(msg_done)
+            target_logs_df = cur_period_logs if log_filter_mode != "전체 내역" else df_send_logs
+
+            if target_logs_df.empty:
+                st.caption("아직 기록된 이메일 발송 내역이 없습니다. 위 [정산 확정 및 발송하기]를 실행하면 발송 시각·수신처·본문이 이곳에 자동 기록됩니다.")
+            else:
+                disp_logs = pd.DataFrame({
+                    "발송일시": target_logs_df["발송일시"],
+                    "정산월(기간)": [
+                        f"{ym_v} ({pr_v})" if (ym_v and pr_v) else (pr_v or ym_v)
+                        for ym_v, pr_v in zip(target_logs_df["정산월"], target_logs_df["정산기간"])
+                    ],
+                    "상태": target_logs_df["발송상태"].apply(
+                        lambda s: f"✓ {s}" if s == "발송완료" else (f"▲ {s}" if s == "일부실패" else f"✕ {s}")
+                    ),
+                    "수신 이메일": target_logs_df["수신이메일"],
+                    "이메일 제목": target_logs_df["이메일제목"],
+                    "총 이체합계": target_logs_df["총이체합계"],
+                    "대상 인원": target_logs_df["대상인원"],
+                    "직원 개별 명세서": target_logs_df["직원명세서발송"],
+                })
+                st.dataframe(disp_logs, width="stretch", hide_index=True, row_height=30)
+
+                with st.expander("🔍 발송된 이메일 원문(.txt) 상세 확인 및 재다운로드", expanded=False):
+                    log_records = target_logs_df.to_dict("records")
+                    opt_labels = [
+                        f"[{r['발송일시']}] {r['이메일제목']} → {r['수신이메일']} ({r['총이체합계']} · {r['발송상태']})"
+                        for r in log_records
+                    ]
+                    sel_log_idx = st.selectbox(
+                        "확인할 발송 기록 선택",
+                        options=range(len(opt_labels)),
+                        format_func=lambda i: opt_labels[i],
+                        key=f"sel_pay_send_detail_{selected_store}_{curr_ym}",
+                    )
+                    chosen_log = log_records[sel_log_idx]
+                    st.caption(
+                        f"**발송일시:** {chosen_log['발송일시']} &nbsp;|&nbsp; **정산기간:** {chosen_log['정산기간']} &nbsp;|&nbsp; "
+                        f"**수신처:** {chosen_log['수신이메일']} &nbsp;|&nbsp; **직원 명세서:** {chosen_log['직원명세서발송']}"
+                    )
+                    saved_body = str(chosen_log.get("발송본문", "") or "")
+                    if saved_body:
+                        st.text_area(
+                            "실제 발송된 본문/첨부(.txt) 원문",
+                            value=saved_body,
+                            height=220,
+                            disabled=True,
+                            key=f"view_sent_body_{selected_store}_{sel_log_idx}_{chosen_log['발송일시']}",
+                        )
+                        safe_ts = re.sub(r"[^\d]", "", chosen_log["발송일시"])[:14] or today_str
+                        st.download_button(
+                            label="📥 당시 발송한 세무사용 .txt 다시 다운로드",
+                            data=saved_body.encode("utf-8"),
+                            file_name=f"{selected_store}_발송본_{safe_ts}.txt",
+                            mime="text/plain",
+                            key=f"dl_sent_body_{selected_store}_{sel_log_idx}_{safe_ts}",
+                        )
+                    else:
+                        st.info("저장된 발송 본문이 없습니다.")
 
     except Exception as e:
         st.error(f"오류가 발생했습니다: {e}")
