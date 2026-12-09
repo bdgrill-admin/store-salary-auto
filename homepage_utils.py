@@ -6,6 +6,8 @@
 ================================================================================
 """
 
+import io
+import os
 import html
 import json
 import base64
@@ -13,6 +15,7 @@ import datetime
 import requests
 import pandas as pd
 import streamlit as st
+from PIL import Image, ImageDraw, ImageFont
 
 from store_registry import get_gspread_client, get_secret
 
@@ -938,10 +941,799 @@ def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
 </urlset>
 """
 
+    # -----------------------------------------------------------------
+    # 서브 페이지 1: 단체 회식 안내 (group-dining.html) 동적 생성
+    # -----------------------------------------------------------------
+    def _find_price_text(sub_df: pd.DataFrame, keyword: str, fallback: str) -> str:
+        for _, r in sub_df.iterrows():
+            if keyword in str(r["메뉴명"]):
+                wt = str(r.get("중량", "")).strip()
+                p = _clean_int(r.get("가격", 0))
+                return f"{r['메뉴명']}({wt}, {p:,}원)" if wt else f"{r['메뉴명']}({p:,}원)"
+        return fallback
+
+    grp_table_rows = []
+    # 추천 구이 상위 3개 + 양념갈비/추가 1개 + 식사 상위 2개 자동 구성
+    picked_grill = grill_df[grill_df["추천"] == True].head(3)
+    if len(picked_grill) < 3:
+        picked_grill = grill_df.head(3)
+    extra_grill = grill_df[~grill_df.index.isin(picked_grill.index)]
+    galbi_rows = extra_grill[extra_grill["메뉴명"].astype(str).str.contains("갈비", na=False)].head(1)
+    if galbi_rows.empty:
+        galbi_rows = extra_grill.head(1)
+    grp_grill_show = pd.concat([picked_grill, galbi_rows]).drop_duplicates(subset=["메뉴명"])
+    for _, r in grp_grill_show.iterrows():
+        nm = html.escape(str(r["메뉴명"]).strip())
+        wt = html.escape(str(r.get("중량", "")).strip())
+        full_nm = f"{nm} ({wt})" if wt else nm
+        desc = html.escape(str(r.get("설명", "")).strip() or "분당그릴 추천 회식 구이 메뉴")
+        p = _clean_int(r.get("가격", 0))
+        grp_table_rows.append(
+            f'            <tr>\n'
+            f'              <td><strong>{full_nm}</strong></td>\n'
+            f'              <td>{desc}</td>\n'
+            f'              <td class="price">{p:,}원</td>\n'
+            f'            </tr>'
+        )
+    for _, r in side_df.head(2).iterrows():
+        nm = html.escape(str(r["메뉴명"]).strip())
+        desc = html.escape(str(r.get("설명", "")).strip() or "분당그릴 인기 식사 메뉴")
+        p = _clean_int(r.get("가격", 0))
+        grp_table_rows.append(
+            f'            <tr>\n'
+            f'              <td><strong>{nm}</strong></td>\n'
+            f'              <td>{desc}</td>\n'
+            f'              <td class="price">{p:,}원</td>\n'
+            f'            </tr>'
+        )
+    grp_table_html = "\n".join(grp_table_rows)
+
+    grp_menu_faq_txt = (
+        f"{_find_price_text(grill_df, '삼겹세트', '특숙성삼겹세트(500g, 49,000원)')}와 "
+        f"{_find_price_text(grill_df, '특수모듬', '특수모듬세트(500g, 51,000원)')}를 테이블당 조합해 주문하시는 경우가 가장 많으며, "
+        f"마무리 식사로 {_find_price_text(side_df, '볶음밥', '제주젓갈볶음밥(9,000원)')}과 "
+        f"{_find_price_text(side_df, '김치찌개', '등뼈김치찌개(9,000원)')}의 만족도가 높습니다."
+    )
+
+    group_jsonld = json.dumps({
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "BreadcrumbList",
+                "itemListElement": [
+                    {"@type": "ListItem", "position": 1, "name": f"{store_name} 홈", "item": site_url},
+                    {"@type": "ListItem", "position": 2, "name": "미금역 단체 회식 안내", "item": f"{site_url}group-dining.html"},
+                ],
+            },
+            {
+                "@type": "WebPage",
+                "@id": f"{site_url}group-dining.html",
+                "name": f"미금역 단체 회식·송년회 고기집 — {store_name}",
+                "description": f"최대 50명까지 수용 가능한 미금역 공식 한돈인증점 {store_name}의 단체 회식 좌석, 추천 세트 메뉴, 예약 및 주차 안내 페이지입니다.",
+                "isPartOf": {"@id": f"{site_url}#restaurant"},
+            },
+            {
+                "@type": "FAQPage",
+                "mainEntity": [
+                    {
+                        "@type": "Question",
+                        "name": f"{store_name}은 단체 회식 최대 몇 명까지 가능한가요?",
+                        "acceptedAnswer": {"@type": "Answer", "text": f"최대 50명까지 단체 회식 및 송년회·팀 모임 수용이 가능합니다. 10명 이상 단체 방문 시 네이버 예약 또는 매장 전화({phone})로 사전 문의해 주시면 인원에 맞춰 좌석을 준비해 드립니다."},
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "회식 자리에서 많이 주문하는 추천 메뉴 조합이 있나요?",
+                        "acceptedAnswer": {"@type": "Answer", "text": grp_menu_faq_txt},
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "평일 저녁 회식 영업시간과 라스트오더는 어떻게 되나요?",
+                        "acceptedAnswer": {"@type": "Answer", "text": f"평일(월~금)은 {weekday_hours} 브레이크타임 없이 운영하며, 라스트오더는 21:30입니다. 주말(토~일)은 {weekend_hours} 운영하며 {break_time} 브레이크타임이 있습니다."},
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "법인카드나 성남사랑상품권 결제 및 주차가 가능한가요?",
+                        "acceptedAnswer": {"@type": "Answer", "text": "신용카드(법인카드 포함)·체크카드·현금·계좌이체는 물론 성남사랑상품권(chak) 결제도 가능합니다. 매장 앞 3대 주차가 가능하며, 만석 시 인근 주변 도로 주차 공간을 이용하실 수 있습니다."},
+                    },
+                ],
+            },
+        ],
+    }, ensure_ascii=False, indent=2)
+
+    group_html = f"""<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>미금역 단체 회식·송년회 고기집 — {esc_name} (최대 50명 수용)</title>
+  <meta name="description" content="분당 미금역 단체 회식·송년회·팀 모임 고기집 {esc_name}. 최대 50명 수용 가능한 쾌적한 홀, 공식 한돈인증점 특숙성 삼겹세트·특수모듬세트, 네이버 예약 및 전화 문의({esc_phone})." />
+  <meta name="keywords" content="미금역 회식, 미금역 단체 회식, 미금역 고기집 회식, 분당 회식 고기집, 미금역 송년회, 구미동 회식, {esc_name} 단체 예약, 미금역 특수부위" />
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
+  <link rel="canonical" href="{site_url}group-dining.html" />
+  <link rel="icon" type="image/png" href="./img/favicon.png" />
+  <link rel="apple-touch-icon" href="./img/favicon.png" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="ko_KR" />
+  <meta property="og:site_name" content="{esc_name}" />
+  <meta property="og:title" content="미금역 단체 회식·송년회 고기집 — {esc_name} (최대 50명)" />
+  <meta property="og:description" content="최대 50명 단체 수용 · 공식 한돈인증점 특숙성 돼지고기 참숯 구이 · 네이버 예약 및 전화 {esc_phone}" />
+  <meta property="og:url" content="{site_url}group-dining.html" />
+  <meta property="og:image" content="{site_url}img/hall-evening.jpg" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+
+  <script type="application/ld+json">
+{group_jsonld}
+  </script>
+
+  <style>
+    :root {{ --bg:#FAF8F4; --bg-warm:#F2EEE6; --surface:#FFFFFF; --ink:#1C1A17; --ink-soft:#4A453E; --muted:#7A7369; --line:#E4DDD2; --seal:#A32920; --serif:'Noto Serif KR',Georgia,serif; --sans:'Pretendard Variable','Pretendard',-apple-system,BlinkMacSystemFont,'Malgun Gothic',sans-serif; }}
+    * {{ box-sizing:border-box; }}
+    body {{ margin:0; background:var(--bg); color:var(--ink); font-family:var(--sans); line-height:1.72; word-break:keep-all; -webkit-font-smoothing:antialiased; }}
+    img {{ display:block; max-width:100%; height:auto; }}
+    a {{ color:inherit; text-decoration:none; }}
+    .container {{ max-width:1020px; margin:0 auto; padding:0 24px; }}
+    .topbar {{ position:sticky; top:0; z-index:40; background:rgba(250,248,244,0.94); backdrop-filter:blur(10px); border-bottom:1px solid var(--line); }}
+    .topbar-inner {{ display:flex; align-items:center; justify-content:space-between; height:66px; gap:16px; }}
+    .brand {{ display:flex; align-items:center; gap:10px; }}
+    .brand-seal-img {{ width:34px; height:34px; object-fit:contain; }}
+    .brand-name {{ font-family:var(--serif); font-size:1.15rem; font-weight:700; letter-spacing:0.04em; }}
+    .nav-links {{ display:flex; align-items:center; gap:22px; font-size:0.9rem; color:var(--ink-soft); font-weight:500; }}
+    .nav-links a.active {{ color:var(--seal); font-weight:700; }}
+    .nav-tel {{ font-size:0.86rem; font-weight:600; color:var(--ink); padding:7px 14px; border:1px solid var(--ink); }}
+    .nav-tel:hover {{ background:var(--ink); color:var(--bg); }}
+    .hero {{ padding:48px 0 54px; border-bottom:1px solid var(--line); }}
+    .breadcrumb {{ font-size:0.8rem; color:var(--muted); margin-bottom:14px; }}
+    .eyebrow {{ font-size:0.78rem; letter-spacing:0.14em; text-transform:uppercase; color:var(--seal); font-weight:700; margin-bottom:10px; }}
+    h1 {{ font-family:var(--serif); font-size:clamp(1.85rem,3.8vw,2.7rem); font-weight:600; line-height:1.3; margin:0 0 16px; letter-spacing:-0.02em; }}
+    .lead {{ font-size:1rem; color:var(--ink-soft); max-width:720px; margin:0 0 24px; }}
+    .actions {{ display:flex; flex-wrap:wrap; gap:10px; margin-bottom:28px; }}
+    .btn-brand {{ display:inline-flex; align-items:center; justify-content:center; padding:11px 19px; font-size:0.9rem; font-weight:700; border-radius:4px; border:1px solid transparent; transition:transform 0.12s ease,filter 0.12s ease; }}
+    .btn-brand:hover {{ transform:translateY(-1px); filter:brightness(0.95); }}
+    .btn-naver {{ background:#03C75A; color:#FFFFFF; border-color:#03C75A; }}
+    .btn-phone {{ background:#1C1A17; color:#FAF8F4; border-color:#1C1A17; }}
+    .btn-kakao {{ background:#FEE500; color:#191919; border-color:#EED600; }}
+    .btn-back {{ background:#FFFFFF; color:var(--ink); border-color:#CFC5B6; }}
+    .hero-photo {{ overflow:hidden; background:var(--bg-warm); aspect-ratio:16/9; }}
+    .hero-photo img {{ width:100%; height:100%; object-fit:cover; }}
+    .photo-row {{ display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-top:24px; }}
+    .photo-box {{ overflow:hidden; background:var(--bg-warm); aspect-ratio:4/3; }}
+    .photo-box img {{ width:100%; height:100%; object-fit:cover; }}
+    .photo-cap {{ font-size:0.82rem; color:var(--muted); padding-top:8px; }}
+    section.block {{ padding:56px 0; border-bottom:1px solid var(--line); }}
+    h2 {{ font-family:var(--serif); font-size:1.55rem; font-weight:600; margin:0 0 20px; letter-spacing:-0.02em; }}
+    .grid-3 {{ display:grid; grid-template-columns:repeat(3,1fr); gap:20px; }}
+    .card {{ background:var(--surface); border:1px solid var(--line); padding:22px; }}
+    .card-k {{ font-family:var(--serif); font-size:0.82rem; color:var(--seal); font-weight:700; margin-bottom:6px; }}
+    .card h3 {{ font-family:var(--serif); font-size:1.08rem; margin:0 0 8px; }}
+    .card p {{ margin:0; font-size:0.9rem; color:var(--ink-soft); }}
+    .menu-table {{ width:100%; border-collapse:collapse; border-top:1.5px solid var(--ink); background:var(--surface); }}
+    .menu-table th,.menu-table td {{ text-align:left; padding:14px 16px; border-bottom:1px solid var(--line); font-size:0.94rem; }}
+    .menu-table th {{ color:var(--muted); font-weight:600; background:var(--bg-warm); }}
+    .price {{ font-family:var(--serif); font-weight:600; white-space:nowrap; }}
+    .faq-wrap {{ border-top:1.5px solid var(--ink); }}
+    details.faq {{ border-bottom:1px solid var(--line); padding:16px 0; }}
+    details.faq summary {{ cursor:pointer; list-style:none; font-weight:600; font-size:0.96rem; display:flex; justify-content:space-between; align-items:center; }}
+    details.faq summary::-webkit-details-marker {{ display:none; }}
+    details.faq summary::after {{ content:"+"; font-family:var(--serif); font-size:1.2rem; color:var(--muted); }}
+    details.faq[open] summary::after {{ content:"−"; color:var(--seal); }}
+    .faq-body {{ margin:10px 0 0; font-size:0.9rem; color:var(--ink-soft); }}
+    footer {{ padding:34px 0 48px; background:var(--bg-warm); color:var(--muted); font-size:0.84rem; }}
+    .foot-inner {{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; }}
+    @media (max-width:820px) {{ .nav-links {{ display:none; }} .grid-3,.photo-row {{ grid-template-columns:1fr; }} }}
+  </style>
+</head>
+<body>
+  <nav class="topbar" aria-label="주요 메뉴">
+    <div class="container topbar-inner">
+      <a class="brand" href="./">
+        <img class="brand-seal-img" src="./img/logo-seal.png" alt="{esc_name} 공식 로고" width="34" height="34" />
+        <span class="brand-name">{esc_name}</span>
+      </a>
+      <div class="nav-links">
+        <a href="./">홈·차림표</a>
+        <a href="./group-dining.html" class="active">단체 회식</a>
+        <a href="./family-dining.html">가족 외식</a>
+        <a href="./#visit">오시는 길</a>
+      </div>
+      <a class="nav-tel" href="tel:{esc_phone}">{esc_phone}</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div class="container">
+      <div class="breadcrumb"><a href="./">{esc_name} 홈</a> &rsaquo; 미금역 단체 회식 안내</div>
+      <div class="eyebrow">GROUP DINING · MIGEUM STATION BUNDANG</div>
+      <h1>미금역 단체 회식·송년회,<br />최대 50명까지 편안한 {esc_name}</h1>
+      <p class="lead">
+        2018년부터 미금역 먹자골목에서 정상 영업 중인 공식 한돈인증점 <strong>{esc_name}</strong>은
+        넓은 원목 테이블과 쾌적한 환기 시설을 갖추어 팀 회식, 부서 송년회, 동호회 모임까지
+        최대 50명 규모로 여유롭게 이용하실 수 있습니다.
+      </p>
+      <div class="actions">
+        <a class="btn-brand btn-naver" href="https://m.place.naver.com/restaurant/1699124309/booking?entry=pll&bk_query=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4" target="_blank" rel="noopener">네이버 단체 예약</a>
+        <a class="btn-brand btn-phone" href="tel:{esc_phone}">전화 문의 ({esc_phone})</a>
+        <a class="btn-brand btn-kakao" href="https://place.map.kakao.com/865459727" target="_blank" rel="noopener">카카오맵 길찾기</a>
+        <a class="btn-brand btn-back" href="./">전체 차림표 보기</a>
+      </div>
+      <figure class="hero-photo" style="margin:0;">
+        <img src="./img/hall-evening.jpg" alt="{esc_name} 미금역 저녁 단체 회식 만석 홀 전경" width="1400" height="1050" />
+      </figure>
+    </div>
+  </header>
+
+  <main>
+    <section class="block">
+      <div class="container">
+        <h2>미금역 회식 장소로 {esc_name}을 찾는 이유</h2>
+        <div class="grid-3">
+          <div class="card">
+            <div class="card-k">01 · 최대 50명 수용</div>
+            <h3>소규모 팀부터 대규모 송년회까지</h3>
+            <p>테이블 간격이 여유로운 깔끔한 원목 홀 구조로, 6~10명 소규모 회식부터 최대 50명 단체 모임까지 인원에 맞춰 자리를 배치해 드립니다.</p>
+          </div>
+          <div class="card">
+            <div class="card-k">02 · 공식 한돈인증점</div>
+            <h3>호불호 없는 최상급 특숙성 한돈</h3>
+            <p>한돈자조금관리위원회 공식 한돈인증점으로, 두툼한 특숙성 삼겹살·목살과 특수부위(가브리·갈매기·늑간살)를 직원이 앞뒤로 구워 잘라드린 뒤 참숯 화로에서 기호에 맞게 즐길 수 있습니다.</p>
+          </div>
+          <div class="card">
+            <div class="card-k">03 · 평일 브레이크타임 없음</div>
+            <h3>퇴근 후 바로 모이는 미금역 도보권</h3>
+            <p>{esc_addr}에 위치해 접근성이 좋으며, 평일 {esc_wk}(라스트오더 21:30) 브레이크타임 없이 운영합니다.</p>
+          </div>
+        </div>
+        <div class="photo-row">
+          <figure style="margin:0;">
+            <div class="photo-box">
+              <img src="./img/hall-daytime.jpg" alt="{esc_name} 주말 낮 단체·가족 모임 만석 홀 전경" width="1400" height="1050" loading="lazy" />
+            </div>
+            <figcaption class="photo-cap">최대 50명까지 수용 가능한 넓은 홀 (단체·가족 모임 현장)</figcaption>
+          </figure>
+          <figure style="margin:0;">
+            <div class="photo-box">
+              <img src="./img/interior.jpg" alt="{esc_name} 원목 테이블과 쾌적한 환기 시설" width="993" height="712" loading="lazy" />
+            </div>
+            <figcaption class="photo-cap">여유로운 테이블 간격과 깔끔한 원목 인테리어</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="block">
+      <div class="container">
+        <h2>단체 회식 추천 메뉴 조합</h2>
+        <table class="menu-table">
+          <thead>
+            <tr>
+              <th>메뉴명</th>
+              <th>구성 및 특징</th>
+              <th>가격</th>
+            </tr>
+          </thead>
+          <tbody>
+{grp_table_html}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="block" style="border-bottom:none;">
+      <div class="container">
+        <h2>단체 회식 자주 묻는 질문</h2>
+        <div class="faq-wrap">
+          <details class="faq" open>
+            <summary>{esc_name}은 단체 회식 최대 몇 명까지 가능한가요?</summary>
+            <p class="faq-body">최대 50명까지 수용 가능합니다. 10명 이상 단체 예약은 네이버 예약 또는 매장 전화({esc_phone})로 미리 연락 주시면 원활하게 좌석을 준비해 드립니다.</p>
+          </details>
+          <details class="faq">
+            <summary>고기는 구워 주시나요?</summary>
+            <p class="faq-body">네, 두툼한 숙성 고기는 직원이 참숯 화로에서 앞뒤로 구워 먹기 좋게 잘라드리는 것까지 도와드리며, 이후에는 각자 기호에 맞는 굽기로 편하게 구워 드시는 방식입니다.</p>
+          </details>
+          <details class="faq">
+            <summary>법인카드·성남사랑상품권 결제와 주차가 가능한가요?</summary>
+            <p class="faq-body">법인카드를 포함한 신용·체크카드, 현금, 계좌이체, 성남사랑상품권(chak) 결제가 모두 가능합니다. 매장 앞 3대 주차가 가능하며 만석 시 인근 주변 도로 주차 공간을 이용해 주셔야 합니다.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container foot-inner">
+      <div><strong>{esc_name}</strong> · {esc_addr} · Tel. {esc_phone}</div>
+      <div>
+        <a href="./" style="text-decoration:underline;">공식 홈</a> ·
+        <a href="./family-dining.html" style="text-decoration:underline;">미금역 가족 외식·한돈 안내</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
+"""
+
+    # -----------------------------------------------------------------
+    # 서브 페이지 2: 가족 외식·한돈 안내 (family-dining.html) 동적 생성
+    # -----------------------------------------------------------------
+    galbi_txt = _find_price_text(grill_df, "갈비", "양념갈비(300g내외, 20,000원)")
+    egg_txt = _find_price_text(side_df, "계란찜", "계란찜(4,000원)")
+    dongchimi_txt = _find_price_text(side_df, "동치미", "시골동치미막국수(6,000원)")
+
+    family_jsonld = json.dumps({
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "BreadcrumbList",
+                "itemListElement": [
+                    {"@type": "ListItem", "position": 1, "name": f"{store_name} 홈", "item": site_url},
+                    {"@type": "ListItem", "position": 2, "name": "미금역 가족 외식·한돈 안내", "item": f"{site_url}family-dining.html"},
+                ],
+            },
+            {
+                "@type": "WebPage",
+                "@id": f"{site_url}family-dining.html",
+                "name": f"미금역 가족 외식·한돈인증점 고기집 — {store_name}",
+                "description": f"공식 한돈인증점 {store_name}의 아기의자, 성남사랑상품권(chak) 및 성남시 아동수당 카드 결제, 주말 점심 영업시간 및 가족 추천 메뉴 안내 페이지입니다.",
+                "isPartOf": {"@id": f"{site_url}#restaurant"},
+            },
+            {
+                "@type": "FAQPage",
+                "mainEntity": [
+                    {
+                        "@type": "Question",
+                        "name": f"{store_name}에 아기의자가 구비되어 있나요?",
+                        "acceptedAnswer": {"@type": "Answer", "text": f"네, 어린 아이와 함께 방문하시는 가족 손님을 위해 아기의자가 구비되어 있습니다. 주말 점심·저녁 피크 시간대에는 네이버 예약 또는 전화({phone})로 미리 알려주시면 편안한 자리를 안내해 드립니다."},
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "성남사랑상품권(chak)과 성남시 아동수당 카드 결제가 가능한가요?",
+                        "acceptedAnswer": {"@type": "Answer", "text": f"네, {store_name}은 성남사랑상품권(chak) 및 성남시 아동수당 카드 공식 가맹점으로 모두 정상 결제 가능합니다."},
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "주말 점심에도 영업하나요?",
+                        "acceptedAnswer": {"@type": "Answer", "text": f"네, 주말(토·일)에는 {weekend_hours} 운영합니다. {break_time}은 브레이크타임이며 라스트오더는 21:30입니다."},
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "아이와 함께 먹기 좋은 추천 메뉴가 있나요?",
+                        "acceptedAnswer": {"@type": "Answer", "text": f"100% 국내산 한돈 특숙성 삼겹살·목살 외에 테이블당 계란찜·된장국이 각 1개씩 기본 무료 제공되며, 달콤하고 부드러운 {galbi_txt}, 추가 {egg_txt}, {dongchimi_txt}가 가족 외식 손님께 인기가 높습니다."},
+                    },
+                ],
+            },
+        ],
+    }, ensure_ascii=False, indent=2)
+
+    family_html = f"""<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>미금역 가족 외식·한돈인증점 고기집 — {esc_name} (아기의자·성남사랑상품권)</title>
+  <meta name="description" content="분당 미금역 가족 외식 고기집 {esc_name}. 한돈자조금관리위원회 공식 한돈인증점, 아기의자 구비, 성남사랑상품권(chak)·성남시 아동수당 카드 가맹점, 주말 낮 12시 오픈({esc_phone})." />
+  <meta name="keywords" content="미금역 가족외식, 미금역 아기의자 고기집, 미금역 한돈인증점, 성남사랑상품권 고기집, 성남시 아동수당 카드 맛집, 분당 가족외식 삼겹살, 구미동 고기집, {esc_name}" />
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
+  <link rel="canonical" href="{site_url}family-dining.html" />
+  <link rel="icon" type="image/png" href="./img/favicon.png" />
+  <link rel="apple-touch-icon" href="./img/favicon.png" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="ko_KR" />
+  <meta property="og:site_name" content="{esc_name}" />
+  <meta property="og:title" content="미금역 가족 외식·한돈인증점 고기집 — {esc_name}" />
+  <meta property="og:description" content="공식 한돈인증점 · 아기의자 구비 · 성남사랑상품권(chak)·성남시 아동수당 카드 가맹점 · 주말 12시 오픈" />
+  <meta property="og:url" content="{site_url}family-dining.html" />
+  <meta property="og:image" content="{site_url}img/meat-cuts.jpg" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+
+  <script type="application/ld+json">
+{family_jsonld}
+  </script>
+
+  <style>
+    :root {{ --bg:#FAF8F4; --bg-warm:#F2EEE6; --surface:#FFFFFF; --ink:#1C1A17; --ink-soft:#4A453E; --muted:#7A7369; --line:#E4DDD2; --seal:#A32920; --serif:'Noto Serif KR',Georgia,serif; --sans:'Pretendard Variable','Pretendard',-apple-system,BlinkMacSystemFont,'Malgun Gothic',sans-serif; }}
+    * {{ box-sizing:border-box; }}
+    body {{ margin:0; background:var(--bg); color:var(--ink); font-family:var(--sans); line-height:1.72; word-break:keep-all; -webkit-font-smoothing:antialiased; }}
+    img {{ display:block; max-width:100%; height:auto; }}
+    a {{ color:inherit; text-decoration:none; }}
+    .container {{ max-width:1020px; margin:0 auto; padding:0 24px; }}
+    .topbar {{ position:sticky; top:0; z-index:40; background:rgba(250,248,244,0.94); backdrop-filter:blur(10px); border-bottom:1px solid var(--line); }}
+    .topbar-inner {{ display:flex; align-items:center; justify-content:space-between; height:66px; gap:16px; }}
+    .brand {{ display:flex; align-items:center; gap:10px; }}
+    .brand-seal-img {{ width:34px; height:34px; object-fit:contain; }}
+    .brand-name {{ font-family:var(--serif); font-size:1.15rem; font-weight:700; letter-spacing:0.04em; }}
+    .nav-links {{ display:flex; align-items:center; gap:22px; font-size:0.9rem; color:var(--ink-soft); font-weight:500; }}
+    .nav-links a.active {{ color:var(--seal); font-weight:700; }}
+    .nav-tel {{ font-size:0.86rem; font-weight:600; color:var(--ink); padding:7px 14px; border:1px solid var(--ink); }}
+    .nav-tel:hover {{ background:var(--ink); color:var(--bg); }}
+    .hero {{ padding:48px 0 54px; border-bottom:1px solid var(--line); }}
+    .breadcrumb {{ font-size:0.8rem; color:var(--muted); margin-bottom:14px; }}
+    .eyebrow {{ font-size:0.78rem; letter-spacing:0.14em; text-transform:uppercase; color:var(--seal); font-weight:700; margin-bottom:10px; }}
+    h1 {{ font-family:var(--serif); font-size:clamp(1.85rem,3.8vw,2.7rem); font-weight:600; line-height:1.3; margin:0 0 16px; letter-spacing:-0.02em; }}
+    .lead {{ font-size:1rem; color:var(--ink-soft); max-width:720px; margin:0 0 24px; }}
+    .actions {{ display:flex; flex-wrap:wrap; gap:10px; margin-bottom:28px; }}
+    .btn-brand {{ display:inline-flex; align-items:center; justify-content:center; padding:11px 19px; font-size:0.9rem; font-weight:700; border-radius:4px; border:1px solid transparent; transition:transform 0.12s ease,filter 0.12s ease; }}
+    .btn-brand:hover {{ transform:translateY(-1px); filter:brightness(0.95); }}
+    .btn-naver {{ background:#03C75A; color:#FFFFFF; border-color:#03C75A; }}
+    .btn-phone {{ background:#1C1A17; color:#FAF8F4; border-color:#1C1A17; }}
+    .btn-kakao {{ background:#FEE500; color:#191919; border-color:#EED600; }}
+    .btn-back {{ background:#FFFFFF; color:var(--ink); border-color:#CFC5B6; }}
+    .handon-banner {{ display:flex; align-items:center; gap:18px; padding:18px 22px; background:var(--bg-warm); border:1px solid var(--line); margin-bottom:24px; }}
+    .handon-banner img {{ width:58px; height:58px; object-fit:contain; flex-shrink:0; }}
+    .handon-banner-title {{ font-family:var(--serif); font-size:1.02rem; font-weight:700; color:var(--ink); }}
+    .handon-banner-sub {{ font-size:0.86rem; color:var(--ink-soft); margin-top:2px; }}
+    .photo-row {{ display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }}
+    .photo-box {{ overflow:hidden; background:var(--bg-warm); aspect-ratio:4/3; }}
+    .photo-box img {{ width:100%; height:100%; object-fit:cover; }}
+    section.block {{ padding:56px 0; border-bottom:1px solid var(--line); }}
+    h2 {{ font-family:var(--serif); font-size:1.55rem; font-weight:600; margin:0 0 20px; letter-spacing:-0.02em; }}
+    .grid-3 {{ display:grid; grid-template-columns:repeat(3,1fr); gap:20px; }}
+    .card {{ background:var(--surface); border:1px solid var(--line); padding:22px; }}
+    .card-k {{ font-family:var(--serif); font-size:0.82rem; color:var(--seal); font-weight:700; margin-bottom:6px; }}
+    .card h3 {{ font-family:var(--serif); font-size:1.08rem; margin:0 0 8px; }}
+    .card p {{ margin:0; font-size:0.9rem; color:var(--ink-soft); }}
+    .faq-wrap {{ border-top:1.5px solid var(--ink); }}
+    details.faq {{ border-bottom:1px solid var(--line); padding:16px 0; }}
+    details.faq summary {{ cursor:pointer; list-style:none; font-weight:600; font-size:0.96rem; display:flex; justify-content:space-between; align-items:center; }}
+    details.faq summary::-webkit-details-marker {{ display:none; }}
+    details.faq summary::after {{ content:"+"; font-family:var(--serif); font-size:1.2rem; color:var(--muted); }}
+    details.faq[open] summary::after {{ content:"−"; color:var(--seal); }}
+    .faq-body {{ margin:10px 0 0; font-size:0.9rem; color:var(--ink-soft); }}
+    footer {{ padding:34px 0 48px; background:var(--bg-warm); color:var(--muted); font-size:0.84rem; }}
+    .foot-inner {{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; }}
+    @media (max-width:820px) {{ .nav-links {{ display:none; }} .grid-3,.photo-row {{ grid-template-columns:1fr; }} }}
+  </style>
+</head>
+<body>
+  <nav class="topbar" aria-label="주요 메뉴">
+    <div class="container topbar-inner">
+      <a class="brand" href="./">
+        <img class="brand-seal-img" src="./img/logo-seal.png" alt="{esc_name} 공식 로고" width="34" height="34" />
+        <span class="brand-name">{esc_name}</span>
+      </a>
+      <div class="nav-links">
+        <a href="./">홈·차림표</a>
+        <a href="./group-dining.html">단체 회식</a>
+        <a href="./family-dining.html" class="active">가족 외식</a>
+        <a href="./#visit">오시는 길</a>
+      </div>
+      <a class="nav-tel" href="tel:{esc_phone}">{esc_phone}</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div class="container">
+      <div class="breadcrumb"><a href="./">{esc_name} 홈</a> &rsaquo; 미금역 가족 외식·한돈 안내</div>
+      <div class="eyebrow">FAMILY DINING · CERTIFIED HANDON</div>
+      <h1>믿고 먹는 공식 한돈인증점,<br />미금역 가족 외식 {esc_name}</h1>
+      <p class="lead">
+        100% 국내산 한돈만 취급하는 <strong>공식 한돈인증점 {esc_name}</strong>은
+        아기의자 구비, 성남사랑상품권(chak) 및 성남시 아동수당 카드 결제 지원, 주말 낮 12시 오픈으로
+        아이와 부모님까지 온 가족이 안심하고 즐기기 좋은 미금역 고깃집입니다.
+      </p>
+      <div class="actions">
+        <a class="btn-brand btn-naver" href="https://m.place.naver.com/restaurant/1699124309/booking?entry=pll&bk_query=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4" target="_blank" rel="noopener">네이버 예약하기</a>
+        <a class="btn-brand btn-phone" href="tel:{esc_phone}">전화 문의 ({esc_phone})</a>
+        <a class="btn-brand btn-kakao" href="https://place.map.kakao.com/865459727" target="_blank" rel="noopener">카카오맵 길찾기</a>
+        <a class="btn-brand btn-back" href="./">전체 차림표 보기</a>
+      </div>
+
+      <div class="handon-banner">
+        <img src="./img/handon.png" alt="한돈자조금관리위원회 공식 한돈인증점 마크" width="58" height="58" />
+        <div>
+          <div class="handon-banner-title">한돈자조금관리위원회 공식 한돈인증점 (ESTD 2018)</div>
+          <div class="handon-banner-sub">엄격한 심사를 통과한 100% 국내산 한돈만을 특숙성하여 참숯 화로로 제공합니다.</div>
+        </div>
+      </div>
+
+      <div class="photo-row">
+        <div class="photo-box"><img src="./img/signboard.jpg" alt="{esc_name} 미금역 매장 낮 외관 간판" width="800" height="600" /></div>
+        <div class="photo-box"><img src="./img/meat-cuts.jpg" alt="{esc_name} 특숙성 한돈 삼겹살과 목살 원육" width="1400" height="1866" /></div>
+        <div class="photo-box"><img src="./img/fried-rice.jpg" alt="{esc_name} 인기 식사 메뉴 제주젓갈볶음밥" width="800" height="600" /></div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="block">
+      <div class="container">
+        <h2>가족 외식에 꼭 맞는 편의 안내</h2>
+        <div class="grid-3">
+          <div class="card">
+            <div class="card-k">01 · 아기의자 &amp; 주말 점심</div>
+            <h3>주말 낮 12시부터 여유로운 식사</h3>
+            <p>어린 아이를 위한 아기의자가 구비되어 있으며, 토·일요일은 {esc_wknd}(브레이크타임 {esc_bt}) 운영해 주말 가족 점심 외식으로도 많이 찾으십니다.</p>
+          </div>
+          <div class="card">
+            <div class="card-k">02 · 지역화폐 &amp; 아동수당</div>
+            <h3>성남사랑상품권·아동수당 카드 가맹점</h3>
+            <p>일반 카드·현금 외에도 <strong>성남사랑상품권(chak)</strong>과 <strong>성남시 아동수당 카드</strong> 결제가 모두 가능해 분당 지역 가족 외식 부담을 덜어드립니다.</p>
+          </div>
+          <div class="card">
+            <div class="card-k">03 · 아이·어른 모두 좋아하는 메뉴</div>
+            <h3>특숙성 한돈부터 양념갈비·계란찜까지</h3>
+            <p>테이블당 계란찜과 된장국이 각 1개씩 기본 무료 제공되며, 두툼한 특숙성 한돈부터 {html.escape(galbi_txt)}, 추가 {html.escape(egg_txt)}, {html.escape(dongchimi_txt)}까지 고루 갖추었습니다.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" style="border-bottom:none;">
+      <div class="container">
+        <h2>가족 외식 자주 묻는 질문</h2>
+        <div class="faq-wrap">
+          <details class="faq" open>
+            <summary>아기의자와 주차 공간이 있나요?</summary>
+            <p class="faq-body">아기의자가 구비되어 있습니다. 주차는 매장 앞 3대 가능하며, 피크 시간대 만석 시 매장 인근 주변 도로 주차 공간을 이용해 주셔야 합니다.</p>
+          </details>
+          <details class="faq">
+            <summary>성남사랑상품권(chak)과 성남시 아동수당 카드가 되나요?</summary>
+            <p class="faq-body">네, 두 결제 수단 모두 공식 가맹점으로 정상 결제 가능합니다.</p>
+          </details>
+          <details class="faq">
+            <summary>주말 영업시간과 라스트오더는 몇 시인가요?</summary>
+            <p class="faq-body">주말(토·일)은 {esc_wknd}(브레이크타임 {esc_bt}), 평일은 {esc_wk} 운영하며 라스트오더는 21:30입니다.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container foot-inner">
+      <div><strong>{esc_name}</strong> · {esc_addr} · Tel. {esc_phone}</div>
+      <div>
+        <a href="./" style="text-decoration:underline;">공식 홈</a> ·
+        <a href="./group-dining.html" style="text-decoration:underline;">미금역 단체 회식 안내</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
+"""
+
     return {
         "index.html": index_html,
+        "group-dining.html": group_html,
+        "family-dining.html": family_html,
         "llms.txt": llms_txt,
         "sitemap.xml": sitemap_xml,
+    }
+
+
+def _load_kr_font(size: int, bold: bool = False, serif: bool = False) -> ImageFont.FreeTypeFont:
+    """Windows / Linux(Streamlit Cloud) 공용 한글 폰트 로더."""
+    if serif:
+        candidates = [
+            "/usr/share/fonts/truetype/nanum/NanumMyeongjoBold.ttf" if bold else "/usr/share/fonts/truetype/nanum/NanumMyeongjo.ttf",
+            r"C:\Windows\Fonts\batang.ttc",
+            r"C:\Windows\Fonts\malgunbd.ttf" if bold else r"C:\Windows\Fonts\malgun.ttf",
+        ]
+    else:
+        candidates = [
+            "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf" if bold else "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+            r"C:\Windows\Fonts\malgunbd.ttf" if bold else r"C:\Windows\Fonts\malgun.ttf",
+            "/usr/share/fonts/truetype/nanum/NanumBarunGothicBold.ttf" if bold else "/usr/share/fonts/truetype/nanum/NanumBarunGothic.ttf",
+        ]
+    for path in candidates:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, size=size)
+            except Exception:
+                pass
+    return ImageFont.load_default()
+
+
+def build_menu_board_jpg(df_menu: pd.DataFrame, info: dict) -> bytes:
+    """현재 차림표 DataFrame으로 네이버·당근·티맵·식신 업로드용 1080×1920 최신 메뉴판 JPG 생성."""
+    W, H = 1080, 1920
+    BG = (250, 248, 244)
+    BG_WARM = (242, 238, 230)
+    INK = (28, 26, 23)
+    INK_SOFT = (74, 69, 62)
+    MUTED = (122, 115, 105)
+    LINE = (220, 212, 198)
+    SEAL = (163, 41, 32)
+
+    img = Image.new("RGB", (W, H), BG)
+    draw = ImageDraw.Draw(img)
+
+    # 외곽 한지 이중 프레임
+    draw.rectangle([32, 32, W - 32, H - 32], outline=INK, width=3)
+    draw.rectangle([44, 44, W - 44, H - 44], outline=LINE, width=2)
+
+    store_name = str(info.get("store_name", "분당그릴")).strip()
+    phone = str(info.get("phone", "031-713-0342")).strip()
+    wk = str(info.get("weekday_hours", "16:00 – 22:00")).strip()
+    wknd = str(info.get("weekend_hours", "12:00 – 22:00")).strip()
+    bt = str(info.get("break_time", "15:00 – 17:00")).strip()
+
+    # 로고 & 한돈 인증 마크 합성 (파일 존재 시)
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    logo_path = os.path.join(base_dir, "docs", "img", "logo-seal.png")
+    handon_path = os.path.join(base_dir, "docs", "img", "handon.png")
+    if os.path.exists(logo_path):
+        try:
+            lg = Image.open(logo_path).convert("RGBA")
+            lg.thumbnail((92, 92), Image.Resampling.LANCZOS)
+            img.paste(lg, (84, 86), lg)
+        except Exception:
+            pass
+    if os.path.exists(handon_path):
+        try:
+            hd = Image.open(handon_path).convert("RGBA")
+            hd.thumbnail((96, 96), Image.Resampling.LANCZOS)
+            img.paste(hd, (W - 84 - hd.width, 84), hd)
+        except Exception:
+            pass
+
+    f_eyebrow = _load_kr_font(22, bold=True)
+    f_title = _load_kr_font(62, bold=True, serif=True)
+    f_sub = _load_kr_font(24, bold=False)
+    f_sec = _load_kr_font(34, bold=True, serif=True)
+    f_sec_sub = _load_kr_font(21, bold=False)
+
+    # 헤더 중앙 타이틀
+    eyebrow = "ESTD 2018 · 공식 한돈인증점"
+    ew = draw.textlength(eyebrow, font=f_eyebrow)
+    draw.text(((W - ew) / 2, 76), eyebrow, fill=SEAL, font=f_eyebrow)
+
+    title_txt = f"{store_name}  차림표"
+    tw = draw.textlength(title_txt, font=f_title)
+    draw.text(((W - tw) / 2, 112), title_txt, fill=INK, font=f_title)
+
+    sub_txt = "100% 국내산 특숙성 한돈 · 깊은 화력의 참숯 구이"
+    sw = draw.textlength(sub_txt, font=f_sub)
+    draw.text(((W - sw) / 2, 192), sub_txt, fill=INK_SOFT, font=f_sub)
+
+    draw.line([(84, 244), (W - 84, 244)], fill=INK, width=3)
+
+    visible_df = df_menu[
+        (df_menu["표시"] == True) & (df_menu["메뉴명"].astype(str).str.strip() != "")
+    ].sort_values(["정렬순서", "메뉴명"]).copy()
+    grill_df = visible_df[visible_df["분류"] == "구이"]
+    side_df = visible_df[visible_df["분류"] != "구이"]
+
+    # 메뉴 개수에 따라 행 간격 자동 조절 (안정적으로 1920px 안에 수용)
+    total_items = max(1, len(grill_df) + len(side_df))
+    avail_h = 1360  # y=270 ~ y=1630
+    row_h = min(92, max(62, int((avail_h - 150) / total_items)))
+    name_sz = 30 if row_h >= 78 else 26
+    desc_sz = 19 if row_h >= 78 else 17
+
+    f_name = _load_kr_font(name_sz, bold=True)
+    f_wt = _load_kr_font(20, bold=False)
+    f_price = _load_kr_font(name_sz, bold=True, serif=True)
+    f_desc = _load_kr_font(desc_sz, bold=False)
+    f_badge = _load_kr_font(17, bold=True)
+
+    y = 274
+
+    def _draw_section(sec_title: str, sec_note: str, sub_df: pd.DataFrame):
+        nonlocal y
+        draw.text((88, y), sec_title, fill=INK, font=f_sec)
+        nw = draw.textlength(sec_note, font=f_sec_sub)
+        draw.text((W - 88 - nw, y + 12), sec_note, fill=MUTED, font=f_sec_sub)
+        y += 48
+        draw.line([(88, y), (W - 88, y)], fill=INK, width=2)
+        y += 18
+
+        for _, r in sub_df.iterrows():
+            nm = str(r["메뉴명"]).strip()
+            wt = str(r.get("중량", "")).strip()
+            desc = str(r.get("설명", "")).strip()
+            price_str = f"{_clean_int(r.get('가격', 0)):,}원"
+            rec = bool(r.get("추천", False))
+
+            x = 88
+            draw.text((x, y), nm, fill=INK, font=f_name)
+            x += draw.textlength(nm, font=f_name) + 10
+            if wt:
+                draw.text((x, y + 7), wt, fill=MUTED, font=f_wt)
+                x += draw.textlength(wt, font=f_wt) + 10
+            if rec:
+                btxt = "사장님 추천"
+                bw = draw.textlength(btxt, font=f_badge) + 14
+                draw.rectangle([x, y + 4, x + bw, y + 30], outline=SEAL, width=2)
+                draw.text((x + 7, y + 7), btxt, fill=SEAL, font=f_badge)
+
+            pw = draw.textlength(price_str, font=f_price)
+            draw.text((W - 88 - pw, y), price_str, fill=INK, font=f_price)
+
+            if desc and row_h >= 70:
+                short_desc = desc if len(desc) <= 54 else desc[:53] + "…"
+                draw.text((88, y + name_sz + 8), short_desc, fill=MUTED, font=f_desc)
+
+            y += row_h
+            draw.line([(88, y - 10), (W - 88, y - 10)], fill=LINE, width=1)
+        y += 22
+
+    _draw_section("구이", "국내산 한돈 특숙성", grill_df)
+    _draw_section("더하기", "식사 · 사이드", side_df)
+
+    # 하단 고정 안내 박스
+    box_top = max(y + 4, H - 252)
+    draw.rectangle([76, box_top, W - 76, H - 68], fill=BG_WARM, outline=LINE, width=2)
+    f_foot_b = _load_kr_font(23, bold=True)
+    f_foot = _load_kr_font(21, bold=False)
+
+    lines = [
+        ("테이블당 계란찜 · 된장국 각 1개 기본 무료 제공", SEAL, f_foot_b),
+        (f"평일 {wk}  ·  주말 {wknd} (B.T {bt})  ·  라스트오더 21:30", INK, f_foot),
+        ("최대 50명 단체 회식  ·  아기의자 구비  ·  성남사랑상품권(chak) · 아동수당 카드", INK_SOFT, f_foot),
+        (f"경기도 성남시 분당구 미금일로 74번길 13-3 1층  ·  Tel. {phone}  ·  bdgrill.kr", MUTED, f_foot),
+    ]
+    fy = box_top + 22
+    for txt, col, fn in lines:
+        lw = draw.textlength(txt, font=fn)
+        draw.text(((W - lw) / 2, fy), txt, fill=col, font=fn)
+        fy += 38
+
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=92, optimize=True)
+    return buf.getvalue()
+
+
+def build_platform_sync_texts(df_menu: pd.DataFrame, info: dict) -> dict:
+    """네이버·구글·카카오·당근·식신·Bing·티맵·ChatGPT 복붙용 최신 텍스트 자동 생성."""
+    store_name = str(info.get("store_name", "분당그릴")).strip()
+    phone = str(info.get("phone", "031-713-0342")).strip()
+    wk = str(info.get("weekday_hours", "16:00 – 22:00")).strip()
+    wknd = str(info.get("weekend_hours", "12:00 – 22:00")).strip()
+    bt = str(info.get("break_time", "15:00 – 17:00")).strip()
+    site_url = str(info.get("site_url", "https://bdgrill.kr/")).strip()
+
+    visible_df = df_menu[
+        (df_menu["표시"] == True) & (df_menu["메뉴명"].astype(str).str.strip() != "")
+    ].sort_values(["정렬순서", "메뉴명"]).copy()
+    grill_df = visible_df[visible_df["분류"] == "구이"]
+    side_df = visible_df[visible_df["분류"] != "구이"]
+
+    menu_lines = ["[구이 — 국내산 한돈 특숙성]"]
+    for _, r in grill_df.iterrows():
+        wt = f" ({r['중량']})" if str(r.get("중량", "")).strip() else ""
+        rec = " [대표]" if bool(r.get("추천", False)) else ""
+        menu_lines.append(f"- {r['메뉴명']}{wt}: {_clean_int(r['가격']):,}원{rec}")
+    menu_lines.append("")
+    menu_lines.append("[더하기 — 식사 · 사이드]")
+    for _, r in side_df.iterrows():
+        rec = " [대표]" if bool(r.get("추천", False)) else ""
+        menu_lines.append(f"- {r['메뉴명']}: {_clean_int(r['가격']):,}원{rec}")
+    menu_lines.append("※ 테이블당 계란찜·된장국 각 1개 기본 무료 제공")
+
+    short_20 = "미금역 한돈인증점 참숯 숙성돼지"
+    desc_240 = (
+        f"2018년부터 미금역 인근에서 영업 중인 공식 한돈인증점입니다. "
+        f"특숙성 한돈 삼겹살·목살·특수부위를 참숯 화로에서 직원이 앞뒤로 구워 잘라드린 뒤 기호에 맞게 즐기는 고깃집입니다. "
+        f"테이블당 계란찜·된장국 각 1개 무료 제공, 제주젓갈볶음밥·등뼈김치찌개가 인기입니다. "
+        f"최대 50명 단체 회식, 아기의자, 매장 앞 주차 3대(주변 도로 주차), 성남사랑상품권(chak)·아동수당 카드 가능."
+    )
+    desc_400 = (
+        f"2018년부터 미금역 먹자골목을 지켜온 공식 한돈인증점 '{store_name}'입니다.\n\n"
+        f"엄선한 100% 국내산 한돈을 특숙성해 참숯 화로로 선보입니다. 두툼한 고기는 직원이 앞뒤로 구워 먹기 좋게 잘라드리는 것까지 도와드리며, 나머지는 기호에 맞게 즐기실 수 있습니다.\n\n"
+        f"정갈한 밑반찬과 함께 테이블당 계란찜·된장국 각 1개씩 기본 무료 제공되며, 특숙성삼겹세트·특수모듬세트·특숙성목살·양념갈비와 제주젓갈볶음밥·등뼈김치찌개·막국수가 인기입니다.\n\n"
+        f"최대 50명 단체 회식 가능, 아기의자 구비, 매장 앞 주차 3대(만석 시 주변 도로 주차), 성남사랑상품권(chak)·성남시 아동수당 카드 가맹점입니다. (예약·문의 {phone} / bdgrill.kr)"
+    )
+    ai_sync_prompt = (
+        f"방금 통합관리시스템에서 {store_name} 최신 메뉴·영업시간을 {site_url}에 배포했어. "
+        f"최신 {site_url} 기준으로 네이버 스마트플레이스, 카카오맵, 식신, 당근 비즈프로필 메뉴도 똑같이 일괄 동기화해줘. "
+        f"(평일 {wk} / 주말 {wknd}, B.T {bt})"
+    )
+
+    return {
+        "menu_text": "\n".join(menu_lines),
+        "short_20": short_20,
+        "desc_240": desc_240,
+        "desc_400": desc_400,
+        "ai_sync_prompt": ai_sync_prompt,
     }
 
 
