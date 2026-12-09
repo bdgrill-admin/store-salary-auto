@@ -1318,7 +1318,7 @@ with tab_calc:
         render_section_banner(
             "1. 정규직 직원 급여 내역",
             badge="월급제 · 고정급",
-            subtitle="계산급여 = 계약급여 - 제세금 | 입금급여 = 계산급여 ± 변동급여 (셀 입력 시 자동 계산 · 아래 버튼으로 표 동기화)",
+            subtitle="계산급여 = 계약급여 - 제세금 | 입금급여 = 계산급여 ± 변동급여 (셀 입력 후 Enter 또는 다른 칸 클릭 시 즉시 자동 계산)",
             accent="indigo",
         )
 
@@ -1400,12 +1400,82 @@ with tab_calc:
                 ]
             )
         else:
-            for str_c in ["이름", "주민번호", "은행명", "계좌번호", "변동급여사유", "비고", "텔레그램ID", "이메일"]:
-                if str_c in df_ins_current.columns:
-                    df_ins_current[str_c] = df_ins_current[str_c].fillna("").astype(str)
-            for num_c in ["계약급여", "제세금", "계산급여", "변동급여", "입금급여"]:
-                if num_c in df_ins_current.columns:
-                    df_ins_current[num_c] = df_ins_current[num_c].apply(clean_int).astype("int64")
+            INS_DISPLAY_COLS = [
+                "이름", "주민번호", "은행명", "계좌번호",
+                "계약급여", "제세금", "계산급여", "변동급여", "변동급여사유", "입금급여",
+                "비고", "텔레그램ID", "이메일",
+            ]
+            INS_STR_COLS = ["이름", "주민번호", "은행명", "계좌번호", "변동급여사유", "비고", "텔레그램ID", "이메일"]
+            INS_NUM_COLS = ["계약급여", "제세금", "계산급여", "변동급여", "입금급여"]
+
+            def _normalize_ins_df(df_in: pd.DataFrame) -> pd.DataFrame:
+                out = df_in.copy().reset_index(drop=True)
+                for c in INS_DISPLAY_COLS:
+                    if c not in out.columns:
+                        out[c] = 0 if c in INS_NUM_COLS else ""
+                for sc in INS_STR_COLS:
+                    out[sc] = out[sc].fillna("").astype(str)
+                for nc in INS_NUM_COLS:
+                    out[nc] = out[nc].apply(clean_int).astype("int64")
+                return out
+
+            def _recompute_ins_df(df_in: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
+                out = _normalize_ins_df(df_in)
+                derived_changed = False
+                if not out.empty:
+                    c_l, t_l, v_l, calc_l, in_l = [], [], [], [], []
+                    for _, row in out.iterrows():
+                        cp = clean_int(row.get("계약급여", 0))
+                        tp = clean_int(row.get("제세금", 0))
+                        vp = clean_int(row.get("변동급여", 0))
+                        cal_p = max(0, cp - tp)
+                        in_p = max(0, cal_p + vp)
+                        if cal_p != clean_int(row.get("계산급여", 0)) or in_p != clean_int(row.get("입금급여", 0)):
+                            derived_changed = True
+                        c_l.append(cp)
+                        t_l.append(tp)
+                        v_l.append(vp)
+                        calc_l.append(cal_p)
+                        in_l.append(in_p)
+                    out["계약급여"] = c_l
+                    out["제세금"] = t_l
+                    out["변동급여"] = v_l
+                    out["계산급여"] = calc_l
+                    out["입금급여"] = in_l
+                return out, derived_changed
+
+            def _on_ins_editor_change(ed_key: str):
+                delta = st.session_state.get(ed_key) or {}
+                ed_rows = delta.get("edited_rows") or {}
+                del_rows = delta.get("deleted_rows") or []
+                add_rows = delta.get("added_rows") or []
+                if not (ed_rows or del_rows or add_rows):
+                    return
+                base = _normalize_ins_df(st.session_state.get(ins_state_key, df_ins_raw))
+                for r_idx_raw, changes in ed_rows.items():
+                    r_pos = int(r_idx_raw)
+                    if 0 <= r_pos < len(base):
+                        for col_nm, val in (changes or {}).items():
+                            if col_nm in base.columns:
+                                base.at[r_pos, col_nm] = clean_int(val) if col_nm in INS_NUM_COLS else ("" if val is None else str(val))
+                if del_rows:
+                    del_set = {int(i) for i in del_rows if 0 <= int(i) < len(base)}
+                    base = base.iloc[[i for i in range(len(base)) if i not in del_set]].reset_index(drop=True)
+                for added in add_rows:
+                    new_r = {c: (0 if c in INS_NUM_COLS else "") for c in base.columns}
+                    for col_nm, val in (added or {}).items():
+                        if col_nm in new_r:
+                            new_r[col_nm] = clean_int(val) if col_nm in INS_NUM_COLS else ("" if val is None else str(val))
+                    base = pd.concat([base, pd.DataFrame([new_r])], ignore_index=True)
+
+                recalc_df, derived_changed = _recompute_ins_df(base)
+                st.session_state[ins_live_key] = recalc_df.copy()
+                if derived_changed or add_rows or del_rows:
+                    st.session_state[ins_state_key] = recalc_df.copy()
+                    st.session_state[ins_ver_key] = st.session_state.get(ins_ver_key, 0) + 1
+
+            cur_ins_ver = st.session_state[ins_ver_key]
+            df_ins_current = _normalize_ins_df(st.session_state[ins_state_key])
 
             ins_editor_key = f"editor_ins_{period_key}_{cur_ins_ver}"
             raw_ins_df = st.data_editor(
@@ -1413,6 +1483,8 @@ with tab_calc:
                 num_rows="dynamic",
                 width="stretch",
                 key=ins_editor_key,
+                on_change=_on_ins_editor_change,
+                args=(ins_editor_key,),
                 column_config={
                     "계약급여": st.column_config.NumberColumn("계약급여", format="%,d", step=1),
                     "제세금": st.column_config.NumberColumn("제세금 (공제)", format="%,d", step=1),
@@ -1423,26 +1495,7 @@ with tab_calc:
                 },
             )
 
-            recalc_ins = raw_ins_df.copy().reset_index(drop=True)
-            if not recalc_ins.empty:
-                ins_calc_list, ins_in_list, ins_c_list, ins_t_list, ins_v_list = [], [], [], [], []
-                for _, row in recalc_ins.iterrows():
-                    c_pay = clean_int(row.get("계약급여", 0))
-                    tax_pay = clean_int(row.get("제세금", 0))
-                    var_pay = clean_int(row.get("변동급여", 0))
-                    calc_pay = max(0, c_pay - tax_pay)
-                    in_pay = max(0, calc_pay + var_pay)
-                    ins_c_list.append(c_pay)
-                    ins_t_list.append(tax_pay)
-                    ins_v_list.append(var_pay)
-                    ins_calc_list.append(calc_pay)
-                    ins_in_list.append(in_pay)
-                recalc_ins["계약급여"] = ins_c_list
-                recalc_ins["제세금"] = ins_t_list
-                recalc_ins["변동급여"] = ins_v_list
-                recalc_ins["계산급여"] = ins_calc_list
-                recalc_ins["입금급여"] = ins_in_list
-
+            recalc_ins, _ = _recompute_ins_df(raw_ins_df)
             st.session_state[ins_live_key] = recalc_ins.copy()
             ins_delta = st.session_state.get(ins_editor_key, {})
             has_ins_delta = bool(
@@ -1451,7 +1504,7 @@ with tab_calc:
 
             ib1, ib2 = st.columns([3.0, 1.0])
             apply_ins_btn = ib1.button(
-                "💾 정규직 급여 수정내역 반영 (표 입금급여 동기화)",
+                "💾 정규직 급여 수정내역 확정",
                 type="primary",
                 width="stretch",
                 key=f"btn_apply_ins_{period_key}",
@@ -1465,17 +1518,17 @@ with tab_calc:
             if apply_ins_btn:
                 st.session_state[ins_sync_key] = time.time()
                 time.sleep(0.22)
+                st.session_state[ins_state_key] = recalc_ins.copy()
                 if has_ins_delta:
-                    st.session_state[ins_state_key] = recalc_ins.copy()
                     st.session_state[ins_ver_key] += 1
                     st.session_state.pop(ins_sync_key, None)
-                    st.session_state["payroll_edit_msg"] = "✅ 정규직 급여 수정내역이 반영되어 입금급여·세무사 양식·대량이체 파일이 갱신되었습니다."
+                    st.session_state["payroll_edit_msg"] = "✅ 정규직 급여 수정내역이 확정되었습니다."
                     st.rerun()
             elif has_ins_delta and (time.time() - float(st.session_state.get(ins_sync_key, 0.0))) < 3.0:
                 st.session_state[ins_state_key] = recalc_ins.copy()
                 st.session_state[ins_ver_key] += 1
                 st.session_state.pop(ins_sync_key, None)
-                st.session_state["payroll_edit_msg"] = "✅ 정규직 급여 수정내역이 반영되어 입금급여·세무사 양식·대량이체 파일이 갱신되었습니다."
+                st.session_state["payroll_edit_msg"] = "✅ 정규직 급여 수정내역이 확정되었습니다."
                 st.rerun()
 
             if reset_ins_btn:
@@ -1498,8 +1551,8 @@ with tab_calc:
         with p_leg_c1:
             st.markdown(
                 '<div style="font-size:0.8rem; color:#475569; margin-bottom:4px;">'
-                '💡 <b>기타급여 · 시급 · 기타급여사유</b> 셀 입력 후 <b>Enter</b>(또는 다른 칸 클릭)만 해도 아래 실지급 합계·세무사 양식·이체파일에 즉시 반영되며, '
-                '<b>[수정내역 반영]</b> 클릭 시 표 안의 최종급여·공제율 칸 숫자까지 함께 동기화됩니다.'
+                '💡 <b>기타급여 · 시급 · 기타급여사유</b> 셀 입력 후 <b>Enter</b>(또는 다른 칸 클릭)만 해도 표 안의 <b>최종급여·공제율</b>과 '
+                '아래 실지급 합계·세무사 양식·이체파일까지 즉시 자동 계산됩니다.'
                 '</div>',
                 unsafe_allow_html=True,
             )
@@ -1522,20 +1575,153 @@ with tab_calc:
             "총급여", "기타급여", "공제율", "최종급여", "기타급여사유",
             "비고", "근무일자", "텔레그램ID", "이메일",
         ]
+        PART_STR_COLS = ["이름", "주민번호", "은행명", "계좌번호", "총시간", "공제율", "기타급여사유", "비고", "근무일자", "텔레그램ID", "이메일"]
+        PART_NUM_COLS = ["시급", "총급여", "기타급여", "최종급여"]
+
         if not st.session_state[part_state_key].empty and "기타급여" not in st.session_state[part_state_key].columns:
             st.session_state[part_state_key] = df_part_raw.copy()
 
-        df_part_current = st.session_state[part_state_key].copy()
-        for col_c in PART_DISPLAY_COLS:
-            if col_c not in df_part_current.columns:
-                df_part_current[col_c] = 0 if col_c in ("시급", "총급여", "기타급여", "최종급여") else ""
-        df_part_current = df_part_current[PART_DISPLAY_COLS].copy()
-        for str_c in ["이름", "주민번호", "은행명", "계좌번호", "총시간", "공제율", "기타급여사유", "비고", "근무일자", "텔레그램ID", "이메일"]:
-            if str_c in df_part_current.columns:
-                df_part_current[str_c] = df_part_current[str_c].fillna("").astype(str)
-        for num_c in ["시급", "총급여", "기타급여", "최종급여"]:
-            if num_c in df_part_current.columns:
-                df_part_current[num_c] = df_part_current[num_c].apply(clean_int).astype("int64")
+        def _normalize_part_df(df_in: pd.DataFrame) -> pd.DataFrame:
+            out = df_in.copy().reset_index(drop=True)
+            for col_c in PART_DISPLAY_COLS:
+                if col_c not in out.columns:
+                    out[col_c] = 0 if col_c in PART_NUM_COLS else ""
+            out = out[PART_DISPLAY_COLS].copy()
+            for str_c in PART_STR_COLS:
+                out[str_c] = out[str_c].fillna("").astype(str)
+            for num_c in PART_NUM_COLS:
+                out[num_c] = out[num_c].apply(clean_int).astype("int64")
+            return out
+
+        def _recompute_part_rows(work_df: pd.DataFrame, row_meta: list[dict] | None = None) -> tuple[pd.DataFrame, bool]:
+            out = _normalize_part_df(work_df)
+            derived_changed = False
+            if not out.empty:
+                p_wage_l, p_extra_l, p_gross_list, p_rate_list, p_net_list = [], [], [], [], []
+                for idx, row in out.iterrows():
+                    meta = row_meta[idx] if (row_meta is not None and idx < len(row_meta)) else None
+                    orig_row = meta["orig_row"] if meta is not None else None
+                    ed_cols = meta["edited_cols"] if meta is not None else set()
+
+                    wage = clean_int(row.get("시급", 0))
+                    mins = parse_hhmm_to_minutes(row.get("총시간", "00:00"))
+                    extra_pay = clean_int(row.get("기타급여", 0))
+                    calc_gross = int(round(wage * (mins / 60.0)))
+
+                    if "총급여" in ed_cols:
+                        gross_pay = clean_int(row.get("총급여", 0))
+                    elif orig_row is None:
+                        typed_gross = clean_int(row.get("총급여", 0))
+                        gross_pay = typed_gross if (typed_gross > 0 and mins == 0) else calc_gross
+                    elif ("시급" in ed_cols or "총시간" in ed_cols) or (
+                        wage != clean_int(orig_row.get("시급", 0))
+                        or mins != parse_hhmm_to_minutes(orig_row.get("총시간", "00:00"))
+                    ):
+                        gross_pay = calc_gross
+                    else:
+                        gross_pay = clean_int(row.get("총급여", 0))
+
+                    taxable_gross = max(0, gross_pay + extra_pay)
+                    auto_rate = high_tax_rate if taxable_gross >= high_tax_threshold else base_tax_rate
+
+                    if "공제율" in ed_cols:
+                        rate_float = parse_rate(row.get("공제율", 0))
+                    elif orig_row is not None:
+                        orig_taxable = max(0, clean_int(orig_row.get("총급여", 0)) + clean_int(orig_row.get("기타급여", 0)))
+                        orig_auto_fmt = f"{(high_tax_rate if orig_taxable >= high_tax_threshold else base_tax_rate) * 100:g}%"
+                        orig_rate_str = str(orig_row.get("공제율", "")).strip()
+                        if orig_rate_str and orig_rate_str != orig_auto_fmt:
+                            rate_float = parse_rate(orig_rate_str)
+                        else:
+                            rate_float = auto_rate
+                    else:
+                        rate_float = auto_rate
+
+                    rate_fmt = f"{rate_float * 100:g}%"
+                    calc_drivers_edited = bool(ed_cols & {"시급", "총시간", "총급여", "기타급여", "공제율"})
+                    cur_net_val = clean_int(row.get("최종급여", 0))
+                    if "최종급여" in ed_cols and not calc_drivers_edited:
+                        net_pay = cur_net_val
+                    elif calc_drivers_edited or orig_row is None or (cur_net_val == 0 and taxable_gross > 0):
+                        net_pay = int(round(taxable_gross * (1.0 - rate_float)))
+                    elif (
+                        orig_row is not None
+                        and (
+                            gross_pay != clean_int(orig_row.get("총급여", 0))
+                            or extra_pay != clean_int(orig_row.get("기타급여", 0))
+                            or rate_fmt != str(orig_row.get("공제율", "")).strip()
+                        )
+                    ):
+                        net_pay = int(round(taxable_gross * (1.0 - rate_float)))
+                    else:
+                        net_pay = cur_net_val
+
+                    if (
+                        gross_pay != clean_int(row.get("총급여", 0))
+                        or rate_fmt != str(row.get("공제율", "")).strip()
+                        or net_pay != clean_int(row.get("최종급여", 0))
+                    ):
+                        derived_changed = True
+
+                    p_wage_l.append(wage)
+                    p_extra_l.append(extra_pay)
+                    p_gross_list.append(gross_pay)
+                    p_rate_list.append(rate_fmt)
+                    p_net_list.append(net_pay)
+
+                out["시급"] = p_wage_l
+                out["총급여"] = p_gross_list
+                out["기타급여"] = p_extra_l
+                out["공제율"] = p_rate_list
+                out["최종급여"] = p_net_list
+                for str_c in PART_STR_COLS:
+                    out[str_c] = out[str_c].fillna("").astype(str)
+                out = out[PART_DISPLAY_COLS].reset_index(drop=True)
+            return out, derived_changed
+
+        def _on_part_editor_change(ed_key: str):
+            delta = st.session_state.get(ed_key) or {}
+            ed_rows = delta.get("edited_rows") or {}
+            del_rows = delta.get("deleted_rows") or []
+            add_rows = delta.get("added_rows") or []
+            if not (ed_rows or del_rows or add_rows):
+                return
+
+            base = _normalize_part_df(st.session_state.get(part_state_key, df_part_raw))
+            row_meta = [{"orig_row": base.loc[i].copy(), "edited_cols": set()} for i in range(len(base))]
+
+            for r_idx_raw, changes in ed_rows.items():
+                r_pos = int(r_idx_raw)
+                if 0 <= r_pos < len(base):
+                    for col_nm, val in (changes or {}).items():
+                        if col_nm in base.columns:
+                            base.at[r_pos, col_nm] = clean_int(val) if col_nm in PART_NUM_COLS else ("" if val is None else str(val))
+                            row_meta[r_pos]["edited_cols"].add(col_nm)
+
+            if del_rows:
+                del_set = {int(i) for i in del_rows if 0 <= int(i) < len(base)}
+                keep_idx = [i for i in range(len(base)) if i not in del_set]
+                base = base.iloc[keep_idx].reset_index(drop=True)
+                row_meta = [row_meta[i] for i in keep_idx]
+
+            for added in add_rows:
+                new_r = {c: (0 if c in PART_NUM_COLS else "") for c in PART_DISPLAY_COLS}
+                ed_set = set()
+                for col_nm, val in (added or {}).items():
+                    if col_nm in new_r:
+                        new_r[col_nm] = clean_int(val) if col_nm in PART_NUM_COLS else ("" if val is None else str(val))
+                        ed_set.add(col_nm)
+                base = pd.concat([base, pd.DataFrame([new_r])], ignore_index=True)
+                row_meta.append({"orig_row": None, "edited_cols": ed_set})
+
+            recalc_df, derived_changed = _recompute_part_rows(base, row_meta)
+            st.session_state[part_live_key] = recalc_df.copy()
+            if derived_changed or add_rows or del_rows:
+                st.session_state[part_state_key] = recalc_df.copy()
+                st.session_state[part_ver_key] = st.session_state.get(part_ver_key, 0) + 1
+
+        cur_part_ver = st.session_state[part_ver_key]
+        df_part_current = _normalize_part_df(st.session_state[part_state_key])
 
         part_editor_key = f"editor_part_{period_key}_{cur_part_ver}_{'dyn' if part_row_add_mode else 'fix'}"
         raw_part_df = st.data_editor(
@@ -1543,6 +1729,8 @@ with tab_calc:
             num_rows="dynamic" if part_row_add_mode else "fixed",
             width="stretch",
             key=part_editor_key,
+            on_change=_on_part_editor_change,
+            args=(part_editor_key,),
             column_config={
                 "시급": st.column_config.NumberColumn("시급", format="%,d", step=10),
                 "총급여": st.column_config.NumberColumn("총급여", format="%,d", step=1),
@@ -1552,92 +1740,23 @@ with tab_calc:
             },
         )
 
-        recalc_part = raw_part_df.copy()
-        part_table_needs_sync = False
-        if not recalc_part.empty:
-            p_wage_l, p_extra_l, p_gross_list, p_rate_list, p_net_list = [], [], [], [], []
-            for idx, row in recalc_part.iterrows():
-                orig_row = df_part_current.loc[idx] if idx in df_part_current.index else None
-                wage = clean_int(row.get("시급", 0))
-                mins = parse_hhmm_to_minutes(row.get("총시간", "00:00"))
-                extra_pay = clean_int(row.get("기타급여", 0))
-                calc_gross = int(round(wage * (mins / 60.0)))
-
-                if orig_row is None:
-                    typed_gross = clean_int(row.get("총급여", 0))
-                    gross_pay = typed_gross if (typed_gross > 0 and mins == 0) else calc_gross
-                elif clean_int(row.get("총급여", 0)) != clean_int(orig_row.get("총급여", 0)):
-                    gross_pay = clean_int(row.get("총급여", 0))
-                elif (
-                    wage != clean_int(orig_row.get("시급", 0))
-                    or mins != parse_hhmm_to_minutes(orig_row.get("총시간", "00:00"))
-                ):
-                    gross_pay = calc_gross
-                else:
-                    gross_pay = clean_int(row.get("총급여", 0))
-
-                taxable_gross = max(0, gross_pay + extra_pay)
-                if orig_row is not None and str(row.get("공제율", "")).strip() != str(orig_row.get("공제율", "")).strip():
-                    rate_float = parse_rate(row.get("공제율", 0))
-                else:
-                    rate_float = high_tax_rate if taxable_gross >= high_tax_threshold else base_tax_rate
-
-                rate_fmt = f"{rate_float * 100:g}%"
-                if (
-                    orig_row is not None
-                    and clean_int(row.get("최종급여", 0)) != clean_int(orig_row.get("최종급여", 0))
-                    and gross_pay == clean_int(orig_row.get("총급여", 0))
-                    and extra_pay == clean_int(orig_row.get("기타급여", 0))
-                    and rate_fmt == str(orig_row.get("공제율", "")).strip()
-                ):
-                    net_pay = clean_int(row.get("최종급여", 0))
-                else:
-                    net_pay = int(round(taxable_gross * (1.0 - rate_float)))
-
-                if (
-                    gross_pay != clean_int(row.get("총급여", 0))
-                    or rate_fmt != str(row.get("공제율", "")).strip()
-                    or net_pay != clean_int(row.get("최종급여", 0))
-                ):
-                    part_table_needs_sync = True
-
-                p_wage_l.append(wage)
-                p_extra_l.append(extra_pay)
-                p_gross_list.append(gross_pay)
-                p_rate_list.append(rate_fmt)
-                p_net_list.append(net_pay)
-
-            recalc_part["시급"] = p_wage_l
-            recalc_part["총급여"] = p_gross_list
-            recalc_part["기타급여"] = p_extra_l
-            recalc_part["공제율"] = p_rate_list
-            recalc_part["최종급여"] = p_net_list
-            for str_c in ["이름", "주민번호", "은행명", "계좌번호", "총시간", "공제율", "기타급여사유", "비고", "근무일자", "텔레그램ID", "이메일"]:
-                if str_c in recalc_part.columns:
-                    recalc_part[str_c] = recalc_part[str_c].fillna("").astype(str)
-            recalc_part = recalc_part[PART_DISPLAY_COLS].reset_index(drop=True)
-
+        fallback_meta = [
+            {
+                "orig_row": (df_part_current.loc[idx].copy() if idx in df_part_current.index else None),
+                "edited_cols": set(),
+            }
+            for idx in range(len(raw_part_df))
+        ]
+        recalc_part, _ = _recompute_part_rows(raw_part_df.reset_index(drop=True), fallback_meta)
         st.session_state[part_live_key] = recalc_part.copy()
         part_delta = st.session_state.get(part_editor_key, {})
         has_part_delta = bool(
             part_delta.get("edited_rows") or part_delta.get("added_rows") or part_delta.get("deleted_rows")
         )
 
-        if part_table_needs_sync:
-            changed_summaries = []
-            for _, r_chk in recalc_part.iterrows():
-                ex_v = clean_int(r_chk.get("기타급여", 0))
-                if ex_v != 0:
-                    changed_summaries.append(f"{r_chk['이름']}(기타 {ex_v:+,}원 → 최종 {clean_int(r_chk['최종급여']):,}원)")
-            preview_tail = f" — {', '.join(changed_summaries)}" if changed_summaries else ""
-            st.info(
-                f"💡 입력 내역이 아래 **실지급 소계 · 세무사 양식 · 대량이체 엑셀**에 즉시 반영되었습니다{preview_tail}. "
-                "표 안의 `최종급여` 칸 숫자까지 갱신하려면 아래 **[💾 파트타임 급여 수정내역 반영]** 버튼을 눌러주세요."
-            )
-
         pb1, pb2 = st.columns([3.0, 1.0])
         apply_part_btn = pb1.button(
-            "💾 파트타임 급여 수정내역 반영 (표 최종급여 동기화)",
+            "💾 파트타임 급여 수정내역 확정",
             type="primary",
             width="stretch",
             key=f"btn_apply_part_{period_key}",
@@ -1651,17 +1770,17 @@ with tab_calc:
         if apply_part_btn:
             st.session_state[part_sync_key] = time.time()
             time.sleep(0.22)
+            st.session_state[part_state_key] = recalc_part.copy()
             if has_part_delta:
-                st.session_state[part_state_key] = recalc_part.copy()
                 st.session_state[part_ver_key] += 1
                 st.session_state.pop(part_sync_key, None)
-                st.session_state["payroll_edit_msg"] = "✅ 파트타임 급여 수정내역이 반영되어 표 최종급여·세무사 양식·대량이체 파일이 모두 갱신되었습니다."
+                st.session_state["payroll_edit_msg"] = "✅ 파트타임 급여 수정내역이 확정되었습니다."
                 st.rerun()
         elif has_part_delta and (time.time() - float(st.session_state.get(part_sync_key, 0.0))) < 3.0:
             st.session_state[part_state_key] = recalc_part.copy()
             st.session_state[part_ver_key] += 1
             st.session_state.pop(part_sync_key, None)
-            st.session_state["payroll_edit_msg"] = "✅ 파트타임 급여 수정내역이 반영되어 표 최종급여·세무사 양식·대량이체 파일이 모두 갱신되었습니다."
+            st.session_state["payroll_edit_msg"] = "✅ 파트타임 급여 수정내역이 확정되었습니다."
             st.rerun()
 
         if reset_part_btn:
