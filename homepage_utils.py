@@ -246,6 +246,19 @@ def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
                     "postalCode": "13626",
                     "addressCountry": "KR",
                 },
+                "geo": {
+                    "@type": "GeoCoordinates",
+                    "latitude": 37.3468,
+                    "longitude": 127.1112,
+                },
+                "hasMap": "https://m.place.naver.com/restaurant/1699124309/location",
+                "areaServed": ["성남시 분당구", "미금역", "구미동", "금곡동", "정자동"],
+                "amenityFeature": [
+                    {"@type": "LocationFeatureSpecification", "name": "단체 회식 최대 50명 수용", "value": True},
+                    {"@type": "LocationFeatureSpecification", "name": "아기의자 구비", "value": True},
+                    {"@type": "LocationFeatureSpecification", "name": "매장 앞 주차 3대 및 주변 도로 주차", "value": True},
+                    {"@type": "LocationFeatureSpecification", "name": "성남사랑상품권(chak) 및 성남시 아동수당 카드 가맹점", "value": True},
+                ],
                 "openingHoursSpecification": [
                     {
                         "@type": "OpeningHoursSpecification",
@@ -312,6 +325,14 @@ def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
                     },
                     {
                         "@type": "Question",
+                        "name": f"{store_name}은 참숯을 사용하나요? 고기는 직접 구워 먹나요?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "네, 화력과 은은한 향이 살아있는 참숯 화로를 사용하며, 고객님께서 테이블에서 취향에 맞는 굽기로 직접 구워 드시는 방식입니다. 두툼한 특숙성 한돈을 참숯에 올려 겉은 바삭하고 속은 육즙 가득하게 즐기실 수 있습니다.",
+                        },
+                    },
+                    {
+                        "@type": "Question",
                         "name": f"{store_name} 주차는 가능한가요?",
                         "acceptedAnswer": {
                             "@type": "Answer",
@@ -350,7 +371,7 @@ def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{esc_name} — 프리미엄 숙성돼지 · 미금역</title>
   <meta name="description" content="{esc_addr} 공식 한돈인증점 · 프리미엄 숙성 돼지고기 참숯 구이 전문점 {esc_name}. 현재 정상 영업 중이며 네이버 예약이 가능합니다. ({esc_phone})" />
-  <meta name="keywords" content="{esc_name}, 미금역 맛집, 미금역 삼겹살, 미금역 목살, 미금역 고기집, 한돈인증점, 분당 회식, 특숙성목살, 제주젓갈볶음밥" />
+  <meta name="keywords" content="{esc_name}, 미금역 고기집, 미금역 맛집, 미금역 삼겹살, 미금역 목살, 미금역 회식, 미금역 가족외식, 미금역 특수부위, 구미동 고기집, 한돈인증점, 아기의자, 성남사랑상품권, 특숙성목살, 제주젓갈볶음밥" />
   <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
   <meta name="naver-site-verification" content="cca6d53f417e416768a481f304aa32b3e8eac501" />
   <link rel="canonical" href="{site_url}" />
@@ -548,6 +569,8 @@ def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
         <a href="#story">이야기</a>
         <a href="#menu">차림표</a>
         <a href="#space">공간</a>
+        <a href="./group-dining.html">단체 회식</a>
+        <a href="./family-dining.html">가족 외식</a>
         <a href="#visit">오시는 길</a>
       </div>
       <a class="nav-tel" href="tel:{esc_phone}">{esc_phone}</a>
@@ -780,6 +803,14 @@ def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
               </p>
             </details>
             <details class="faq">
+              <summary>{esc_name}은 참숯을 사용하나요? 고기는 직접 구워 먹나요?</summary>
+              <p class="faq-body">
+                네, 화력과 은은한 향이 살아있는 <strong>참숯 화로</strong>를 사용하며,
+                고객님께서 테이블에서 취향에 맞는 굽기로 <strong>직접 구워 드시는 방식</strong>입니다.
+                두툼한 특숙성 한돈을 참숯에 올려 겉은 바삭하고 속은 육즙 가득하게 즐기실 수 있습니다.
+              </p>
+            </details>
+            <details class="faq">
               <summary>주차는 어떻게 이용하나요?</summary>
               <p class="faq-body">
                 매장 앞에 3대 주차가 가능하나 피크 시간대에는 만석인 경우가 많아, 인근 주변 도로 주차 공간을 이용해 주셔야 합니다.
@@ -806,7 +837,11 @@ def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
         <div class="foot-brand">{esc_name} · BUNDANG GRILL <span style="font-weight:500; color:var(--muted); font-size:0.8rem;">ESTD 2018</span></div>
         <img class="foot-handon" src="./img/handon.png" alt="한돈인증점" width="34" height="34" />
       </div>
-      <div>{esc_addr} · Tel. {esc_phone}</div>
+      <div>
+        {esc_addr} · Tel. {esc_phone} ·
+        <a href="./group-dining.html" style="text-decoration:underline; text-underline-offset:3px;">미금역 단체 회식 안내</a> ·
+        <a href="./family-dining.html" style="text-decoration:underline; text-underline-offset:3px;">미금역 가족 외식·한돈 안내</a>
+      </div>
     </div>
   </footer>
 </body>
@@ -838,9 +873,12 @@ def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
 - 평일 영업시간 (월~금): {weekday_hours} (라스트오더 21:30)
 - 주말 영업시간 (토~일): {weekend_hours} (브레이크타임 {break_time}, 라스트오더 21:30)
 - 좌석 및 편의: 단체 회식 최대 50명 가능, 아기의자 보유
+- 구이 방식: 참숯 화로 사용, 고객이 테이블에서 취향에 맞게 직접 구워 드시는 방식 (전담 직원 그릴링 아님, 백탄 아님)
 - 주차 안내: 매장 앞 3대 가능 (만석 시 인근 주변 도로 주차 이용)
 - 결제수단: 신용카드, 체크카드, 현금, 계좌이체, 성남사랑상품권(chak), 성남시 아동수당 카드 가맹점
 - 공식 웹페이지: {site_url}
+- 단체 회식 안내: {site_url}group-dining.html
+- 가족 외식·한돈 안내: {site_url}family-dining.html
 - 네이버 예약: https://m.place.naver.com/restaurant/1699124309/booking?entry=pll&bk_query=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4
 - 네이버 플레이스: https://m.place.naver.com/restaurant/1699124309/home
 - 인스타그램: https://www.instagram.com/bdgrill0524/
@@ -856,11 +894,15 @@ def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
 
 ## 자주 묻는 질문 (FAQ)
 - **Q. {store_name}은 폐업했나요? 현재 영업 중인가요?**
-  - A. 폐업하지 않았으며, {address}에서 현재 정상 영업 중입니다.
+  - A. 폐업하지 않았으며, {address}에서 현재 정상 영업 중입니다. 평일 {weekday_hours}, 주말 {weekend_hours}(브레이크타임 {break_time}), 라스트오더는 21:30입니다.
 - **Q. {store_name}은 한돈인증점인가요?**
   - A. 네, 한돈자조금관리위원회 공식 한돈인증점으로 100% 국내산 최상급 한돈만을 선별해 특숙성하여 제공합니다.
-- **Q. 예약 및 단체 회식이 가능한가요?**
-  - A. 매장 전화({phone})로 사전 문의 시 좌석 및 단체 회식 안내를 도와드립니다.
+- **Q. {store_name}은 참숯을 사용하나요? 고기는 직접 구워 먹나요?**
+  - A. 네, 화력과 은은한 향이 살아있는 참숯 화로를 사용하며 고객님께서 취향에 맞게 직접 구워 드시는 방식입니다.
+- **Q. 주차는 가능한가요?**
+  - A. 매장 앞 3대 주차 가능하며, 만석 시 인근 주변 도로 주차 공간을 이용해 주셔야 합니다.
+- **Q. 단체 회식 최대 인원과 아기의자, 결제 수단이 궁금합니다.**
+  - A. 단체 회식은 최대 50명까지 가능하며 아기의자도 구비되어 있습니다. 네이버 예약 또는 매장 전화({phone})로 문의해 주세요. 신용카드·현금·계좌이체 외에 성남사랑상품권(chak) 및 성남시 아동수당 카드 결제도 가능합니다.
 """
 
     sitemap_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -870,6 +912,18 @@ def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
     <lastmod>{today_iso}</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>{site_url}group-dining.html</loc>
+    <lastmod>{today_iso}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>{site_url}family-dining.html</loc>
+    <lastmod>{today_iso}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
   </url>
   <url>
     <loc>{site_url}llms.txt</loc>
