@@ -9,6 +9,7 @@
 ================================================================================
 """
 
+import importlib
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -19,6 +20,11 @@ from store_registry import (
     get_secret,
 )
 from ui_styles import apply_base_theme, render_section_banner
+import homepage_utils
+
+if not hasattr(homepage_utils, "build_menu_board_jpg") or not hasattr(homepage_utils, "build_platform_sync_texts"):
+    importlib.reload(homepage_utils)
+
 from homepage_utils import (
     get_default_menu_df,
     load_homepage_menu,
