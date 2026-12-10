@@ -1810,16 +1810,13 @@ if app_cfg.get("receipt_paper_enabled", "TRUE").upper() == "TRUE":
         or (_rp_cum_sales >= _rp_sales_th)
     )
     if _rp_need:
-        _rp_meta = f"마지막 입고: {_rp_last_s} ({_rp_elapsed}일 경과)" if _rp_last_s else "재고 소진 임박"
+        _rp_last_tag = f" (마지막 입고: {html.escape(_rp_last_s)})" if _rp_last_s else ""
         st.markdown(
             f'<div style="background:#FFF7ED; border:1px solid #FDBA74; border-left:5px solid #EA580C; '
-            f'border-radius:10px; padding:0.62rem 0.95rem; margin:0.35rem 0 0.45rem 0; '
-            f'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">'
+            f'border-radius:10px; padding:0.62rem 0.95rem; margin:0.35rem 0 0.45rem 0;">'
             f'<div style="font-size:0.9rem; color:#9A3412; font-weight:800;">'
-            f'🧾 [카드 영수증 용지 주문 필요] 포스사 <span style="color:#C2410C; text-decoration:underline;">{html.escape(_rp_vendor)}</span> 로 영수증 용지 1박스 주문해 주세요!'
-            f'</div>'
-            f'<div style="font-size:0.78rem; color:#9A3412; font-weight:600;">'
-            f'{html.escape(_rp_meta)} · 대표님 입고 확인 시 자동 해제'
+            f'[카드용지주문필요] 포스사 <span style="color:#C2410C; text-decoration:underline;">{html.escape(_rp_vendor)}</span> 로 영수증 용지 주문해 주세요!'
+            f'<span style="font-size:0.82rem; font-weight:600; color:#9A3412;">{_rp_last_tag}</span>'
             f'</div>'
             f'</div>',
             unsafe_allow_html=True,
