@@ -1780,6 +1780,51 @@ else:
         _, qb2, qb3 = st.columns([4.2, 0.9, 1.0], vertical_alignment="center")
         _render_health_and_mgr_buttons(qb2, qb3, len(health_alerts), pending_att_cnt, sel_date, date_str)
 
+# 카드 영수증 용지 주문 필요 알림 배너 (주문 필요 시점에만 노출 · 대표님 입고완료 입력 시 자동 해제)
+if app_cfg.get("receipt_paper_enabled", "TRUE").upper() == "TRUE":
+    _rp_vendor = str(app_cfg.get("receipt_paper_vendor_phone", "1544-4549")).strip() or "1544-4549"
+    _rp_last_s = str(app_cfg.get("receipt_paper_last_date", "")).strip()
+    try:
+        _rp_days_th = max(1, int(float(app_cfg.get("receipt_paper_days_threshold", "45") or 45)))
+    except Exception:
+        _rp_days_th = 45
+    try:
+        _rp_sales_th = max(1, int(float(app_cfg.get("receipt_paper_sales_threshold", "60000000") or 60000000)))
+    except Exception:
+        _rp_sales_th = 60000000
+    try:
+        _rp_cum_sales = max(0, int(float(app_cfg.get("receipt_paper_cum_sales", "0") or 0)))
+    except Exception:
+        _rp_cum_sales = 0
+
+    _rp_elapsed = 0
+    if _rp_last_s:
+        try:
+            _rp_elapsed = max(0, (today_dt - datetime.date.fromisoformat(_rp_last_s[:10])).days)
+        except Exception:
+            _rp_elapsed = 0
+
+    _rp_need = (
+        app_cfg.get("receipt_paper_need_order", "FALSE").upper() == "TRUE"
+        or (_rp_last_s != "" and _rp_elapsed >= _rp_days_th)
+        or (_rp_cum_sales >= _rp_sales_th)
+    )
+    if _rp_need:
+        _rp_meta = f"마지막 입고: {_rp_last_s} ({_rp_elapsed}일 경과)" if _rp_last_s else "재고 소진 임박"
+        st.markdown(
+            f'<div style="background:#FFF7ED; border:1px solid #FDBA74; border-left:5px solid #EA580C; '
+            f'border-radius:10px; padding:0.62rem 0.95rem; margin:0.35rem 0 0.45rem 0; '
+            f'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">'
+            f'<div style="font-size:0.9rem; color:#9A3412; font-weight:800;">'
+            f'🧾 [카드 영수증 용지 주문 필요] 포스사 <span style="color:#C2410C; text-decoration:underline;">{html.escape(_rp_vendor)}</span> 로 영수증 용지 1박스 주문해 주세요!'
+            f'</div>'
+            f'<div style="font-size:0.78rem; color:#9A3412; font-weight:600;">'
+            f'{html.escape(_rp_meta)} · 대표님 입고 확인 시 자동 해제'
+            f'</div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+
 active_emp_names = []
 if not df_emp.empty:
     active_df = df_emp[df_emp["상태"] != "퇴사"] if "상태" in df_emp.columns else df_emp

@@ -14,6 +14,7 @@
 
 import re
 import json
+import datetime
 import requests
 import streamlit as st
 from store_registry import (
@@ -21,6 +22,7 @@ from store_registry import (
     save_all_stores,
     load_store_settings,
     save_store_settings,
+    update_store_setting_keys,
     get_gspread_client,
     DEFAULT_CONTRACT_FOLDER_ID,
     send_telegram_target,
@@ -383,6 +385,34 @@ with st.form("settings_main_form"):
                 "(마감·브레이크 직후 결제까지 받으려면 종료시간에 10~20분 여유를 두셔도 됩니다.)"
             )
 
+        render_section_banner("카드 영수증 용지 자동 주문 알림", badge="누적매출 · 경과일 연동", accent="amber")
+        with st.container(border=True):
+            in_rp_enabled = st.checkbox(
+                "카드 영수증 용지 주문 필요 알림 사용 (도달 시 매장 출퇴근기록부 상단 배너 + 대표님 텔레그램 알림)",
+                value=(current_cfg.get("receipt_paper_enabled", "TRUE").upper() == "TRUE"),
+            )
+            rp_c1, rp_c2, rp_c3 = st.columns([1.2, 1.0, 0.9])
+            in_rp_vendor = rp_c1.text_input(
+                "포스사 주문 전화번호",
+                value=current_cfg.get("receipt_paper_vendor_phone", "1544-4549"),
+                placeholder="1544-4549",
+            )
+            in_rp_sales_th = rp_c2.number_input(
+                "주문 알림 누적매출 기준 (원)",
+                min_value=10000000,
+                max_value=200000000,
+                value=int(float(current_cfg.get("receipt_paper_sales_threshold", "60000000") or 60000000)),
+                step=5000000,
+                help="분당그릴 평균 1박스 소진 약 7,900만 원(최소 6,700만 원) → 기본 6,000만 원 도달 시 선제 알림",
+            )
+            in_rp_days_th = rp_c3.number_input(
+                "안전 백업 경과일 기준 (일)",
+                min_value=15,
+                max_value=120,
+                value=int(float(current_cfg.get("receipt_paper_days_threshold", "45") or 45)),
+                step=1,
+            )
+
     st.write("")
     if st.form_submit_button(f"[{selected_store}] 환경설정 저장하기", type="primary", use_container_width=True):
         if not in_mgr_pin.strip() or not in_admin_pwd.strip():
@@ -438,6 +468,17 @@ with st.form("settings_main_form"):
                 "payment_wknd_break_start": in_pay_wknd_brk_start.strip(),
                 "payment_wknd_break_end": in_pay_wknd_brk_end.strip(),
                 "payment_excluded_senders": in_pay_excluded_senders.strip(),
+                # 카드 영수증 용지 소모품 자동 알림 (기존 추적 상태값 보존)
+                "receipt_paper_enabled": "TRUE" if in_rp_enabled else "FALSE",
+                "receipt_paper_vendor_phone": in_rp_vendor.strip() or "1544-4549",
+                "receipt_paper_sales_threshold": str(int(in_rp_sales_th)),
+                "receipt_paper_days_threshold": str(int(in_rp_days_th)),
+                "receipt_paper_last_date": current_cfg.get("receipt_paper_last_date", "2026-12-10"),
+                "receipt_paper_base_sales": current_cfg.get("receipt_paper_base_sales", "0"),
+                "receipt_paper_cum_sales": current_cfg.get("receipt_paper_cum_sales", "0"),
+                "receipt_paper_need_order": current_cfg.get("receipt_paper_need_order", "FALSE"),
+                "receipt_paper_last_alert_at": current_cfg.get("receipt_paper_last_alert_at", ""),
+                "receipt_paper_last_alert_sales": current_cfg.get("receipt_paper_last_alert_sales", "0"),
             }
             with st.spinner("구글 시트 '환경설정' 탭에 저장 중..."):
                 save_store_settings(store_cfg["db_id"], updated_cfg)
@@ -515,6 +556,86 @@ with t_stores:
                     st.cache_data.clear()
                     st.success(f"🎉 [{clean_sn}] 매장이 등록되었습니다! 상단 매장 선택 메뉴에서 바로 전환할 수 있습니다.")
                     st.rerun()
+
+# ==============================================================================
+# 2-2. 카드 영수증 용지 현황 · 입고 완료 처리 (대표님 전용 · 텔레그램 /용지입고 연동)
+# ==============================================================================
+st.divider()
+render_section_banner(
+    "카드 영수증 용지 현황 · 입고 완료 처리",
+    badge="대표님 전용 · 텔레그램 /용지입고 연동",
+    subtitle="택배기사 착불 문자 수신 후 아래 버튼 또는 텔레그램 '/용지입고' 입력 시 매장 주문필요 알림이 즉시 해제됩니다",
+    accent="amber",
+)
+with st.container(border=True):
+    _kst_now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9)))
+    _rp_today = _kst_now.date()
+    _rp_last_str = str(current_cfg.get("receipt_paper_last_date", "2026-12-10")).strip()
+    _rp_cum_val = int(float(current_cfg.get("receipt_paper_cum_sales", "0") or 0))
+    _rp_th_sales = max(1, int(float(current_cfg.get("receipt_paper_sales_threshold", "60000000") or 60000000)))
+    _rp_th_days = max(1, int(float(current_cfg.get("receipt_paper_days_threshold", "45") or 45)))
+    _rp_vendor_tel = str(current_cfg.get("receipt_paper_vendor_phone", "1544-4549")).strip() or "1544-4549"
+    try:
+        _rp_elapsed_d = max(0, (_rp_today - datetime.date.fromisoformat(_rp_last_str[:10])).days)
+    except Exception:
+        _rp_elapsed_d = 0
+    _rp_is_alert = (
+        current_cfg.get("receipt_paper_need_order", "FALSE").upper() == "TRUE"
+        or _rp_elapsed_d >= _rp_th_days
+        or _rp_cum_val >= _rp_th_sales
+    )
+    _rp_usage_pct = round(_rp_cum_val / 79000000 * 100, 1)
+
+    rm1, rm2, rm3, rm4 = st.columns(4)
+    rm1.metric("매장 알림 상태", "🔴 주문 필요 노출 중" if _rp_is_alert else "🟢 정상 (숨김)")
+    rm2.metric("마지막 입고일", _rp_last_str or "미등록", delta=f"{_rp_elapsed_d}일 경과", delta_color="off")
+    rm3.metric("입고 후 누적 실매출", f"{_rp_cum_val:,}원", delta=f"알림 기준 {_rp_th_sales//10000:,}만 원", delta_color="off")
+    rm4.metric("예상 박스 소진율", f"{_rp_usage_pct:.1f}%", delta=f"포스사 {_rp_vendor_tel}", delta_color="off")
+
+    def _read_current_month_sales(sales_sheet_id: str, target_date: datetime.date) -> int:
+        if not sales_sheet_id:
+            return 0
+        try:
+            from settlement_utils import load_sales_map
+            ym_key = f"{target_date.year % 100:02d}.{target_date.month:02d}"
+            return int(load_sales_map(sales_sheet_id).get(ym_key, 0))
+        except Exception:
+            return 0
+
+    rb1, rb2 = st.columns([2.2, 1.0])
+    with rb1:
+        if st.button(
+            f"📦 영수증 용지 입고 완료 처리 ({_rp_today.strftime('%Y-%m-%d')} 기준 리셋 · 매장 주문필요 해제)",
+            type="primary",
+            width="stretch",
+            key=f"btn_rp_restock_{selected_store}",
+        ):
+            with st.spinner("입고 완료 처리 및 매장 알림 해제 중..."):
+                cur_m_sales = _read_current_month_sales(store_cfg.get("sales_id", ""), _rp_today)
+                update_store_setting_keys(
+                    store_cfg["db_id"],
+                    {
+                        "receipt_paper_last_date": _rp_today.strftime("%Y-%m-%d"),
+                        "receipt_paper_base_sales": str(cur_m_sales),
+                        "receipt_paper_cum_sales": "0",
+                        "receipt_paper_need_order": "FALSE",
+                        "receipt_paper_last_alert_at": "",
+                        "receipt_paper_last_alert_sales": "0",
+                    },
+                    store_name=selected_store,
+                )
+                st.cache_data.clear()
+            st.success(f"✅ [{selected_store}] 영수증 용지 입고 완료({_rp_today.strftime('%Y-%m-%d')}) 반영! 매장 출퇴근기록부의 '주문 필요' 알림이 해제되었습니다.")
+            st.rerun()
+    with rb2:
+        if not _rp_is_alert:
+            if st.button("🔔 주문 필요 알림 수동 켜기", width="stretch", key=f"btn_rp_force_on_{selected_store}"):
+                update_store_setting_keys(store_cfg["db_id"], {"receipt_paper_need_order": "TRUE"}, store_name=selected_store)
+                st.cache_data.clear()
+                st.info("매장 출퇴근기록부 상단에 '카드 영수증 용지 주문 필요' 배너를 표시했습니다.")
+                st.rerun()
+        else:
+            st.caption("택배 착불 문자 확인 후 좌측 버튼 또는 텔레그램 `/용지입고`를 입력하면 자동 해제됩니다.")
 
 # ==============================================================================
 # 3. 원클릭 외부 서비스 연동 상태 진단 패널

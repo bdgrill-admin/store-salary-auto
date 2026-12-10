@@ -133,6 +133,16 @@ def save_all_stores(stores_dict: dict):
     ws.update(range_name="A1", values=rows, value_input_option="RAW")
 
 
+def update_store_setting_keys(db_id: str, updates: dict, store_name: str = "분당그릴"):
+    """기존 '환경설정' 탭의 나머지 키를 보존한 채 지정 키만 병합 저장합니다."""
+    cur_cfg = load_store_settings(db_id, store_name)
+    merged = dict(cur_cfg)
+    for k, v in (updates or {}).items():
+        merged[str(k)] = str(v)
+    save_store_settings(db_id, merged)
+    load_store_settings.clear()
+
+
 def get_default_store_settings(store_name: str = "분당그릴") -> dict:
     return {
         # 1. 보안 및 권한
@@ -189,6 +199,17 @@ def get_default_store_settings(store_name: str = "분당그릴") -> dict:
         "payment_wknd_break_start": "15:00",
         "payment_wknd_break_end": "17:00",
         "payment_excluded_senders": "이용석",
+        # 7. 카드 영수증 용지 소모품 자동 알림 (포스사 주문 필요 알림 · 대표님 입고완료 시 해제)
+        "receipt_paper_enabled": "TRUE",
+        "receipt_paper_vendor_phone": "1544-4549",
+        "receipt_paper_last_date": "2026-12-10",
+        "receipt_paper_base_sales": "0",
+        "receipt_paper_sales_threshold": "60000000",
+        "receipt_paper_days_threshold": "45",
+        "receipt_paper_cum_sales": "0",
+        "receipt_paper_need_order": "FALSE",
+        "receipt_paper_last_alert_at": "",
+        "receipt_paper_last_alert_sales": "0",
     }
 
 
@@ -225,6 +246,16 @@ def save_store_settings(db_id: str, new_cfg: dict):
         rows.append([str(k), str(v), now_str])
 
     ws.update(range_name="A1", values=rows, value_input_option="RAW")
+
+
+def update_store_setting_keys(db_id: str, updates: dict, store_name: str = "분당그릴"):
+    """기존 '환경설정' 탭의 나머지 키를 보존한 채 지정 키만 병합 저장합니다."""
+    cur_cfg = load_store_settings(db_id, store_name)
+    merged = dict(cur_cfg)
+    for k, v in (updates or {}).items():
+        merged[str(k)] = str(v)
+    save_store_settings(db_id, merged)
+    load_store_settings.clear()
 
 
 def parse_telegram_target(raw_target: str):
