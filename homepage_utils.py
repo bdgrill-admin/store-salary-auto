@@ -8,20 +8,192 @@
 
 import io
 import os
+import re
 import html
 import json
 import base64
+import hashlib
+import zipfile
 import datetime
 import requests
 import pandas as pd
 import streamlit as st
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from store_registry import get_gspread_client, get_secret
 
 TAB_HP_MENU = "홈페이지_메뉴"
 HP_MENU_HEADERS = ["분류", "메뉴명", "중량", "가격", "설명", "추천", "표시", "정렬순서"]
 KST = datetime.timezone(datetime.timedelta(hours=9))
+MENU_PHOTO_REL_DIR = "docs/img/menu"
+
+_KNOWN_MENU_SLUGS = {
+    "특숙성삼겹세트": "samgyeop-set",
+    "특수모듬세트": "special-set",
+    "특숙성목살": "moksal",
+    "특숙성삼겹살": "samgyeopsal",
+    "갈매기살": "galmaegi",
+    "가브리살": "gabri",
+    "꼬들살": "kkodeul",
+    "양념갈비": "galbi",
+    "제주젓갈볶음밥": "fried-rice",
+    "등뼈김치찌개": "kimchi-jjigae",
+    "명태회비빔막국수": "bibim-makguksu",
+    "시골동치미막국수": "dongchimi-makguksu",
+    "계란찜": "steamed-egg",
+}
+
+
+def _norm_menu_key(text: str) -> str:
+    """공백·특수문자 제거 정규화 키."""
+    s = str(text or "").strip().lower()
+    return re.sub(r"[\s_\-·.,/()\[\]+]+", "", s)
+
+
+def _strip_paren(text: str) -> str:
+    """괄호 및 괄호 안 부가설명 제거."""
+    return re.sub(r"\([^)]*\)", "", str(text or "")).strip()
+
+
+def menu_photo_slug(menu_name: str) -> str:
+    """메뉴명에서 항상 일정한 영문 안전 파일 슬러그(확장자 제외)를 반환."""
+    base = _strip_paren(menu_name)
+    norm_base = _norm_menu_key(base)
+    for k, slug in _KNOWN_MENU_SLUGS.items():
+        if _norm_menu_key(k) == norm_base:
+            return slug
+    h = hashlib.md5(norm_base.encode("utf-8")).hexdigest()[:8]
+    return f"menu-{h}"
+
+
+def match_filename_to_menu(filename: str, menu_names: list[str]) -> str | None:
+    """업로드된 파일명(확장자 제외)을 현재 차림표 메뉴명 목록과 자동 매칭."""
+    stem = os.path.splitext(os.path.basename(str(filename or "")))[0].strip()
+    if not stem or not menu_names:
+        return None
+
+    norm_full = _norm_menu_key(stem)
+    norm_base = _norm_menu_key(_strip_paren(stem))
+
+    # 1) 전체 정규화 완전 일치
+    for nm in menu_names:
+        if _norm_menu_key(nm) == norm_full:
+            return nm
+    # 2) 괄호 제외 본명 완전 일치 (예: 특수모듬세트.jpg ↔ 특수모듬세트(가브리+갈매기+늑간살))
+    for nm in menu_names:
+        if _norm_menu_key(_strip_paren(nm)) == norm_base and norm_base:
+            return nm
+    # 3) 양방향 부분 포함 일치 (가장 긴 일치 우선)
+    best_nm = None
+    best_score = 0
+    for nm in menu_names:
+        nb = _norm_menu_key(_strip_paren(nm))
+        if not nb or not norm_base:
+            continue
+        if norm_base in nb or nb in norm_base:
+            score = min(len(norm_base), len(nb))
+            if score > best_score and score >= 2:
+                best_score = score
+                best_nm = nm
+    return best_nm
+
+
+def optimize_menu_photo_bytes(raw_bytes: bytes, max_size: int = 800, quality: int = 86) -> bytes:
+    """메뉴 사진을 EXIF 회전 보정 후 웹 최적 JPEG(최대 800px)으로 압축."""
+    im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw_bytes))).convert("RGB")
+    im.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=quality, optimize=True)
+    return buf.getvalue()
+
+
+def list_local_menu_photo_slugs() -> set[str]:
+    """로컬 docs/img/menu 폴더에 존재하는 메뉴 사진 슬러그 집합 반환."""
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    menu_dir = os.path.join(base_dir, "docs", "img", "menu")
+    if not os.path.isdir(menu_dir):
+        return set()
+    slugs = set()
+    for fn in os.listdir(menu_dir):
+        if fn.lower().endswith(".jpg"):
+            slugs.add(os.path.splitext(fn)[0])
+    return slugs
+
+
+def list_github_menu_photo_slugs(token: str, repo: str, branch: str = "main") -> set[str]:
+    """GitHub 저장소 docs/img/menu 폴더의 최신 메뉴 사진 슬러그 조회."""
+    slugs = set(list_local_menu_photo_slugs())
+    token = str(token or "").strip() or get_secret("GITHUB_TOKEN", "")
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        r = requests.get(
+            f"https://api.github.com/repos/{repo}/contents/{MENU_PHOTO_REL_DIR}",
+            headers=headers,
+            params={"ref": branch},
+            timeout=10,
+        )
+        if r.status_code == 200 and isinstance(r.json(), list):
+            for item in r.json():
+                nm = str(item.get("name", ""))
+                if nm.lower().endswith(".jpg"):
+                    slugs.add(os.path.splitext(nm)[0])
+    except Exception:
+        pass
+    return slugs
+
+
+def load_menu_photo_bytes(
+    slug: str,
+    site_url: str = "https://bdgrill.kr/",
+    session_cache: dict | None = None,
+) -> bytes | None:
+    """세션 캐시 → 로컬 파일 → 실서버 URL 순으로 메뉴 사진 바이트 로드."""
+    if session_cache and slug in session_cache:
+        return session_cache[slug]
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    local_path = os.path.join(base_dir, "docs", "img", "menu", f"{slug}.jpg")
+    if os.path.exists(local_path):
+        try:
+            with open(local_path, "rb") as f:
+                return f.read()
+        except Exception:
+            pass
+    try:
+        su = site_url if site_url.endswith("/") else site_url + "/"
+        r = requests.get(f"{su}img/menu/{slug}.jpg", timeout=8)
+        if r.status_code == 200 and r.content:
+            return r.content
+    except Exception:
+        pass
+    return None
+
+
+def build_menu_photos_zip(
+    df_menu: pd.DataFrame,
+    available_slugs: set[str],
+    site_url: str = "https://bdgrill.kr/",
+    session_cache: dict | None = None,
+) -> bytes:
+    """등록된 메뉴 사진들을 한글 메뉴명 파일명으로 묶은 ZIP 생성 (네이버·식신·카카오 업로드용)."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for _, r in df_menu.iterrows():
+            nm = str(r.get("메뉴명", "")).strip()
+            if not nm:
+                continue
+            slug = menu_photo_slug(nm)
+            if slug not in available_slugs:
+                continue
+            raw = load_menu_photo_bytes(slug, site_url=site_url, session_cache=session_cache)
+            if raw:
+                safe_kor = re.sub(r'[\\/:*?"<>|]+', "_", _strip_paren(nm)).strip() or slug
+                zf.writestr(f"{safe_kor}.jpg", raw)
+    return buf.getvalue()
 
 
 def get_default_menu_df() -> pd.DataFrame:
@@ -122,8 +294,14 @@ def save_homepage_menu(db_id: str, df_menu: pd.DataFrame):
     ws.update(range_name="A1", values=rows, value_input_option="RAW")
 
 
-def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
-    """편집된 메뉴와 매장 정보로 docs/index.html, docs/llms.txt, docs/sitemap.xml을 생성."""
+def render_homepage_files(
+    df_menu: pd.DataFrame,
+    info: dict,
+    available_photo_slugs: set[str] | None = None,
+) -> dict:
+    """편집된 메뉴와 매장 정보로 docs/index.html, 서브 페이지 2종, llms.txt, sitemap.xml을 생성."""
+    if available_photo_slugs is None:
+        available_photo_slugs = list_local_menu_photo_slugs()
     site_url = str(info.get("site_url", "https://bdgrill.kr/")).strip()
     if not site_url.endswith("/"):
         site_url += "/"
@@ -145,17 +323,32 @@ def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
     def _build_menu_li(sub_df: pd.DataFrame) -> str:
         items_html = []
         for _, r in sub_df.iterrows():
-            nm = html.escape(str(r["메뉴명"]).strip())
+            raw_nm = str(r["메뉴명"]).strip()
+            nm = html.escape(raw_nm)
             wt = html.escape(str(r.get("중량", "")).strip())
             desc = html.escape(str(r.get("설명", "")).strip())
             price = _clean_int(r.get("가격", 0))
             rec = bool(r.get("추천", False))
+            slug = menu_photo_slug(raw_nm)
+            has_img = slug in available_photo_slugs
 
             wt_span = f'<span class="menu-item-wt">{wt}</span>' if wt else ""
             rec_span = '<span class="tag-rec">사장님 추천</span>' if rec else ""
             desc_div = f'<div class="menu-item-sub">{desc}</div>' if desc else ""
+            thumb_html = ""
+            if has_img:
+                img_src = f"./img/menu/{slug}.jpg"
+                cap = html.escape(f"{raw_nm} · {price:,}원")
+                thumb_html = (
+                    f'                <button type="button" class="menu-thumb-btn" '
+                    f'onclick="openMenuLightbox(\'{img_src}\', \'{cap}\')" aria-label="{nm} 사진 크게 보기">\n'
+                    f'                  <img class="menu-thumb" src="{img_src}" alt="{nm}" width="72" height="72" loading="lazy" />\n'
+                    f'                </button>\n'
+                )
+            row_cls = "menu-row has-thumb" if has_img else "menu-row"
             items_html.append(
-                f'              <li class="menu-row">\n'
+                f'              <li class="{row_cls}">\n'
+                f'{thumb_html}'
                 f'                <div class="menu-row-left">\n'
                 f'                  <div class="menu-item-name">{nm}{wt_span}{rec_span}</div>\n'
                 f'                  {desc_div}\n'
@@ -173,12 +366,16 @@ def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
             full_nm = f"{nm} ({wt})" if wt else nm
             desc = str(r.get("설명", "")).strip() or full_nm
             price = _clean_int(r.get("가격", 0))
-            out.append({
+            slug = menu_photo_slug(nm)
+            item_obj = {
                 "@type": "MenuItem",
                 "name": full_nm,
                 "description": desc,
                 "offers": {"@type": "Offer", "price": str(price), "priceCurrency": "KRW"},
-            })
+            }
+            if slug in available_photo_slugs:
+                item_obj["image"] = f"{site_url}img/menu/{slug}.jpg"
+            out.append(item_obj)
         return out
 
     grill_summary = ", ".join(
@@ -521,7 +718,17 @@ def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
     .menu-group-title {{ font-family: var(--serif); font-size: 1.15rem; font-weight: 600; padding-bottom: 12px; border-bottom: 1.5px solid var(--ink); margin: 0 0 8px; display: flex; justify-content: space-between; align-items: baseline; }}
     .menu-group-title span {{ font-family: var(--sans); font-size: 0.78rem; color: var(--muted); font-weight: 500; }}
     .menu-list {{ list-style: none; margin: 0; padding: 0; }}
-    .menu-row {{ display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 15px 0; border-bottom: 1px solid var(--line); }}
+    .menu-row {{ display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 15px 0; border-bottom: 1px solid var(--line); }}
+    .menu-row.has-thumb {{ align-items: center; }}
+    .menu-thumb-btn {{ padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--bg-warm); cursor: pointer; flex-shrink: 0; width: 68px; height: 68px; transition: transform 0.15s ease, border-color 0.15s ease; }}
+    .menu-thumb-btn:hover {{ transform: scale(1.04); border-color: var(--ink); }}
+    .menu-thumb {{ width: 100%; height: 100%; object-fit: cover; display: block; }}
+    .menu-lightbox {{ position: fixed; inset: 0; z-index: 100; background: rgba(20, 18, 16, 0.84); display: none; align-items: center; justify-content: center; padding: 24px; }}
+    .menu-lightbox.open {{ display: flex; }}
+    .menu-lightbox-box {{ max-width: 680px; width: 100%; background: var(--bg); padding: 14px; border-radius: 8px; box-shadow: 0 20px 50px rgba(0,0,0,0.45); }}
+    .menu-lightbox-box img {{ width: 100%; max-height: 75vh; object-fit: contain; background: #141210; border-radius: 4px; }}
+    .menu-lightbox-bar {{ display: flex; justify-content: space-between; align-items: center; padding: 10px 4px 2px; font-weight: 600; font-size: 0.95rem; color: var(--ink); }}
+    .menu-lightbox-close {{ background: var(--ink); color: var(--bg); border: none; padding: 6px 14px; border-radius: 4px; cursor: pointer; font-size: 0.84rem; font-weight: 600; }}
     .menu-row-left {{ flex: 1; }}
     .menu-item-name {{ font-size: 1.02rem; font-weight: 700; color: var(--ink); }}
     .menu-item-wt {{ font-size: 0.82rem; color: var(--muted); font-weight: 500; margin-left: 6px; }}
@@ -850,6 +1057,28 @@ def render_homepage_files(df_menu: pd.DataFrame, info: dict) -> dict:
       </div>
     </div>
   </footer>
+  <div id="menuLightbox" class="menu-lightbox" onclick="if(event.target===this) closeMenuLightbox();">
+    <div class="menu-lightbox-box">
+      <img id="menuLightboxImg" src="" alt="" />
+      <div class="menu-lightbox-bar">
+        <span id="menuLightboxCap"></span>
+        <button type="button" class="menu-lightbox-close" onclick="closeMenuLightbox()">닫기</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    function openMenuLightbox(src, cap) {{
+      var box = document.getElementById('menuLightbox');
+      document.getElementById('menuLightboxImg').src = src;
+      document.getElementById('menuLightboxImg').alt = cap;
+      document.getElementById('menuLightboxCap').textContent = cap;
+      box.classList.add('open');
+    }}
+    function closeMenuLightbox() {{
+      document.getElementById('menuLightbox').classList.remove('open');
+    }}
+    document.addEventListener('keydown', function(e) {{ if (e.key === 'Escape') closeMenuLightbox(); }});
+  </script>
 </body>
 </html>
 """
@@ -1532,7 +1761,12 @@ def _load_kr_font(size: int, bold: bool = False, serif: bool = False) -> ImageFo
     return ImageFont.load_default()
 
 
-def build_menu_board_jpg(df_menu: pd.DataFrame, info: dict) -> bytes:
+def build_menu_board_jpg(
+    df_menu: pd.DataFrame,
+    info: dict,
+    show_photos: bool = True,
+    photo_bytes_map: dict[str, bytes] | None = None,
+) -> bytes:
     """현재 차림표 DataFrame으로 네이버·당근·티맵·식신 업로드용 1080×1920 최신 메뉴판 JPG 생성."""
     W, H = 1080, 1920
     BG = (250, 248, 244)
@@ -1633,24 +1867,56 @@ def build_menu_board_jpg(df_menu: pd.DataFrame, info: dict) -> bytes:
             price_str = f"{_clean_int(r.get('가격', 0)):,}원"
             rec = bool(r.get("추천", False))
 
-            x = 88
+            x_start = 88
+            if show_photos:
+                slug = menu_photo_slug(nm)
+                raw_p = (photo_bytes_map or {}).get(slug)
+                if raw_p is None:
+                    local_p = os.path.join(base_dir, "docs", "img", "menu", f"{slug}.jpg")
+                    if os.path.exists(local_p):
+                        try:
+                            with open(local_p, "rb") as pf:
+                                raw_p = pf.read()
+                        except Exception:
+                            raw_p = None
+                if raw_p:
+                    try:
+                        ts = max(50, min(68, row_h - 18))
+                        pim = ImageOps.fit(
+                            ImageOps.exif_transpose(Image.open(io.BytesIO(raw_p))).convert("RGB"),
+                            (ts, ts),
+                            Image.Resampling.LANCZOS,
+                        )
+                        rmask = Image.new("L", (ts, ts), 0)
+                        ImageDraw.Draw(rmask).rounded_rectangle([0, 0, ts - 1, ts - 1], radius=8, fill=255)
+                        ty = y + max(0, (row_h - 12 - ts) // 2)
+                        img.paste(pim, (88, ty), rmask)
+                        draw.rounded_rectangle([88, ty, 88 + ts, ty + ts], radius=8, outline=LINE, width=1)
+                        x_start = 88 + ts + 16
+                    except Exception:
+                        pass
+
+            pw = draw.textlength(price_str, font=f_price)
+            price_x = W - 88 - pw
+            draw.text((price_x, y), price_str, fill=INK, font=f_price)
+
+            x = x_start
             draw.text((x, y), nm, fill=INK, font=f_name)
             x += draw.textlength(nm, font=f_name) + 10
-            if wt:
+            if wt and (x + draw.textlength(wt, font=f_wt) + 14 < price_x):
                 draw.text((x, y + 7), wt, fill=MUTED, font=f_wt)
                 x += draw.textlength(wt, font=f_wt) + 10
             if rec:
                 btxt = "사장님 추천"
                 bw = draw.textlength(btxt, font=f_badge) + 14
-                draw.rectangle([x, y + 4, x + bw, y + 30], outline=SEAL, width=2)
-                draw.text((x + 7, y + 7), btxt, fill=SEAL, font=f_badge)
-
-            pw = draw.textlength(price_str, font=f_price)
-            draw.text((W - 88 - pw, y), price_str, fill=INK, font=f_price)
+                if x + bw + 12 < price_x:
+                    draw.rectangle([x, y + 4, x + bw, y + 30], outline=SEAL, width=2)
+                    draw.text((x + 7, y + 7), btxt, fill=SEAL, font=f_badge)
 
             if desc and row_h >= 70:
-                short_desc = desc if len(desc) <= 54 else desc[:53] + "…"
-                draw.text((88, y + name_sz + 8), short_desc, fill=MUTED, font=f_desc)
+                max_chars = 46 if x_start > 100 else 54
+                short_desc = desc if len(desc) <= max_chars else desc[:max_chars - 1] + "…"
+                draw.text((x_start, y + name_sz + 8), short_desc, fill=MUTED, font=f_desc)
 
             y += row_h
             draw.line([(88, y - 10), (W - 88, y - 10)], fill=LINE, width=1)
@@ -1741,10 +2007,10 @@ def push_files_to_github(
     token: str,
     repo: str,
     branch: str,
-    files_map: dict[str, str],
+    files_map: dict[str, str | bytes],
     commit_message: str = "chore: 통합관리시스템에서 홈페이지 차림표·정보 업데이트",
 ) -> tuple[bool, str]:
-    """GitHub Contents API로 docs/index.html, docs/llms.txt, docs/sitemap.xml을 순차 커밋."""
+    """GitHub Contents API로 텍스트(str) 및 이미지(bytes) 파일을 순차 커밋."""
     token = str(token or "").strip() or get_secret("GITHUB_TOKEN", "")
     if not token:
         return False, "GitHub 토큰(PAT)이 설정되어 있지 않습니다."
@@ -1755,7 +2021,7 @@ def push_files_to_github(
         "X-GitHub-Api-Version": "2022-11-28",
     }
     updated = []
-    for rel_path, content_str in files_map.items():
+    for rel_path, content_val in files_map.items():
         api_url = f"https://api.github.com/repos/{repo}/contents/{rel_path}"
         # 기존 파일 sha 조회
         sha = None
@@ -1765,17 +2031,52 @@ def push_files_to_github(
         elif r_get.status_code not in (404,):
             return False, f"{rel_path} 조회 실패 (HTTP {r_get.status_code}): {r_get.text[:200]}"
 
+        raw_bytes = content_val if isinstance(content_val, (bytes, bytearray)) else str(content_val).encode("utf-8")
         payload = {
             "message": commit_message,
-            "content": base64.b64encode(content_str.encode("utf-8")).decode("ascii"),
+            "content": base64.b64encode(raw_bytes).decode("ascii"),
             "branch": branch,
         }
         if sha:
             payload["sha"] = sha
 
-        r_put = requests.put(api_url, headers=headers, json=payload, timeout=15)
+        r_put = requests.put(api_url, headers=headers, json=payload, timeout=20)
         if r_put.status_code not in (200, 201):
             return False, f"{rel_path} 반영 실패 (HTTP {r_put.status_code}): {r_put.text[:200]}"
         updated.append(rel_path)
 
-    return True, f"GitHub 반영 완료 ({', '.join(updated)}) — 1~2분 후 홈페이지에 자동 적용됩니다."
+    return True, f"GitHub 반영 완료 ({len(updated)}개 파일) — 1~2분 후 홈페이지에 자동 적용됩니다."
+
+
+def delete_file_from_github(
+    token: str,
+    repo: str,
+    branch: str,
+    rel_path: str,
+    commit_message: str = "chore: 메뉴 사진 삭제",
+) -> tuple[bool, str]:
+    """GitHub Contents API로 단일 파일 삭제."""
+    token = str(token or "").strip() or get_secret("GITHUB_TOKEN", "")
+    if not token:
+        return False, "GitHub 토큰(PAT)이 설정되어 있지 않습니다."
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    api_url = f"https://api.github.com/repos/{repo}/contents/{rel_path}"
+    r_get = requests.get(api_url, headers=headers, params={"ref": branch}, timeout=12)
+    if r_get.status_code == 404:
+        return True, "이미 삭제된 파일입니다."
+    if r_get.status_code != 200:
+        return False, f"조회 실패 (HTTP {r_get.status_code})"
+    sha = r_get.json().get("sha")
+    r_del = requests.delete(
+        api_url,
+        headers=headers,
+        json={"message": commit_message, "sha": sha, "branch": branch},
+        timeout=15,
+    )
+    if r_del.status_code not in (200, 204):
+        return False, f"삭제 실패 (HTTP {r_del.status_code}): {r_del.text[:200]}"
+    return True, f"{rel_path} 삭제 완료"
