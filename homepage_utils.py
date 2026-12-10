@@ -434,6 +434,7 @@ def render_homepage_files(
                     f"{site_url}img/interior.jpg",
                     f"{site_url}img/hall-evening.jpg",
                     f"{site_url}img/hall-daytime.jpg",
+                    f"{site_url}img/family-dining.jpg",
                 ],
                 "telephone": f"+82-{phone.lstrip('0')}" if phone.startswith("0") else phone,
                 "priceRange": "₩₩ (18,000원~20,000원 / 1인분)",
@@ -1556,7 +1557,7 @@ def render_homepage_files(
   <meta property="og:title" content="미금역 가족 외식·한돈인증점 고기집 — {esc_name}" />
   <meta property="og:description" content="공식 한돈인증점 · 아기의자 구비 · 성남사랑상품권(chak)·성남시 아동수당 카드 가맹점 · 주말 12시 오픈" />
   <meta property="og:url" content="{site_url}family-dining.html" />
-  <meta property="og:image" content="{site_url}img/meat-cuts.jpg" />
+  <meta property="og:image" content="{site_url}img/family-dining.jpg" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1599,6 +1600,8 @@ def render_homepage_files(
     .handon-banner img {{ width:58px; height:58px; object-fit:contain; flex-shrink:0; }}
     .handon-banner-title {{ font-family:var(--serif); font-size:1.02rem; font-weight:700; color:var(--ink); }}
     .handon-banner-sub {{ font-size:0.86rem; color:var(--ink-soft); margin-top:2px; }}
+    .hero-photo {{ overflow:hidden; background:var(--bg-warm); aspect-ratio:16/10; margin-bottom:18px; }}
+    .hero-photo img {{ width:100%; height:100%; object-fit:cover; object-position:center 45%; }}
     .photo-row {{ display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }}
     .photo-box {{ overflow:hidden; background:var(--bg-warm); aspect-ratio:4/3; }}
     .photo-box img {{ width:100%; height:100%; object-fit:cover; }}
@@ -1662,6 +1665,10 @@ def render_homepage_files(
           <div class="handon-banner-sub">엄격한 심사를 통과한 100% 국내산 한돈만을 특숙성하여 참숯 화로로 제공합니다.</div>
         </div>
       </div>
+
+      <figure class="hero-photo" style="margin:0 0 18px 0;">
+        <img src="./img/family-dining.jpg" alt="{esc_name} 미금역 매장에서 3대 가족이 한돈과 계란찜·된장국을 즐기는 가족 외식 분위기" width="1400" height="1050" />
+      </figure>
 
       <div class="photo-row">
         <div class="photo-box"><img src="./img/signboard.jpg" alt="{esc_name} 미금역 매장 낮 외관 간판" width="800" height="600" /></div>
