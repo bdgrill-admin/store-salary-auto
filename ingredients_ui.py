@@ -23,6 +23,7 @@ from ingredients_utils import (
     build_sms_links,
     append_order_rows,
     update_order_receiving,
+    delete_order_rows,
 )
 
 # 주방 화이트보드 핵심 상시 품목 (연 25회+ 주력 품목 + 화이트보드 단골 품목 -> 한 화면에 쏙!)
@@ -406,13 +407,15 @@ def render_order_composer(
 def render_receiving_panel(
     db_id: str,
     orders_df: pd.DataFrame,
+    master_df: pd.DataFrame | None = None,
+    ledger_df: pd.DataFrame | None = None,
     show_price: bool = False,
     key_prefix: str = "rcv",
 ):
     """
-    1초 입고 확인 패널:
-    - 평상시(90%): [✅ 이상 없음 · 전체 입고 완료] 1탭으로 끝!
-    - 누락·반품 시에만 [⚠️ 누락·차이 입력]을 펼쳐 해당 품목만 수정.
+    1초 입고 확인 · 취소/삭제 패널:
+    - 평상시: [이상 없음 · 전체 입고 완료] 1탭, 실수 발주는 [발주 취소(삭제)]
+    - 최근 발주 · 입고 이력에서 체크 후 [선택 항목 삭제]로 테스트/오입력 건 즉시 삭제
     """
     if orders_df is None or orders_df.empty:
         st.info("기록된 발주 내역이 없습니다. 발주 후 물건이 도착하면 이곳에서 1탭으로 입고 확인합니다.")
@@ -434,20 +437,34 @@ def render_receiving_panel(
                 )
                 st.caption(summary_chips)
 
-                if st.button(
-                    "이상 없음 · 전체 입고 완료",
-                    type="primary",
-                    key=f"{key_prefix}_okall_{oid}",
-                    width="stretch",
-                ):
-                    updated = df_all.copy()
-                    mask = updated["발주ID"] == oid
-                    updated.loc[mask, "입고상태"] = "입고완료"
-                    updated.loc[mask, "실입고수량"] = updated.loc[mask, "발주수량"]
-                    with st.spinner("저장 중..."):
-                        update_order_receiving(db_id, updated)
-                    st.success(f"{deliv_d} 입고 완료 처리되었습니다.")
-                    st.rerun()
+                b_ok, b_del = st.columns([2.2, 1.0])
+                with b_ok:
+                    if st.button(
+                        "이상 없음 · 전체 입고 완료",
+                        type="primary",
+                        key=f"{key_prefix}_okall_{oid}",
+                        width="stretch",
+                    ):
+                        updated = df_all.copy()
+                        mask = updated["발주ID"] == oid
+                        updated.loc[mask, "입고상태"] = "입고완료"
+                        updated.loc[mask, "실입고수량"] = updated.loc[mask, "발주수량"]
+                        with st.spinner("저장 중..."):
+                            update_order_receiving(db_id, updated)
+                        st.success(f"{deliv_d} 입고 완료 처리되었습니다.")
+                        st.rerun()
+                with b_del:
+                    if st.button(
+                        "발주 취소(삭제)",
+                        key=f"{key_prefix}_cancel_{oid}",
+                        width="stretch",
+                    ):
+                        del_codes = grp["품목코드"].dropna().astype(str).tolist()
+                        keep_df = df_all[df_all["발주ID"] != oid].copy()
+                        with st.spinner("삭제 중..."):
+                            delete_order_rows(db_id, keep_df, del_codes, master_df=master_df, ledger_df=ledger_df)
+                        st.success(f"{deliv_d} 발주 건이 취소(삭제)되었습니다.")
+                        st.rerun()
 
                 # 누락/차이/반품 있을 때만 펼치는 초간단 상세 수정
                 with st.expander("누락 · 수량차이 · 반품 입력", expanded=False):
@@ -482,23 +499,49 @@ def render_receiving_panel(
     else:
         st.success("입고 대기 중인 발주 건이 없습니다.")
 
-    # 최근 이력은 깔끔하게 접어두고 필요할 때만 확인 (화면 군더더기 제거)
+    # 최근 이력 조회 및 선택 삭제 (테스트/오입력 정리용)
     with st.expander("최근 발주 · 입고 이력", expanded=False):
         only_issues = st.checkbox("미입고 · 차이 · 반품 건만 보기", value=False, key=f"{key_prefix}_only_issues")
         hist = df_all.sort_values(["입고예정일", "등록시각"], ascending=[False, False]).copy()
         if only_issues:
             hist = hist[hist["입고상태"].isin(["수량차이", "미입고", "반품"])]
+        hist_head = hist.head(60).copy()
+
         show_cols = ["입고예정일", "발주명", "발주수량", "단위", "입고상태", "실입고수량", "비고"]
         if show_price:
             show_cols.insert(4, "예상금액")
-        if hist.empty:
+
+        if hist_head.empty:
             st.caption("해당 내역이 없습니다.")
         else:
-            st.dataframe(
-                hist[show_cols].head(60),
+            disp_df = hist_head[show_cols].copy()
+            disp_df.insert(0, "삭제", False)
+            edited_hist = st.data_editor(
+                disp_df,
                 hide_index=True,
                 width="stretch",
+                key=f"{key_prefix}_hist_editor",
+                disabled=show_cols,
                 column_config={
+                    "삭제": st.column_config.CheckboxColumn("삭제", width="small"),
                     "예상금액": st.column_config.NumberColumn("예상금액", format="%d원"),
                 },
             )
+            checked_orig_indices = [
+                orig_idx
+                for orig_idx, (_, er) in zip(hist_head.index.tolist(), edited_hist.iterrows())
+                if bool(er["삭제"])
+            ]
+            if checked_orig_indices:
+                if st.button(
+                    f"선택한 {len(checked_orig_indices)}건 삭제",
+                    type="primary",
+                    key=f"{key_prefix}_del_hist_btn",
+                    width="content",
+                ):
+                    del_codes = df_all.loc[checked_orig_indices, "품목코드"].dropna().astype(str).tolist()
+                    keep_df = df_all.drop(index=checked_orig_indices).copy()
+                    with st.spinner("삭제 중..."):
+                        delete_order_rows(db_id, keep_df, del_codes, master_df=master_df, ledger_df=ledger_df)
+                    st.success(f"{len(checked_orig_indices)}건이 삭제되었습니다.")
+                    st.rerun()

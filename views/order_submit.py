@@ -76,6 +76,7 @@ with st.container(horizontal=True, horizontal_alignment="distribute", vertical_a
 bundle = load_ingredients_bundle(db_id)
 master_df = bundle["master"]
 orders_df = bundle["orders"]
+ledger_df = bundle["ledger"]
 
 pending_cnt = int((orders_df["입고상태"] == "발주완료").sum()) if not orders_df.empty else 0
 rcv_label = f"입고 확인 ({pending_cnt})" if pending_cnt > 0 else "입고 확인"
@@ -99,6 +100,8 @@ with tab_rcv:
     render_receiving_panel(
         db_id=db_id,
         orders_df=orders_df,
+        master_df=master_df,
+        ledger_df=ledger_df,
         show_price=False,
         key_prefix="mob_rcv",
     )

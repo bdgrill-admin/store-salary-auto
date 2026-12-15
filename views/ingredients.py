@@ -154,6 +154,8 @@ with tab_rcv:
     render_receiving_panel(
         db_id=db_id,
         orders_df=orders_df,
+        master_df=master_df,
+        ledger_df=ledger_df,
         show_price=True,
         key_prefix=f"adm_rcv_{selected_store}",
     )

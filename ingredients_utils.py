@@ -1011,6 +1011,53 @@ def update_order_receiving(db_id: str, edited_orders_df: pd.DataFrame):
     load_ingredients_bundle.clear()
 
 
+def delete_order_rows(
+    db_id: str,
+    keep_orders_df: pd.DataFrame,
+    deleted_codes: set[str] | list[str] | None = None,
+    master_df: pd.DataFrame | None = None,
+    ledger_df: pd.DataFrame | None = None,
+):
+    """
+    식자재_발주내역에서 선택한 행을 삭제하고, 삭제된 품목의 마스터 최근발주일을
+    남은 발주내역 및 원장히스토리 기준으로 정확히 복원합니다.
+    """
+    update_order_receiving(db_id, keep_orders_df)
+
+    codes = {str(c).strip() for c in (deleted_codes or []) if str(c).strip()}
+    if not codes or master_df is None or master_df.empty:
+        return
+
+    norm_keep = _normalize_orders_df(keep_orders_df)
+    m_copy = master_df.copy()
+    changed = False
+
+    for idx, r in m_copy.iterrows():
+        cd = str(r["품목코드"]).strip()
+        if cd not in codes:
+            continue
+        candidates = []
+        if not norm_keep.empty:
+            sub_o = norm_keep[(norm_keep["품목코드"] == cd) & (norm_keep["입고상태"] != "미입고")]
+            if not sub_o.empty:
+                candidates.extend(sub_o["입고예정일"].dropna().astype(str).tolist())
+        if ledger_df is not None and not ledger_df.empty:
+            sub_l = ledger_df[(ledger_df["품목코드"] == cd) & (ledger_df["수량"] > 0)]
+            if not sub_l.empty:
+                candidates.extend(sub_l["매입일자"].dropna().astype(str).tolist())
+        valid_dates = [d for d in candidates if re.match(r"^\d{4}-\d{2}-\d{2}$", d)]
+        restored = max(valid_dates) if valid_dates else ""
+        if restored != str(r["최근발주일"]).strip():
+            m_copy.at[idx, "최근발주일"] = restored
+            changed = True
+
+    if changed:
+        gc = get_gspread_client()
+        ss = gc.open_by_key(db_id)
+        _write_master_raw(ss, m_copy)
+        load_ingredients_bundle.clear()
+
+
 def upsert_ledger_rows(
     db_id: str,
     new_ledger_df: pd.DataFrame,
