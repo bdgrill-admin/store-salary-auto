@@ -234,15 +234,26 @@ def save_store_settings(db_id: str, new_cfg: dict):
     gc = get_gspread_client()
     ss = gc.open_by_key(db_id)
     titles = [ws.title.strip() for ws in ss.worksheets()]
+    merged = {}
     if "환경설정" in titles:
         ws = ss.worksheet("환경설정")
+        try:
+            old_rows = ws.get("A:C")
+            for r in old_rows[1:]:
+                if len(r) >= 2 and str(r[0]).strip():
+                    merged[str(r[0]).strip()] = str(r[1]).strip()
+        except Exception:
+            pass
         ws.clear()
     else:
         ws = ss.add_worksheet(title="환경설정", rows=100, cols=4)
 
+    for k, v in new_cfg.items():
+        merged[str(k)] = str(v)
+
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     rows = [["설정키", "설정값", "최종수정일시"]]
-    for k, v in new_cfg.items():
+    for k, v in merged.items():
         rows.append([str(k), str(v), now_str])
 
     ws.update(range_name="A1", values=rows, value_input_option="RAW")

@@ -418,7 +418,8 @@ with st.form("settings_main_form"):
         if not in_mgr_pin.strip() or not in_admin_pwd.strip():
             st.error("비밀번호는 비워둘 수 없습니다.")
         else:
-            updated_cfg = {
+            updated_cfg = dict(current_cfg)
+            updated_cfg.update({
                 "manager_pin": in_mgr_pin.strip(),
                 "admin_password": in_admin_pwd.strip(),
                 "allow_mgr_payroll": "TRUE" if in_allow_mgr_payroll else "FALSE",
@@ -479,7 +480,7 @@ with st.form("settings_main_form"):
                 "receipt_paper_need_order": current_cfg.get("receipt_paper_need_order", "FALSE"),
                 "receipt_paper_last_alert_at": current_cfg.get("receipt_paper_last_alert_at", ""),
                 "receipt_paper_last_alert_sales": current_cfg.get("receipt_paper_last_alert_sales", "0"),
-            }
+            })
             with st.spinner("구글 시트 '환경설정' 탭에 저장 중..."):
                 save_store_settings(store_cfg["db_id"], updated_cfg)
                 st.cache_data.clear()
