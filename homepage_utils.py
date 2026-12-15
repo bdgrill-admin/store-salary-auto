@@ -66,6 +66,19 @@ def menu_photo_slug(menu_name: str) -> str:
     return f"menu-{h}"
 
 
+_MENU_FILENAME_ALIASES = {
+    "삼겹목살세트": "특숙성삼겹세트",
+    "특수세트": "특수모듬세트",
+    "특수부위세트": "특수모듬세트",
+    "돼지갈비": "양념갈비",
+    "수제양념갈비": "양념갈비",
+    "멜젓볶음밥": "제주젓갈볶음밥",
+    "젓갈볶음밥": "제주젓갈볶음밥",
+    "명태회비빔국수": "명태회비빔막국수",
+    "시골동치미국수": "시골동치미막국수",
+}
+
+
 def match_filename_to_menu(filename: str, menu_names: list[str]) -> str | None:
     """업로드된 파일명(확장자 제외)을 현재 차림표 메뉴명 목록과 자동 매칭."""
     stem = os.path.splitext(os.path.basename(str(filename or "")))[0].strip()
@@ -74,6 +87,14 @@ def match_filename_to_menu(filename: str, menu_names: list[str]) -> str | None:
 
     norm_full = _norm_menu_key(stem)
     norm_base = _norm_menu_key(_strip_paren(stem))
+
+    # 0) 별칭 사전 매핑 (예: 삼겹목살세트 → 특숙성삼겹세트, 멜젓볶음밥 → 제주젓갈볶음밥)
+    alias_target = _MENU_FILENAME_ALIASES.get(norm_base) or _MENU_FILENAME_ALIASES.get(norm_full)
+    if alias_target:
+        norm_alias = _norm_menu_key(alias_target)
+        for nm in menu_names:
+            if _norm_menu_key(_strip_paren(nm)) == norm_alias or norm_alias in _norm_menu_key(nm):
+                return nm
 
     # 1) 전체 정규화 완전 일치
     for nm in menu_names:
