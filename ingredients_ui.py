@@ -87,13 +87,13 @@ def _render_sms_action_buttons(phone: str, sms_text: str):
                style="flex:1 1 155px; text-align:center; text-decoration:none;
                       background:#059669; color:#FFFFFF; font-weight:800; font-size:0.93rem;
                       padding:0.68rem 0.8rem; border-radius:10px; display:inline-block;">
-                📱 아이폰 문자 보내기
+                아이폰 문자 보내기
             </a>
             <a href="{android_url}"
                style="flex:1 1 155px; text-align:center; text-decoration:none;
                       background:#2563EB; color:#FFFFFF; font-weight:800; font-size:0.93rem;
                       padding:0.68rem 0.8rem; border-radius:10px; display:inline-block;">
-                📱 갤럭시 문자 보내기
+                갤럭시 문자 보내기
             </a>
         </div>
         <div style="font-size:0.76rem; color:#64748B; margin-bottom:6px;">
@@ -188,11 +188,11 @@ def render_order_composer(
         # 1. 초슬림 1줄 설정바 (평소엔 건드릴 필요 없음 — 필요할 때만 팝오버 클릭)
         # -----------------------------------------------------------------
         with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
-            warn_sun = " ⚠️일요일 휴무" if delivery_date.weekday() == 6 else ""
+            warn_sun = " (일요일 휴무)" if delivery_date.weekday() == 6 else ""
             st.markdown(
-                f"**📅 {format_kor_date(delivery_date)} 입고**{warn_sun} &nbsp;·&nbsp; `{ordered_by}`"
+                f"**{format_kor_date(delivery_date)} 입고**{warn_sun} &nbsp;·&nbsp; `{ordered_by}`"
             )
-            with st.popover("⚙️ 날짜·발주자", width="content"):
+            with st.popover("날짜·발주자", width="content"):
                 st.date_input(
                     "입고 예정일",
                     key=deliv_key,
@@ -207,12 +207,9 @@ def render_order_composer(
         last_saved = st.session_state.get(saved_key)
         if last_saved:
             with st.container(border=True):
-                st.success(
-                    f"저장 완료 ({last_saved['count']}품목) — 아래 버튼 눌러 문자만 보내면 끝!",
-                    icon=":material/check_circle:",
-                )
+                st.success(f"저장 완료 ({last_saved['count']}품목) — 아래 버튼으로 문자를 보내세요.")
                 _render_sms_action_buttons(supplier_phone, last_saved["sms_text"])
-                with st.expander("📋 문자 내용 확인 / 복사", expanded=False):
+                with st.expander("문자 내용 확인 / 복사", expanded=False):
                     st.code(last_saved["sms_text"], language=None)
                 st.button("새 발주 시작", key=f"{key_prefix}_reset_saved", width="stretch", on_click=_reset_saved)
 
@@ -224,7 +221,7 @@ def render_order_composer(
             est_total = sum(int(x["qty"]) * int(x.get("price", 0)) for x in cart_list)
             with st.container(border=True, key=f"{key_prefix}_cart_box"):
                 with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
-                    hdr_txt = f"**🛒 발주 목록 ({len(cart_list)}종)**"
+                    hdr_txt = f"**발주 목록 ({len(cart_list)}종)**"
                     if show_price and est_total > 0:
                         hdr_txt += f" &nbsp;·&nbsp; 약 {est_total:,}원"
                     st.markdown(hdr_txt)
@@ -278,7 +275,7 @@ def render_order_composer(
                 )
 
                 if st.button(
-                    f"✅ 발주 저장 & 문자 준비 ({len(cart_list)}종)",
+                    f"발주 저장 & 문자 준비 ({len(cart_list)}종)",
                     type="primary",
                     key=f"{key_prefix}_submit_order",
                     width="stretch",
@@ -296,7 +293,7 @@ def render_order_composer(
                         )
                     if send_tg and app_cfg:
                         tg_msg = (
-                            f"📦 [{store_title} 해담썬 발주]\n"
+                            f"[{store_title} 해담썬 발주]\n"
                             f"• 입고: {format_kor_date(delivery_date)} ({ordered_by})\n"
                             f"• {len(cart_list)}종 / 약 {saved_est:,}원\n"
                             + "\n".join(f"- {x['name']} {x['qty']}{x['unit']}" for x in cart_list)
@@ -319,7 +316,7 @@ def render_order_composer(
         # -----------------------------------------------------------------
         # 4. 초간편 카테고리 탭 (5개) + 검색/즉시직접담기
         # -----------------------------------------------------------------
-        cat_tabs = ["⭐ 자주주문", "🥬 채소", "🥚 계란·반찬", "🧂 양념", "🧴 소모품"]
+        cat_tabs = ["자주주문", "채소", "계란·반찬", "양념", "소모품"]
         sel_cat = st.segmented_control(
             "카테고리",
             options=cat_tabs,
@@ -330,7 +327,7 @@ def render_order_composer(
 
         search_q = st.text_input(
             "검색",
-            placeholder="🔍 빠른 검색 또는 직접 추가 (예: 홀마늘, 소사나, 상추 5천원)",
+            placeholder="품목 검색 또는 직접 입력 (예: 홀마늘, 소사나, 상추 5천원)",
             label_visibility="collapsed",
             key=f"{key_prefix}_search",
         ).strip()
@@ -343,18 +340,18 @@ def render_order_composer(
                 | rec_df["원장품목명"].str.lower().str.contains(q_low, na=False)
                 | rec_df["메모"].str.lower().str.contains(q_low, na=False)
             ].sort_values("연간발주횟수", ascending=False)
-        elif sel_cat == "⭐ 자주주문":
-            # 먼저 연간 발주 상위 핵심 품목(25회+) + 화이트보드 단골을 뽑아 1화면(24종)에 고정 -> 그 안에서 오늘 추천(🔥)을 앞으로!
+        elif sel_cat == "자주주문":
+            # 먼저 연간 발주 상위 핵심 품목(25회+) + 화이트보드 단골을 뽑아 1화면(24종)에 고정 -> 그 안에서 오늘 추천(★)을 앞으로!
             core_pool = rec_df[
                 (rec_df["연간발주횟수"] >= CORE_FREQUENT_MIN_ORDERS)
                 | (rec_df["품목코드"].isin(CORE_PINNED_CODES))
             ].sort_values("연간발주횟수", ascending=False).head(24)
             view_df = core_pool.sort_values(by=["추천여부", "연간발주횟수"], ascending=[False, False])
-        elif sel_cat == "🥬 채소":
+        elif sel_cat == "채소":
             view_df = rec_df[rec_df["카테고리"] == "신선·채소"].sort_values("연간발주횟수", ascending=False)
-        elif sel_cat == "🥚 계란·반찬":
+        elif sel_cat == "계란·반찬":
             view_df = rec_df[rec_df["카테고리"] == "계란·쌀·반찬"].sort_values("연간발주횟수", ascending=False)
-        elif sel_cat == "🧂 양념":
+        elif sel_cat == "양념":
             view_df = rec_df[rec_df["카테고리"] == "양념·소스·육수"].sort_values("연간발주횟수", ascending=False)
         else:
             view_df = rec_df[rec_df["카테고리"] == "세제·소모품"].sort_values("연간발주횟수", ascending=False)
@@ -362,7 +359,7 @@ def render_order_composer(
         # 검색어에 딱 맞는 품목이 없어도 1탭으로 수기 추가 가능!
         if search_q:
             st.button(
-                f"➕ '{search_q}' 그대로 발주 목록에 추가",
+                f"+ '{search_q}' 발주 목록에 추가",
                 key=f"{key_prefix}_quick_custom",
                 width="stretch",
                 on_click=_add_custom,
@@ -370,11 +367,11 @@ def render_order_composer(
             )
 
         # -----------------------------------------------------------------
-        # 5. 3열 타일 키패드 (1탭으로 담기/빼기 · 🔥 = 오늘 주기 도달 추천)
+        # 5. 3열 타일 키패드 (1탭으로 담기/빼기 · ★ = 오늘 주기 도달 추천)
         # -----------------------------------------------------------------
-        st.caption("눌러서 담기/빼기 · 🔥 = 시킬 때 된 품목 (수량 변경은 위 발주 목록에서 −/＋)")
+        st.caption("눌러서 담기/빼기 · ★ 시킬 때 된 품목 (수량 변경은 위 목록에서 −/＋)")
         if view_df.empty:
-            st.caption("검색 결과가 없습니다. 위 [➕ 그대로 발주 목록에 추가] 버튼을 눌러 바로 담으세요.")
+            st.caption("검색 결과가 없습니다. 위 [+ 발주 목록에 추가] 버튼으로 바로 담으세요.")
         else:
             with st.container(horizontal=True, key=f"{key_prefix}_tile_grid"):
                 for _, row in view_df.iterrows():
@@ -391,7 +388,7 @@ def render_order_composer(
                         lbl = f"✓ {name} {cur_q}{unit}"
                         btn_type = "primary"
                     else:
-                        prefix = "🔥 " if is_due else ""
+                        prefix = "★ " if is_due else ""
                         lbl = f"{prefix}{name} {def_qty}{unit}"
                         btn_type = "secondary"
 
@@ -429,7 +426,7 @@ def render_receiving_panel(
             with st.container(border=True):
                 est_amt = int(grp["예상금액"].sum())
                 p_str = f" · 약 {est_amt:,}원" if (show_price and est_amt > 0) else ""
-                st.markdown(f"**🚚 {deliv_d} 입고 건** (`{len(grp)}종`{p_str})")
+                st.markdown(f"**{deliv_d} 입고 건** (`{len(grp)}종`{p_str})")
 
                 # 품목 요약 한 줄로 깔끔하게 확인
                 summary_chips = " · ".join(
@@ -438,7 +435,7 @@ def render_receiving_panel(
                 st.caption(summary_chips)
 
                 if st.button(
-                    "✅ 이상 없음 · 전체 입고 완료",
+                    "이상 없음 · 전체 입고 완료",
                     type="primary",
                     key=f"{key_prefix}_okall_{oid}",
                     width="stretch",
@@ -449,11 +446,11 @@ def render_receiving_panel(
                     updated.loc[mask, "실입고수량"] = updated.loc[mask, "발주수량"]
                     with st.spinner("저장 중..."):
                         update_order_receiving(db_id, updated)
-                    st.success(f"{deliv_d} 입고 완료 처리되었습니다!")
+                    st.success(f"{deliv_d} 입고 완료 처리되었습니다.")
                     st.rerun()
 
                 # 누락/차이/반품 있을 때만 펼치는 초간단 상세 수정
-                with st.expander("⚠️ 누락 · 수량차이 · 반품이 있어요", expanded=False):
+                with st.expander("누락 · 수량차이 · 반품 입력", expanded=False):
                     edit_cols = ["발주명", "발주수량", "단위", "입고상태", "실입고수량", "비고"]
                     edited_sub = st.data_editor(
                         grp[edit_cols].copy(),
@@ -469,7 +466,7 @@ def render_receiving_panel(
                             "비고": st.column_config.TextColumn("메모", width="medium"),
                         },
                     )
-                    if st.button("💾 검수 수정 저장", key=f"{key_prefix}_save_{oid}", width="stretch"):
+                    if st.button("검수 수정 저장", key=f"{key_prefix}_save_{oid}", width="stretch"):
                         updated = df_all.copy()
                         for orig_idx, (_, new_row) in zip(grp.index.tolist(), edited_sub.iterrows()):
                             st_val = str(new_row["입고상태"])
@@ -483,10 +480,10 @@ def render_receiving_panel(
                         st.success("검수 내역이 저장되었습니다.")
                         st.rerun()
     else:
-        st.success("입고 대기 중인 발주 건이 없습니다.", icon=":material/check_circle:")
+        st.success("입고 대기 중인 발주 건이 없습니다.")
 
     # 최근 이력은 깔끔하게 접어두고 필요할 때만 확인 (화면 군더더기 제거)
-    with st.expander("📋 최근 발주 · 입고 이력 보기", expanded=False):
+    with st.expander("최근 발주 · 입고 이력", expanded=False):
         only_issues = st.checkbox("미입고 · 차이 · 반품 건만 보기", value=False, key=f"{key_prefix}_only_issues")
         hist = df_all.sort_values(["입고예정일", "등록시각"], ascending=[False, False]).copy()
         if only_issues:

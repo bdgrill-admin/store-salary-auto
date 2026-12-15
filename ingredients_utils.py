@@ -326,10 +326,10 @@ def compute_reorder_recommendations(
         # 정기 품목(연 5회 이상) 중에서 주기 도달 시 추천 배지 부여
         if freq >= 5 and cyc > 0 and elapsed >= 1:
             if ratio >= 1.0:
-                badge_list.append("🔥 추천")
+                badge_list.append("추천")
                 is_due_list.append(True)
             elif ratio >= 0.8:
-                badge_list.append("⏰ 곧필요")
+                badge_list.append("곧필요")
                 is_due_list.append(True)
             else:
                 badge_list.append("")
@@ -572,7 +572,7 @@ def parse_haedamsun_pdf(pdf_bytes: bytes, supplier: str = DEFAULT_SUPPLIER) -> d
                 "품목건수": int(len(grp)),
                 "총수량": q_sum,
                 "매입액": a_sum,
-                "검증": "✅ 일치" if m_ok else "⚠️ 확인",
+                "검증": "일치" if m_ok else "확인",
             })
 
     dates = sorted(items_df["매입일자"].unique().tolist()) if not items_df.empty else []
@@ -691,7 +691,7 @@ def detect_price_changes(
         kname = str(grp["발주명"].iloc[-1])
         cat = str(grp["카테고리"].iloc[-1])
         alerts.append({
-            "상태": "🔺 인상" if last_p > prev_p else "🔽 인하",
+            "상태": "인상" if last_p > prev_p else "인하",
             "발주명": kname if kname != "(미등록)" else erp_name[:22],
             "카테고리": cat,
             "원장품목명": erp_name,
@@ -775,16 +775,16 @@ def reconcile_orders_with_ledger(
 
         if ov and lv:
             if b_qty == r_qty:
-                verdict = "✅ 일치"
+                verdict = "일치"
                 ok_cnt += 1
             else:
-                verdict = "⚠️ 수량불일치"
+                verdict = "수량불일치"
                 diff_cnt += 1
         elif lv and not ov:
-            verdict = "🚨 미발주 청구"
+            verdict = "미발주 청구"
             diff_cnt += 1
         else:
-            verdict = "ℹ️ 원장 미청구"
+            verdict = "원장 미청구"
             diff_cnt += 1
 
         comp_rows.append({

@@ -66,10 +66,10 @@ supplier_phone = str(app_cfg.get("haedamsun_phone") or DEFAULT_SUPPLIER_PHONE).s
 # 초슬림 1줄 헤더
 with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
     st.markdown(
-        f"<div style='font-size:1.18rem; font-weight:800; color:#0F172A;'>📦 {store_title} · {DEFAULT_SUPPLIER}</div>",
+        f"<div style='font-size:1.15rem; font-weight:800; color:#0F172A;'>{store_title} · {DEFAULT_SUPPLIER}</div>",
         unsafe_allow_html=True,
     )
-    if st.button("🔄", key="mob_ord_refresh", help="새로고침", width="content"):
+    if st.button("새로고침", key="mob_ord_refresh", width="content"):
         load_ingredients_bundle.clear()
         st.rerun()
 
@@ -78,9 +78,9 @@ master_df = bundle["master"]
 orders_df = bundle["orders"]
 
 pending_cnt = int((orders_df["입고상태"] == "발주완료").sum()) if not orders_df.empty else 0
-rcv_label = f"📦 입고 확인 ({pending_cnt})" if pending_cnt > 0 else "📦 입고 확인"
+rcv_label = f"입고 확인 ({pending_cnt})" if pending_cnt > 0 else "입고 확인"
 
-tab_order, tab_rcv = st.tabs(["📝 발주하기", rcv_label])
+tab_order, tab_rcv = st.tabs(["발주하기", rcv_label])
 
 with tab_order:
     render_order_composer(
