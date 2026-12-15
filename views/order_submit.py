@@ -1,8 +1,7 @@
 """
 ================================================================================
 [파일명] views/order_submit.py
-[역할] 점장/주방 전용 모바일 식자재 원클릭 발주 · 입고 검수 페이지
-       접속 경로: ?order=분당그릴 (사이드바 숨김, 모바일 최적화 레이아웃)
+[역할] 점장/주방 전용 초간편 모바일 식자재 발주 · 입고 확인 페이지 (?order=분당그릴)
 ================================================================================
 """
 
@@ -14,25 +13,20 @@ from ui_styles import apply_base_theme
 from ingredients_utils import (
     DEFAULT_SUPPLIER,
     DEFAULT_SUPPLIER_PHONE,
-    DEFAULT_SUPPLIER_CONTACT,
     load_ingredients_bundle,
 )
 from ingredients_ui import render_order_composer, render_receiving_panel
 
-apply_base_theme(max_width=760)
+apply_base_theme(max_width=680)
 st.markdown(
     """
     <style>
         [data-testid="stSidebar"], [data-testid="collapsedControl"] { display: none !important; }
         .block-container, div[data-testid="stMainBlockContainer"] {
-            padding-top: 1.2rem !important;
-            padding-left: 0.9rem !important;
-            padding-right: 0.9rem !important;
-        }
-        .stButton button {
-            min-height: 2.55rem !important;
-            font-weight: 700 !important;
-            white-space: nowrap !important;
+            padding-top: 0.9rem !important;
+            padding-bottom: 2rem !important;
+            padding-left: 0.75rem !important;
+            padding-right: 0.75rem !important;
         }
     </style>
     """,
@@ -49,7 +43,7 @@ if raw_store_param and raw_store_param.lower() not in ("1", "true", "default"):
         if decoded in all_stores_map:
             store_name = decoded
     if store_name not in all_stores_map:
-        st.error(f"등록되지 않은 매장('{raw_store_param}')의 식자재 발주 링크입니다.")
+        st.error(f"등록되지 않은 매장('{raw_store_param}')입니다.")
         st.stop()
     store_info = all_stores_map[store_name]
 else:
@@ -69,24 +63,13 @@ app_cfg = load_store_settings(db_id, store_name)
 store_title = str(app_cfg.get("store_title") or store_name).strip()
 supplier_phone = str(app_cfg.get("haedamsun_phone") or DEFAULT_SUPPLIER_PHONE).strip()
 
-# 상단 히어로 배너
-h1, h2 = st.columns([3.2, 1.0], vertical_alignment="center")
-with h1:
+# 초슬림 1줄 헤더
+with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
     st.markdown(
-        f"""
-        <div style="padding:0.1rem 0 0.2rem 0;">
-            <div style="font-size:1.35rem; font-weight:800; color:#0F172A; letter-spacing:-0.02em;">
-                📦 {store_title} 식자재 발주
-            </div>
-            <div style="font-size:0.84rem; color:#475569; margin-top:2px;">
-                거래처: <b>{DEFAULT_SUPPLIER}</b> ({DEFAULT_SUPPLIER_CONTACT} · {supplier_phone})
-            </div>
-        </div>
-        """,
+        f"<div style='font-size:1.18rem; font-weight:800; color:#0F172A;'>📦 {store_title} · {DEFAULT_SUPPLIER}</div>",
         unsafe_allow_html=True,
     )
-with h2:
-    if st.button("새로고침", icon=":material/refresh:", key="mob_ord_refresh", width="stretch"):
+    if st.button("🔄", key="mob_ord_refresh", help="새로고침", width="content"):
         load_ingredients_bundle.clear()
         st.rerun()
 
@@ -95,9 +78,9 @@ master_df = bundle["master"]
 orders_df = bundle["orders"]
 
 pending_cnt = int((orders_df["입고상태"] == "발주완료").sum()) if not orders_df.empty else 0
-rcv_label = f"📦 입고 검수 ({pending_cnt}건 대기)" if pending_cnt > 0 else "📦 입고 검수"
+rcv_label = f"📦 입고 확인 ({pending_cnt})" if pending_cnt > 0 else "📦 입고 확인"
 
-tab_order, tab_rcv = st.tabs(["📝 오늘 발주하기", rcv_label])
+tab_order, tab_rcv = st.tabs(["📝 발주하기", rcv_label])
 
 with tab_order:
     render_order_composer(
