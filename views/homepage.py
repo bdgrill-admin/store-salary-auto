@@ -134,7 +134,7 @@ with tab_edit:
             if nm in def_map:
                 updated_df.at[idx, "설명"] = def_map[nm]
             elif "특수모듬" in nm:
-                updated_df.at[idx, "설명"] = def_map.get("특수모듬세트(가브리+갈매기+늑간살)", r["설명"])
+                updated_df.at[idx, "설명"] = def_map.get("특수모듬세트(가브리+갈매기+갈비사잇살)", r["설명"])
         save_homepage_menu(store_cfg["db_id"], updated_df)
         st.cache_data.clear()
         st.success("구글 시트('홈페이지_메뉴')에 최신 추천 한 줄 설명이 반영되었습니다!")
