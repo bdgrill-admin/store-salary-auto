@@ -197,35 +197,42 @@ def render_ingredients_settlement_tab(db_id: str, store_name: str):
                 view_a = view_a[(view_a["변동률(%)"] > 0) & (view_a["카테고리"] != "신선·채소")]
             elif alert_mode == "전체 인상":
                 view_a = view_a[view_a["변동률(%)"] > 0]
+            if view_a.empty:
+                st.caption("해당 조건의 단가 변동 품목이 없습니다.")
+            else:
+                st.dataframe(
+                    view_a[["발주명", "카테고리", "직전단가", "최근단가", "변동률(%)", "최근일자", "발주횟수"]],
+                    hide_index=True,
+                    width="stretch",
+                    height=270,
+                    column_config={
+                        "직전단가": st.column_config.NumberColumn("직전", format="%d원"),
+                        "최근단가": st.column_config.NumberColumn("최근", format="%d원"),
+                        "변동률(%)": st.column_config.NumberColumn("변동률", format="%+.1f%%"),
+                    },
+                )
+
+        # 월별 해담썬 매입 요약표 (그래프 제거 · 접이식 표)
+        with st.expander(f"월별 해담썬 매입 합계표 ({m_cnt}개월)", expanded=False):
+            m_tbl = (
+                matched_l.groupby("정산월", as_index=False)
+                .agg(
+                    배송일수=("매입일자", "nunique"),
+                    품목건수=("원장품목명", "count"),
+                    매입액=("금액", "sum"),
+                )
+                .sort_values("정산월", ascending=False)
+            )
             st.dataframe(
-                view_a[["발주명", "카테고리", "직전단가", "최근단가", "변동률(%)", "최근일자", "발주횟수"]],
+                m_tbl,
                 hide_index=True,
                 width="stretch",
                 column_config={
-                    "직전단가": st.column_config.NumberColumn("직전", format="%d원"),
-                    "최근단가": st.column_config.NumberColumn("최근", format="%d원"),
-                    "변동률(%)": st.column_config.NumberColumn("변동률", format="%+.1f%%"),
+                    "배송일수": st.column_config.NumberColumn("배송일", format="%d일"),
+                    "품목건수": st.column_config.NumberColumn("건수", format="%d건"),
+                    "매입액": st.column_config.NumberColumn("매입합계", format="%d원"),
                 },
             )
-
-        # 월별 매입 추이 & 품목별 단가 추이 (가로 2단)
-        ch1, ch2 = st.columns([1.0, 1.0])
-        with ch1:
-            st.markdown("#### 월별 매입 추이")
-            m_chart = matched_l.groupby("정산월", as_index=False)["금액"].sum().sort_values("정산월").set_index("정산월")
-            st.bar_chart(m_chart["금액"], height=220)
-        with ch2:
-            st.markdown("#### 품목별 단가 추이")
-            pos_l = matched_l[(matched_l["수량"] > 0) & (matched_l["단가"] > 0)].copy()
-            sku_opts = [
-                s
-                for s in pos_l.groupby("발주명")["금액"].sum().sort_values(ascending=False).index.tolist()
-                if s != "(미등록)"
-            ]
-            if sku_opts:
-                sel_sku = st.selectbox("품목", sku_opts, index=0, label_visibility="collapsed", key="st_ing_sku_trend")
-                sub_sku = pos_l[pos_l["발주명"] == sel_sku].sort_values("매입일자")
-                st.line_chart(sub_sku.groupby("매입일자")["단가"].last(), height=178)
 
     # ------------------------------------------------------------------
     # 3. 텔레그램 발주 · 입고 변동 이력 조회 / 선택 삭제
