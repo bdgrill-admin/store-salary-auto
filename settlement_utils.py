@@ -28,9 +28,15 @@ TAB_ITEMS = "월말정산_항목"
 TAB_ENTRIES = "월말정산_내역"
 TAB_MISC = "월말정산_기타"
 TAB_MEAT = "월말정산_고기원가"
+TAB_LEDGER_LOG = "원장수집_이력"
+TAB_VENDOR_LEDGER = "매입원장_히스토리"
+
+DEFAULT_LEDGER_EMAIL = "bdgrill0524@gmail.com"
+LEDGER_PARSER_TYPES = ["미사용", "해담썬PDF", "범용AI"]
 
 ITEMS_HEADERS = [
-    "항목명", "대분류", "결제방식", "부분합계그룹", "납부일메모", "키워드", "기본금액", "정렬순서", "사용여부"
+    "항목명", "대분류", "결제방식", "부분합계그룹", "납부일메모", "키워드", "기본금액", "정렬순서", "사용여부",
+    "담당자명", "문자수신번호", "메일식별키워드", "원장파서유형",
 ]
 ENTRIES_HEADERS = [
     "정산월", "항목명", "대분류", "결제방식", "부분합계그룹", "금액", "횟수", "결제완료", "메모"
@@ -40,6 +46,9 @@ MISC_HEADERS = [
 ]
 MEAT_HEADERS = [
     "정산월", "부위명", "kg단가", "총량(kg)"
+]
+LEDGER_LOG_HEADERS = [
+    "수집시각", "정산월", "거래처", "파일명", "건수", "원장합계", "입금기록액", "차액", "대조상태", "원본링크", "비고"
 ]
 
 # 부위별 1인분 판매 기준 (원가변동 계산용)
@@ -118,7 +127,53 @@ def get_default_items_df() -> pd.DataFrame:
         ("광고비(주선호)", "변동매입", "선결제/수시", "기타매입", "수시", "주선호", 0, 550, "TRUE"),
         ("고기파지(백남호)", "변동매입", "선결제/수시", "기타매입", "수시", "백남호,고기파지", 0, 560, "TRUE"),
     ]
-    return pd.DataFrame(rows, columns=ITEMS_HEADERS)
+    _vendor_defaults = {
+        "식자재": ("김태성", "010-3299-9461", "해담썬,haedamsun,매출처원장", "해담썬PDF"),
+        "몬트락": ("", "", "몬트락,montrak", "범용AI"),
+        "하람": ("", "", "하람,haram", "범용AI"),
+        "도원에프엔비": ("", "", "도원에프엔비,도원F&B,도원", "범용AI"),
+        "주류": ("", "", "주류,종합주류", "범용AI"),
+        "음료": ("", "", "음료,코카콜라,롯데칠성", "범용AI"),
+    }
+    full_rows = [
+        (*r, *_vendor_defaults.get(r[0], ("", "", "", "미사용")))
+        for r in rows
+    ]
+    return pd.DataFrame(full_rows, columns=ITEMS_HEADERS)
+
+
+def build_vendor_ledger_sms(
+    store_name: str,
+    ym: str,
+    vendor_label: str,
+    contact_name: str = "",
+    paid_amount: int = 0,
+    reply_email: str = DEFAULT_LEDGER_EMAIL,
+    mode: str = "paid_and_request",
+) -> str:
+    """거래처 입금확인 + 당월 거래원장 이메일 요청 표준 문자 문구 생성."""
+    kor_ym = ym_to_kor(ym)
+    m = re.match(r"^(\d{2})\.(\d{2})$", normalize_ym(ym))
+    short_m = f"{int(m.group(2))}월" if m else kor_ym
+    tag = f"[{store_name} {short_m}]"
+    greet = f"안녕하세요, {store_name}입니다."
+    if contact_name:
+        greet = f"안녕하세요 {contact_name} 담당자님, {store_name}입니다."
+
+    email_clean = (reply_email or DEFAULT_LEDGER_EMAIL).strip()
+    if mode == "request_only" or paid_amount <= 0:
+        return (
+            f"{greet}\n"
+            f"{kor_ym} 정산 확인을 위해 당월 거래원장(PDF/엑셀)을 아래 이메일로 회신 부탁드립니다.\n"
+            f"• 이메일: {email_clean}\n"
+            f"• 메일 제목에 '{tag}'을 넣어주시면 빠르게 확인하겠습니다. 감사합니다!"
+        )
+    return (
+        f"{greet}\n"
+        f"{kor_ym} {vendor_label} 대금 {int(paid_amount):,}원 입금 완료했습니다.\n"
+        f"당월 거래원장(PDF/엑셀)을 {email_clean} 으로 보내주시면 감사하겠습니다.\n"
+        f"(메일 제목에 '{tag}'을 넣어주시면 바로 확인하겠습니다!)"
+    )
 
 
 # =========================================================================
@@ -240,6 +295,7 @@ def load_settlement_bundle(db_id: str) -> dict:
         "entries": pd.DataFrame(columns=ENTRIES_HEADERS),
         "misc": pd.DataFrame(columns=MISC_HEADERS),
         "meat": pd.DataFrame(columns=MEAT_HEADERS),
+        "ledger_logs": pd.DataFrame(columns=LEDGER_LOG_HEADERS),
         "has_tabs": False,
     }
     if not db_id:
@@ -254,6 +310,7 @@ def load_settlement_bundle(db_id: str) -> dict:
             (TAB_ENTRIES, "entries", ENTRIES_HEADERS),
             (TAB_MISC, "misc", MISC_HEADERS),
             (TAB_MEAT, "meat", MEAT_HEADERS),
+            (TAB_LEDGER_LOG, "ledger_logs", LEDGER_LOG_HEADERS),
         ]
         ranges = []
         active_targets = []
@@ -275,6 +332,16 @@ def load_settlement_bundle(db_id: str) -> dict:
                     df["기본금액"] = df["기본금액"].apply(clean_int)
                     df["정렬순서"] = df["정렬순서"].apply(clean_int)
                     df["사용여부"] = df["사용여부"].astype(str).str.upper().replace({"": "TRUE"})
+                    for col_opt in ("담당자명", "문자수신번호", "메일식별키워드", "원장파서유형"):
+                        if col_opt not in df.columns:
+                            df[col_opt] = ""
+                        df[col_opt] = df[col_opt].fillna("").astype(str).str.strip()
+                    df["원장파서유형"] = df["원장파서유형"].replace({"": "미사용"})
+                    # 기존 9컬럼 시트 하위 호환: '식자재' 항목의 파서/키워드 기본값 자동 보완
+                    food_mask = df["항목명"].astype(str).str.strip() == "식자재"
+                    if food_mask.any():
+                        df.loc[food_mask & (df["메일식별키워드"] == ""), "메일식별키워드"] = "해담썬,haedamsun,매출처원장"
+                        df.loc[food_mask & (df["원장파서유형"] == "미사용"), "원장파서유형"] = "해담썬PDF"
                     result["items"] = df
             elif key == "entries":
                 if not df.empty:
@@ -294,6 +361,14 @@ def load_settlement_bundle(db_id: str) -> dict:
                     df["kg단가"] = df["kg단가"].apply(clean_int)
                     df["총량(kg)"] = df["총량(kg)"].apply(clean_float)
                 result["meat"] = df
+            elif key == "ledger_logs":
+                if not df.empty:
+                    df["정산월"] = df["정산월"].apply(normalize_ym)
+                    df["건수"] = df["건수"].apply(clean_int)
+                    df["원장합계"] = df["원장합계"].apply(clean_int)
+                    df["입금기록액"] = df["입금기록액"].apply(clean_int)
+                    df["차액"] = df["차액"].apply(clean_int)
+                result["ledger_logs"] = df
     except Exception:
         pass
 
@@ -319,8 +394,8 @@ def _ensure_and_write_tab(ss, tab_name: str, headers: list[str], df: pd.DataFram
     if tab_name in titles:
         ws = ss.worksheet(tab_name)
         ws.clear()
-        if ws.row_count < len(rows) + 20:
-            ws.resize(rows=len(rows) + 50, cols=max(len(headers), ws.col_count))
+        if ws.row_count < len(rows) + 20 or ws.col_count < len(headers):
+            ws.resize(rows=max(ws.row_count, len(rows) + 50), cols=max(len(headers), ws.col_count))
     else:
         ws = ss.add_worksheet(title=tab_name, rows=max(len(rows) + 50, 200), cols=len(headers))
 

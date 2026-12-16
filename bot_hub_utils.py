@@ -87,6 +87,8 @@ COMMAND_LABELS = {
     "RESTART_ALL": "전체 상시 봇 재시작",
     "SYNC_CONFIG": "봇 설정(ON/OFF) 즉시 반영",
     "PING": "미니 PC 생존 · 버전 점검",
+    "SEND_VENDOR_SMS": "거래처 입금확인 · 거래원장 요청 문자 발송",
+    "CHECK_LEDGER_EMAIL": "거래원장 이메일 즉시 수집 · 대조",
 }
 
 DEFAULT_BOT_ROWS = [
@@ -265,6 +267,22 @@ DEFAULT_BOT_ROWS = [
         "",
         "",
         "월별 메뉴 판매수량·실매출 수집 → 월별_메뉴판매량 시트 자동 저장",
+    ],
+    [
+        "vendor_ledger_sync",
+        "거래처 거래원장 이메일 자동수집",
+        "예약작업",
+        "vendor_ledger_sync.py",
+        "상시 (5분 메일감시 · 수동요청)",
+        "TRUE",
+        "미연결",
+        "",
+        "대기",
+        "bdgrill0524@gmail.com 원장 PDF·엑셀 자동수집",
+        "#3 매출·입금·시재",
+        "",
+        "",
+        "다매장·다거래처 원장 파싱(해담썬 정밀 + 범용 AI) · 입금액 대조 · 단가 감시",
     ],
 ]
 
@@ -664,14 +682,18 @@ def enqueue_bot_command(
         _ensure_tabs_exist(ss, existing_titles)
     ws = ss.worksheet(TAB_BOT_COMMANDS)
 
-    # 동일 대기 명령 중복 방지
+    # 동일 대기 명령 중복 방지 (문자 발송은 거래처/내용 파라미터까지 동일할 때만 중복 차단)
+    norm_params = str(params).strip()
     cur_vals = ws.get("A:G")
     for row in cur_vals[1:]:
         r_id = row[0].strip() if len(row) > 0 else ""
         r_target = row[2].strip() if len(row) > 2 else ""
         r_cmd = row[3].strip() if len(row) > 3 else ""
+        r_params = row[4].strip() if len(row) > 4 else ""
         r_status = row[6].strip() if len(row) > 6 else ""
         if r_target == target_bot_id and r_cmd == command_type and r_status == "대기":
+            if command_type == "SEND_VENDOR_SMS" and r_params != norm_params:
+                continue
             return r_id, True
 
     ts = now_kst()

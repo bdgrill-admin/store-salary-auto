@@ -53,6 +53,7 @@ SCHEDULE_DISPLAY_ORDER = {
     "okpos_sales_sync": 60,
     "okpos_cash_settlement": 70,
     "okpos_menu_sales_sync": 80,
+    "vendor_ledger_sync": 90,
 }
 
 # =========================================================================

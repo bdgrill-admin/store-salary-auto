@@ -413,9 +413,9 @@ with st.form("settings_main_form"):
                 step=1,
             )
 
-        render_section_banner("해담썬 식자재 발주 수신처", badge="텔레그램 봇 즉시 반영", accent="emerald")
+        render_section_banner("거래처 발주 · 거래원장 수신 설정", badge="다매장 · 텔레그램 봇 즉시 반영", accent="emerald")
         with st.container(border=True):
-            hds_c1, hds_c2 = st.columns([1.0, 1.4])
+            hds_c1, hds_c2, hds_c3 = st.columns([0.9, 1.1, 1.4])
             in_hds_contact = hds_c1.text_input(
                 "해담썬 담당자명",
                 value=str(current_cfg.get("haedamsun_contact", "김태성") or "김태성"),
@@ -426,9 +426,14 @@ with st.form("settings_main_form"):
                 value=str(current_cfg.get("haedamsun_phone", "010-3299-9461") or "010-3299-9461"),
                 placeholder="010-3299-9461",
             )
+            in_ledger_email = hds_c3.text_input(
+                "거래원장 수신 공용 이메일",
+                value=str(current_cfg.get("ledger_email", "bdgrill0524@gmail.com") or "bdgrill0524@gmail.com"),
+                placeholder="bdgrill0524@gmail.com",
+            )
             st.caption(
-                "담당자가 바뀌면 여기서 이름·번호만 수정해 저장하세요. "
-                "미니 PC `.env` 수정이나 봇 재시작 없이 다음 텔레그램 발주부터 새 번호로 즉시 발송됩니다."
+                "담당자가 바뀌면 여기서 이름·번호만 수정해 저장하세요(봇 재시작 불필요). "
+                "몬트락·하람·주류 등 다른 거래처 연락처는 '월말정산 → 거래처 · 설정' 표에 추가하면 동일하게 문자 요청·원장 자동수집이 확장됩니다."
             )
 
     st.write("")
@@ -498,9 +503,10 @@ with st.form("settings_main_form"):
                 "receipt_paper_need_order": current_cfg.get("receipt_paper_need_order", "FALSE"),
                 "receipt_paper_last_alert_at": current_cfg.get("receipt_paper_last_alert_at", ""),
                 "receipt_paper_last_alert_sales": current_cfg.get("receipt_paper_last_alert_sales", "0"),
-                # 해담썬 식자재 자동발주 수신처 (구글 시트 1순위 → 미니 PC 봇 즉시 반영)
+                # 해담썬 식자재 자동발주 및 거래원장 수신처 (구글 시트 1순위 → 미니 PC 봇 즉시 반영)
                 "haedamsun_contact": in_hds_contact.strip() or "김태성",
                 "haedamsun_phone": in_hds_phone.strip() or "010-3299-9461",
+                "ledger_email": in_ledger_email.strip() or "bdgrill0524@gmail.com",
             })
             with st.spinner("구글 시트 '환경설정' 탭에 저장 중..."):
                 save_store_settings(store_cfg["db_id"], updated_cfg)
