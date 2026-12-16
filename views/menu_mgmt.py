@@ -17,10 +17,24 @@
 from __future__ import annotations
 
 import datetime
+import importlib
 import pandas as pd
 import streamlit as st
 
+import menu_utils as _menu_mod
+import settlement_utils as _settle_mod
+import bot_hub_utils as _hub_mod
+
+# Streamlit Cloud 핫리로드 시 구버전 캐시 모듈 자동 복구
+if not hasattr(_menu_mod, "build_meat_loss_and_cost_analysis") or "matched_parts_cnt" not in getattr(_menu_mod.build_meat_loss_and_cost_analysis, "__code__", type("", (), {"co_consts": ()})()).co_consts:
+    _menu_mod = importlib.reload(_menu_mod)
+if not hasattr(_settle_mod, "build_meat_cost_trend_df"):
+    _settle_mod = importlib.reload(_settle_mod)
+if not hasattr(_hub_mod, "enqueue_bot_command"):
+    _hub_mod = importlib.reload(_hub_mod)
+
 from store_registry import (
+    MASTER_DB_ID,
     load_all_stores,
     load_store_settings,
     update_store_setting_keys,
@@ -29,6 +43,7 @@ from ui_styles import apply_base_theme
 from settlement_utils import (
     MEAT_MENU_SPECS,
     clean_int,
+    clean_float,
     normalize_ym,
     ym_to_kor,
     list_selectable_months,
@@ -149,22 +164,42 @@ set_recipes = parse_set_recipes(app_cfg)
 df_meat_trend = build_meat_cost_trend_df(df_meat, df_menu_history=df_menu)
 
 existing_yms: list[str] = []
+meat_kg_yms: set[str] = set()
+sales_yms: set[str] = set()
 if not df_meat.empty:
-    existing_yms.extend(df_meat["정산월"].apply(normalize_ym).unique().tolist())
+    _m_yms = df_meat["정산월"].apply(normalize_ym)
+    existing_yms.extend(_m_yms.unique().tolist())
+    if "총량(kg)" in df_meat.columns:
+        meat_kg_yms = set(_m_yms[df_meat["총량(kg)"].apply(clean_float) > 0].unique().tolist())
 if not df_sales.empty:
-    existing_yms.extend(df_sales["정산월"].apply(normalize_ym).unique().tolist())
+    _s_yms = df_sales["정산월"].apply(normalize_ym)
+    existing_yms.extend(_s_yms.unique().tolist())
+    sales_yms = set(_s_yms.unique().tolist())
 
 today_kst = datetime.datetime.now(KST).date()
 cur_ym = f"{today_kst.year % 100:02d}.{today_kst.month:02d}"
 month_options = list_selectable_months(existing_yms, today=today_kst)
 
-# 매입 또는 판매 데이터가 실제로 존재하는 가장 최근 월을 기본 선택
-populated_yms = sorted(set(y for y in existing_yms if y), reverse=True)
+# 기본 선택월: 매입량(kg) + 판매량 모두 존재하는 최신월 우선 -> 판매량 최신월 -> 매입 최신월
+complete_yms = sorted(meat_kg_yms & sales_yms, reverse=True)
+populated_yms = complete_yms or sorted(sales_yms, reverse=True) or sorted(meat_kg_yms, reverse=True)
 default_ym_idx = 0
 if populated_yms and populated_yms[0] in month_options:
     default_ym_idx = month_options.index(populated_yms[0])
 
-hc1, hc2, hc3, hc4 = st.columns([2.0, 1.15, 0.9, 0.65], vertical_alignment="center")
+
+def _fmt_ym_opt(x: str) -> str:
+    base = f"{ym_to_kor(x)} ({x})"
+    if x in meat_kg_yms and x in sales_yms:
+        return f"{base} · 로스분석"
+    if x in sales_yms:
+        return f"{base} · 매입kg 미입력"
+    if x == cur_ym:
+        return f"{base} · 진행중"
+    return base
+
+
+hc1, hc2, hc3, hc4 = st.columns([2.0, 1.25, 0.85, 0.6], vertical_alignment="center")
 with hc1:
     st.markdown('<div class="app-title">▪&nbsp;&nbsp;고기 원가 · 로스분석</div>', unsafe_allow_html=True)
 with hc2:
@@ -172,7 +207,7 @@ with hc2:
         "분석 정산월",
         options=month_options,
         index=default_ym_idx,
-        format_func=lambda x: f"{ym_to_kor(x)} ({x})" + (" · 진행중" if x == cur_ym else ""),
+        format_func=_fmt_ym_opt,
         label_visibility="collapsed",
         key="meat_ym_sel",
     )
@@ -184,7 +219,7 @@ with hc3:
         key="meat_store_sel",
     )
 with hc4:
-    if st.button("새로고침", icon=":material/refresh:", width="stretch", key="meat_refresh_btn"):
+    if st.button("새로고침", width="stretch", key="meat_refresh_btn"):
         load_menu_history.clear()
         load_settlement_bundle.clear()
         load_menu_sales.clear()
@@ -228,31 +263,35 @@ if not df_cut.empty:
             part_measured_loss[str(r["부위명"])] = float(lp)
 
 # =========================================================================
-# 3. 상단 4대 KPI 스트립
+# 3. 상단 4대 KPI 스트립 (매입·판매 일치 부위 기준 — 미입력 부위 왜곡 차단)
 # =========================================================================
 loss_val = analysis["overall_loss_pct"]
+yield_val = analysis.get("overall_yield_pct")
+matched_cnt = int(analysis.get("matched_parts_cnt", 0))
+unmatched_sold = analysis.get("unmatched_sold_parts") or []
+
 if loss_val is None:
-    loss_disp, loss_color, loss_sub = "-", "#64748B", "판매량 등록 시 자동 계산"
+    loss_disp, loss_color, loss_sub = "-", "#64748B", "매입량(kg) · 판매량 모두 입력 시 계산"
 elif loss_val < 0:
-    loss_disp, loss_color, loss_sub = f"{loss_val:.1f}%", "#D97706", "전월 재고 이월 또는 매입 확인 필요"
-elif loss_val > 25.0:
-    loss_disp, loss_color, loss_sub = f"{loss_val:.1f}%", "#DC2626", "과다 로스 경고 (손질·정량 점검)"
-elif loss_val > 18.0:
-    loss_disp, loss_color, loss_sub = f"{loss_val:.1f}%", "#D97706", "주의 구간 (목표 15~18% 이내)"
+    loss_disp, loss_color, loss_sub = f"{loss_val:.1f}%", "#D97706", f"일치 {matched_cnt}개 부위 · 재고이월 확인"
+elif loss_val > 36.0:
+    loss_disp, loss_color, loss_sub = f"{loss_val:.1f}%", "#DC2626", f"수율 {yield_val:.1f}% · 과다 로스 점검"
+elif loss_val > 28.0:
+    loss_disp, loss_color, loss_sub = f"{loss_val:.1f}%", "#D97706", f"수율 {yield_val:.1f}% · 일치 {matched_cnt}개 부위"
 else:
-    loss_disp, loss_color, loss_sub = f"{loss_val:.1f}%", "#059669", "정상 수율 구간"
+    loss_disp, loss_color, loss_sub = f"{loss_val:.1f}%", "#059669", f"수율 {yield_val:.1f}% · 양호 (일치 {matched_cnt}개 부위)"
 
 act_cost = analysis["overall_actual_cost_pct"]
 th_cost = analysis["overall_theory_cost_pct"]
 if act_cost is not None:
     cost_disp = f"{act_cost:.1f}%"
-    cost_color = "#059669" if act_cost <= 25.0 else ("#D97706" if act_cost <= 30.0 else "#DC2626")
-    gap_txt = f" · 로스영향 +{act_cost - th_cost:.1f}%p" if (th_cost is not None and act_cost > th_cost) else ""
-    cost_sub = f"이론(로스0%) {th_cost:.1f}%{gap_txt}" if th_cost is not None else "실제 매입액 ÷ 고기 매출"
+    cost_color = "#059669" if act_cost <= 28.0 else ("#D97706" if act_cost <= 34.0 else "#DC2626")
+    gap_txt = f" · 로스 +{act_cost - th_cost:.1f}%p" if (th_cost is not None and act_cost > th_cost) else ""
+    cost_sub = f"이론 {th_cost:.1f}%{gap_txt}" if th_cost is not None else f"일치 {matched_cnt}개 부위 기준"
 elif th_cost is not None:
     cost_disp = f"{th_cost:.1f}%"
     cost_color = "#2563EB"
-    cost_sub = "이론 원가율 (판매량 입력 시 실질 전환)"
+    cost_sub = "이론 원가율 (매입kg·판매량 연동 시 실질)"
 else:
     cost_disp, cost_color, cost_sub = "-", "#64748B", "고기 매입 데이터 없음"
 
@@ -260,7 +299,7 @@ sold_disp = f"{analysis['total_sold_servings']:,.0f}인분" if analysis["has_sal
 sold_sub = (
     f"실판매 {analysis['total_sold_kg']:,.1f}kg · 매출 {analysis['total_meat_rev']:,}원"
     if analysis["has_sales_data"]
-    else "판매량 등록 탭에서 엑셀·OK포스 수집"
+    else "판매량 등록 탭에서 OK포스 수집"
 )
 
 st.markdown(
@@ -277,7 +316,7 @@ st.markdown(
             <div class="meat-kpi-sub">{sold_sub}</div>
         </div>
         <div class="meat-kpi-card" style="border-top:3px solid {loss_color};">
-            <div class="meat-kpi-lbl">실측 로스율 (매입 vs 판매)</div>
+            <div class="meat-kpi-lbl">실측 로스율 (일치 부위)</div>
             <div class="meat-kpi-val" style="color:{loss_color};">{loss_disp}</div>
             <div class="meat-kpi-sub">{loss_sub}</div>
         </div>
@@ -304,53 +343,43 @@ tab_dash, tab_sales, tab_sim, tab_master = st.tabs(
 )
 
 # -------------------------------------------------------------------------
-# [탭 1] 원가 · 로스 · 판매량 종합 대시보드
+# [탭 1] 원가 · 로스 · 판매량 종합표 (그래프 제거 · 표 중심 슬림 구성)
 # -------------------------------------------------------------------------
 with tab_dash:
     if not analysis["has_sales_data"]:
         st.info(
             f"{ym_to_kor(selected_ym)}의 메뉴별 판매량이 아직 등록되지 않았습니다. "
-            "[판매량 등록 (OK포스)] 탭에서 엑셀 업로드 또는 미니 PC OK포스 자동 수집을 실행하면 "
-            "부위별 판매량 · 실측 로스율(%) · 실질 원가율(%)이 즉시 계산됩니다.",
-            icon=":material/info:",
+            "'판매량 등록 (OK포스)' 탭에서 자동 수집 또는 엑셀 업로드 후 확인하세요."
+        )
+    elif not analysis["has_meat_data"]:
+        st.info(
+            f"{ym_to_kor(selected_ym)}의 고기 매입중량(kg)이 아직 입력되지 않았습니다. "
+            "월말정산 'F. 고기 단가·총량'에 매입량(kg)을 입력하거나 상단에서 '로스분석' 표시된 월을 선택해 보세요."
+        )
+
+    if unmatched_sold and matched_cnt > 0:
+        st.caption(
+            f"참고: 매입량(kg)이 미입력된 부위({', '.join(unmatched_sold)})는 전체 로스율·실질원가율 합계 왜곡을 막기 위해 제외하고 "
+            f"일치 {matched_cnt}개 부위({analysis.get('matched_buy_kg', 0):.1f}kg 매입 vs {analysis.get('matched_sold_kg', 0):.1f}kg 판매) 기준으로 계산했습니다."
         )
 
     if df_cut.empty:
         st.caption("선택한 월의 고기 매입 또는 판매 데이터가 없습니다. 상단에서 다른 정산월을 선택해 보세요.")
     else:
-        # 판매량이 있는 경우 시각화 2열 차트
-        if analysis["has_sales_data"]:
-            ch1, ch2 = st.columns(2)
-            with ch1:
-                with st.container(border=True):
-                    st.markdown("**부위별 판매량 (인분 · 세트 분해 포함)**")
-                    sold_chart_df = df_cut[df_cut["판매량(인분)"] > 0][["부위명", "판매량(인분)"]].set_index("부위명")
-                    if not sold_chart_df.empty:
-                        st.bar_chart(sold_chart_df, height=230)
-                    else:
-                        st.caption("판매량 데이터가 없습니다.")
-            with ch2:
-                with st.container(border=True):
-                    st.markdown("**부위별 이론 원가율 vs 실질 원가율 (%)**")
-                    ratio_df = df_cut[["부위명", "이론원가율(%)", "실질원가율(%)"]].dropna(how="all", subset=["이론원가율(%)", "실질원가율(%)"]).set_index("부위명")
-                    if not ratio_df.empty:
-                        st.bar_chart(ratio_df, height=230)
-                    else:
-                        st.caption("비교할 원가율 데이터가 없습니다.")
-
-        # 부위별 종합 표
         st.markdown(
             f'<div class="meat-sec-hdr">'
-            f'<span class="meat-sec-title">{ym_to_kor(selected_ym)} 부위별 원가 · 실측 로스 · 판매량 종합</span>'
-            f'<span class="meat-sec-sub">매입(월말정산_고기원가) ↔ 판매(월별_메뉴판매량) 교차 분석</span>'
+            f'<span class="meat-sec-title">{ym_to_kor(selected_ym)} 부위별 원가 · 실측 로스 · 판매량</span>'
+            f'<span class="meat-sec-sub">양호 ≤28% · 주의 28~36% · 과다 36%↑</span>'
             f'</div>',
             unsafe_allow_html=True,
         )
         show_cols = [
             "부위명", "매입단가(원/kg)", "매입중량(kg)", "판매량(인분)", "판매비중(%)",
-            "실판매중량(kg)", "로스중량(kg)", "실측로스율(%)", "이론원가율(%)", "실질원가율(%)",
-            "추정매출(원)", "상태",
+            "실판매중량(kg)", "실수율(%)", "실측로스율(%)", "이론원가율(%)", "실질원가율(%)", "상태",
         ]
+        for _c in show_cols:
+            if _c not in df_cut.columns:
+                df_cut[_c] = None
         st.dataframe(
             df_cut[show_cols],
             hide_index=True,
@@ -361,50 +390,56 @@ with tab_dash:
                 "판매량(인분)": st.column_config.NumberColumn("판매량", format="%.1f인분"),
                 "판매비중(%)": st.column_config.NumberColumn("비중", format="%.1f%%"),
                 "실판매중량(kg)": st.column_config.NumberColumn("실판매량", format="%.1f kg"),
-                "로스중량(kg)": st.column_config.NumberColumn("차이(로스)", format="%.1f kg"),
+                "실수율(%)": st.column_config.NumberColumn("실수율", format="%.1f%%"),
                 "실측로스율(%)": st.column_config.NumberColumn("실측 로스율", format="%.1f%%"),
                 "이론원가율(%)": st.column_config.NumberColumn("이론 원가율", format="%.1f%%"),
                 "실질원가율(%)": st.column_config.NumberColumn("실질 원가율", format="%.1f%%"),
-                "추정매출(원)": st.column_config.NumberColumn("부위 매출", format="%,d원"),
             },
         )
 
-        # 비고기/사이드 판매 요약 (있을 때만 접힘 표시)
-        if not analysis["side_sales"].empty:
-            with st.expander(f"식사 · 사이드 · 주류 판매 참고 ({len(analysis['side_sales'])}종)", icon=":material/restaurant:"):
-                st.dataframe(
-                    analysis["side_sales"].sort_values(by=["매출액", "판매수량"], ascending=False),
-                    hide_index=True,
-                    width="stretch",
-                    column_config={
-                        "판매수량": st.column_config.NumberColumn("판매수량", format="%,d건"),
-                        "매출액": st.column_config.NumberColumn("매출액", format="%,d원"),
-                    },
-                )
+    # 월별 원가율 · 로스율 요약표 (그래프 제거 · 표 중심)
+    if not df_multi_trend.empty:
+        valid_multi = df_multi_trend[
+            df_multi_trend["실측로스율(%)"].notna() | (df_multi_trend["총판매인분"] > 0)
+        ].sort_values("정산월", ascending=False)
+        if not valid_multi.empty:
+            st.markdown(
+                '<div class="meat-sec-hdr">'
+                '<span class="meat-sec-title">월별 고기 로스 · 원가율 요약</span>'
+                '<span class="meat-sec-sub">일치 부위 기준 월간 추이</span>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+            st.dataframe(
+                valid_multi,
+                hide_index=True,
+                width="stretch",
+                column_config={
+                    "매입량(kg)": st.column_config.NumberColumn("매입량", format="%.1f kg"),
+                    "실판매량(kg)": st.column_config.NumberColumn("실판매량", format="%.1f kg"),
+                    "총판매인분": st.column_config.NumberColumn("판매량", format="%.0f인분"),
+                    "실수율(%)": st.column_config.NumberColumn("실수율", format="%.1f%%"),
+                    "실측로스율(%)": st.column_config.NumberColumn("실측 로스율", format="%.1f%%"),
+                    "이론원가율(%)": st.column_config.NumberColumn("이론 원가율", format="%.1f%%"),
+                    "실질원가율(%)": st.column_config.NumberColumn("실질 원가율", format="%.1f%%"),
+                },
+            )
 
-    # 월별 원가율 · 로스율 추이
-    st.markdown(
-        '<div class="meat-sec-hdr">'
-        '<span class="meat-sec-title">월별 고기 원가율 · 로스율 추이</span>'
-        '<span class="meat-sec-sub">부위별 매입단가 변동 및 월간 수율 추적</span>'
-        '</div>',
-        unsafe_allow_html=True,
-    )
-    if not df_multi_trend.empty and df_multi_trend["실측로스율(%)"].notna().any():
-        tr_chart = df_multi_trend.set_index("정산월")[["실측로스율(%)", "이론원가율(%)", "실질원가율(%)"]]
-        st.line_chart(tr_chart, height=230)
+    if not analysis["side_sales"].empty:
+        with st.expander(f"식사 · 사이드 · 주류 판매 참고 ({len(analysis['side_sales'])}종)", expanded=False):
+            st.dataframe(
+                analysis["side_sales"].sort_values(by=["매출액", "판매수량"], ascending=False),
+                hide_index=True,
+                width="stretch",
+                height=260,
+                column_config={
+                    "판매수량": st.column_config.NumberColumn("판매수량", format="%,d건"),
+                    "매출액": st.column_config.NumberColumn("매출액", format="%,d원"),
+                },
+            )
 
     if not df_meat_trend.empty:
-        ratio_cols = [c for c in df_meat_trend.columns if c.endswith("_원가율(%)")]
-        if ratio_cols:
-            with st.container(border=True):
-                st.caption("부위별 월간 이론 원가율 추이 (%)")
-                chart_mt = df_meat_trend.set_index("정산월")[ratio_cols].rename(
-                    columns=lambda c: c.replace("_원가율(%)", "")
-                )
-                st.line_chart(chart_mt, height=220)
-
-        with st.expander("월별 부위 매입단가 · 이론 원가율 상세 표", icon=":material/table_chart:"):
+        with st.expander("월별 부위 매입단가 · 이론 원가율 상세 표", expanded=False):
             mt_col_cfg = {}
             for c in df_meat_trend.columns:
                 if c.endswith("_단가") or c.endswith("_원가") or c.endswith("_판매가"):
@@ -437,12 +472,11 @@ with tab_sales:
                 if st.button(
                     f"{selected_ym} 수집",
                     type="primary",
-                    icon=":material/cloud_sync:",
                     width="stretch",
                     key="btn_req_okpos_menu_sales",
                 ):
                     _, dup = enqueue_bot_command(
-                        db_id=db_id,
+                        db_id=MASTER_DB_ID,
                         target_bot_id="okpos_menu_sales_sync",
                         command_type="RUN_NOW",
                         params=f"--ym {selected_ym}",
@@ -458,12 +492,11 @@ with tab_sales:
             with b_c2:
                 if st.button(
                     "최근 6개월 일괄",
-                    icon=":material/bolt:",
                     width="stretch",
                     key="btn_req_okpos_menu_sales_6m",
                 ):
                     _, dup = enqueue_bot_command(
-                        db_id=db_id,
+                        db_id=MASTER_DB_ID,
                         target_bot_id="okpos_menu_sales_sync",
                         command_type="RUN_NOW",
                         params="--months 6",
@@ -640,7 +673,7 @@ with tab_sim:
                 def_price = spec_match["판매가"]
 
             latest_kg_cost = latest_meat_prices.get(sel_part, 19000)
-            default_loss = part_measured_loss.get(sel_part, 15.0)
+            default_loss = part_measured_loss.get(sel_part, 30.0)
 
             in_kg_cost = st.number_input(
                 "매입 단가 (원 / kg)",
@@ -657,7 +690,7 @@ with tab_sim:
                 max_value=45.0,
                 value=round(default_loss, 1),
                 step=0.5,
-                help="실측 로스율이 있는 부위는 실측치가 기본 적용되며, 없으면 15%가 기본입니다.",
+                help="실측 로스율이 있는 부위는 실측치가 기본 적용되며, 없으면 원육 손질 평균 30%가 기본입니다.",
             )
             in_price = st.number_input("현재 / 예정 판매가 (원)", min_value=1000, max_value=100000, value=def_price, step=1000)
 
@@ -677,7 +710,7 @@ with tab_sim:
     rec_28 = int(round((real_cost / 0.28) / 1000.0) * 1000) if real_cost > 0 else 0
 
     with sim_col2:
-        ratio_col = "#059669" if real_ratio <= 25.0 else ("#D97706" if real_ratio <= 30.0 else "#DC2626")
+        ratio_col = "#059669" if real_ratio <= 28.0 else ("#D97706" if real_ratio <= 34.0 else "#DC2626")
         with st.container(border=True):
             st.markdown(
                 f"""
