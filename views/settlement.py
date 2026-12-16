@@ -12,9 +12,22 @@
 """
 
 import datetime
+import importlib
 import json
 import pandas as pd
 import streamlit as st
+
+import bot_hub_utils as _bot_hub_mod
+import settlement_utils as _settle_mod
+import ingredients_ui as _ing_ui_mod
+
+# Streamlit Cloud 핫리로드 시 이전 버전 모듈이 sys.modules에 캐시되어 ImportError 나는 현상 자동 복구
+if "SEND_VENDOR_SMS" not in getattr(_bot_hub_mod, "COMMAND_LABELS", {}):
+    _bot_hub_mod = importlib.reload(_bot_hub_mod)
+if not hasattr(_settle_mod, "build_vendor_ledger_sms") or not hasattr(_settle_mod, "LEDGER_PARSER_TYPES"):
+    _settle_mod = importlib.reload(_settle_mod)
+if not hasattr(_ing_ui_mod, "render_ingredients_settlement_tab"):
+    _ing_ui_mod = importlib.reload(_ing_ui_mod)
 
 from store_registry import (
     MASTER_DB_ID,
