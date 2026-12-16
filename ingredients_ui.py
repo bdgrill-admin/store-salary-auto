@@ -37,6 +37,7 @@ def render_ingredients_settlement_tab(db_id: str, store_name: str):
         return
 
     app_cfg = load_store_settings(db_id, store_name)
+    supplier_contact = str(app_cfg.get("haedamsun_contact") or DEFAULT_SUPPLIER_CONTACT).strip()
     supplier_phone = str(app_cfg.get("haedamsun_phone") or DEFAULT_SUPPLIER_PHONE).strip()
 
     bundle = load_ingredients_bundle(db_id)
@@ -271,19 +272,29 @@ def render_ingredients_settlement_tab(db_id: str, store_name: str):
                         st.rerun()
 
     # ------------------------------------------------------------------
-    # 4. 텔레그램 봇용 품목 마스터 · 해담썬 번호 관리
+    # 4. 텔레그램 봇용 품목 마스터 · 해담썬 수신처 관리
     # ------------------------------------------------------------------
-    with st.expander(f"봇 판독용 품목 마스터 · 해담썬 번호 관리 ({len(master_df)}종)", expanded=False):
+    with st.expander(f"봇 판독용 품목 마스터 · 해담썬 수신처 관리 ({len(master_df)}종)", expanded=False):
         with st.container(horizontal=True, vertical_alignment="bottom"):
+            new_contact = st.text_input(
+                f"{DEFAULT_SUPPLIER} 담당자명",
+                value=supplier_contact,
+                key="st_ing_contact_in",
+            )
             new_phone = st.text_input(
-                f"{DEFAULT_SUPPLIER} 발주 수신번호 ({DEFAULT_SUPPLIER_CONTACT})",
+                f"{DEFAULT_SUPPLIER} 발주 수신번호",
                 value=supplier_phone,
                 key="st_ing_phone_in",
             )
-            if st.button("번호 저장", key="st_ing_phone_save", width="content"):
+            if st.button("수신처 저장", key="st_ing_phone_save", width="content"):
+                clean_c = new_contact.strip() or DEFAULT_SUPPLIER_CONTACT
                 clean_p = new_phone.strip() or DEFAULT_SUPPLIER_PHONE
-                update_store_setting_keys(db_id, {"haedamsun_phone": clean_p}, store_name)
-                st.success(f"'{clean_p}' 저장 완료")
+                update_store_setting_keys(
+                    db_id,
+                    {"haedamsun_contact": clean_c, "haedamsun_phone": clean_p},
+                    store_name,
+                )
+                st.success(f"'{clean_c} ({clean_p})' 저장 완료 — 다음 텔레그램 발주부터 즉시 반영됩니다.")
                 st.rerun()
 
         edited_master = st.data_editor(
