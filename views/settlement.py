@@ -24,7 +24,12 @@ import ingredients_ui as _ing_ui_mod
 # Streamlit Cloud 핫리로드 시 이전 버전 모듈이 sys.modules에 캐시되어 ImportError 나는 현상 자동 복구
 if "SEND_VENDOR_SMS" not in getattr(_bot_hub_mod, "COMMAND_LABELS", {}):
     _bot_hub_mod = importlib.reload(_bot_hub_mod)
-if not hasattr(_settle_mod, "build_vendor_ledger_sms") or not hasattr(_settle_mod, "LEDGER_PARSER_TYPES"):
+if (
+    not hasattr(_settle_mod, "build_vendor_ledger_sms")
+    or not hasattr(_settle_mod, "LEDGER_PARSER_TYPES")
+    or not hasattr(_settle_mod, "CORE_LEDGER_VENDORS")
+    or not hasattr(_settle_mod, "update_vendor_contact_in_master")
+):
     _settle_mod = importlib.reload(_settle_mod)
 if not hasattr(_ing_ui_mod, "render_ingredients_settlement_tab"):
     _ing_ui_mod = importlib.reload(_ing_ui_mod)
@@ -33,6 +38,7 @@ from store_registry import (
     MASTER_DB_ID,
     load_all_stores,
     load_store_settings,
+    update_store_setting_keys,
 )
 from ui_styles import apply_base_theme, render_section_banner
 from bot_hub_utils import enqueue_bot_command
@@ -43,6 +49,7 @@ from settlement_utils import (
     MEAT_MENU_SPECS,
     LEDGER_PARSER_TYPES,
     DEFAULT_LEDGER_EMAIL,
+    CORE_LEDGER_VENDORS,
     clean_int,
     clean_float,
     normalize_ym,
@@ -52,6 +59,7 @@ from settlement_utils import (
     list_selectable_months,
     load_settlement_bundle,
     save_settlement_items_master,
+    update_vendor_contact_in_master,
     save_month_settlement,
     save_bulk_imported_settlement,
     load_sales_map,
@@ -542,33 +550,81 @@ with tab_input:
     )
     ed_eom_total = int(ed_eom["금액"].apply(clean_int).sum()) if ed_eom is not None and not ed_eom.empty else init_a
 
-    # 거래처 입금확인 · 거래원장 요청 문자 발송 (다매장 · 다거래처 공용 → 미니 PC 솔라피 대리 발송)
+    # 거래처 입금확인 · 거래원장 요청 문자 발송 (핵심 5대 업체 + 번호 등록 업체 + 자유 직접 입력)
     eom_amt_map = {}
     if ed_eom is not None and not ed_eom.empty:
         for _, _er in ed_eom.iterrows():
             eom_amt_map[str(_er["항목명"]).strip()] = clean_int(_er["금액"])
 
-    vendor_candidates = []
+    master_by_name = {}
     if not df_items_master.empty:
         for _, _mr in df_items_master.iterrows():
             if str(_mr.get("사용여부", "TRUE")).strip().upper() == "FALSE":
                 continue
-            v_nm = str(_mr.get("항목명", "")).strip()
-            v_pay = str(_mr.get("결제방식", "")).strip()
-            v_phone = str(_mr.get("문자수신번호", "")).strip()
-            v_contact = str(_mr.get("담당자명", "")).strip()
-            if v_nm == "식자재":
-                v_contact = v_contact or str(app_cfg.get("haedamsun_contact", "김태성")).strip()
-                v_phone = v_phone or str(app_cfg.get("haedamsun_phone", "010-3299-9461")).strip()
-            if v_pay == "말일결제" or v_phone:
-                vendor_candidates.append(
-                    {
-                        "name": v_nm,
-                        "contact": v_contact,
-                        "phone": v_phone,
-                        "amount": eom_amt_map.get(v_nm, 0),
-                    }
-                )
+            master_by_name[str(_mr.get("항목명", "")).strip()] = _mr
+
+    vendor_candidates = []
+    used_item_keys = set()
+
+    # 1) 핵심 5대 원장 요청 업체 (하람에프엔비 · 수림파트너 · 도원에프엔비 · 알찬유통 · 청담주류)
+    for _preset in CORE_LEDGER_VENDORS:
+        matched_key = next((k for k in _preset["item_keys"] if k in master_by_name), _preset["item_keys"][0])
+        used_item_keys.update(_preset["item_keys"])
+        _mr = master_by_name.get(matched_key)
+        v_contact = str(_mr.get("담당자명", "")).strip() if _mr is not None else ""
+        v_phone = str(_mr.get("문자수신번호", "")).strip() if _mr is not None else ""
+        if matched_key == "식자재":
+            v_contact = v_contact or str(app_cfg.get("haedamsun_contact", "김태성")).strip()
+            v_phone = v_phone or str(app_cfg.get("haedamsun_phone", "010-3299-9461")).strip()
+        v_amt = 0
+        for _k in _preset["item_keys"]:
+            if _k in eom_amt_map and eom_amt_map[_k] > 0:
+                v_amt = eom_amt_map[_k]
+                break
+        vendor_candidates.append(
+            {
+                "label": _preset["dropdown_label"],
+                "display_name": _preset["display_name"],
+                "item_key": matched_key,
+                "contact": v_contact,
+                "phone": v_phone,
+                "amount": v_amt,
+                "is_custom": False,
+            }
+        )
+
+    # 2) 그 외 '거래처 · 설정'에 연락처가 등록된 추가 업체 (타 매장/신규 거래처 자동 확장)
+    for _nm, _mr in master_by_name.items():
+        if _nm in used_item_keys:
+            continue
+        v_phone = str(_mr.get("문자수신번호", "")).strip()
+        if not v_phone:
+            continue
+        vendor_candidates.append(
+            {
+                "label": f"{_nm} (등록 거래처)",
+                "display_name": _nm,
+                "item_key": _nm,
+                "contact": str(_mr.get("담당자명", "")).strip(),
+                "phone": v_phone,
+                "amount": eom_amt_map.get(_nm, 0),
+                "is_custom": False,
+            }
+        )
+
+    # 3) 자유 직접 입력 옵션
+    CUSTOM_VENDOR_LABEL = "+ 직접 입력 (자유 발송)"
+    vendor_candidates.append(
+        {
+            "label": CUSTOM_VENDOR_LABEL,
+            "display_name": "",
+            "item_key": "",
+            "contact": "",
+            "phone": "",
+            "amount": 0,
+            "is_custom": True,
+        }
+    )
 
     ym_ledger_logs = (
         df_ledger_logs[df_ledger_logs["정산월"] == selected_ym].copy()
@@ -577,135 +633,204 @@ with tab_input:
     )
     exp_badge = f" · 이번 달 원장 {len(ym_ledger_logs)}건 수집됨" if not ym_ledger_logs.empty else ""
     with st.expander(f"거래처 입금확인 · 거래원장 이메일 요청 문자 발송{exp_badge}", expanded=False):
-        if not vendor_candidates:
-            st.caption("말일결제 거래처가 없습니다. '거래처 · 설정' 탭에서 거래처와 연락처를 등록하세요.")
+        reply_email_default = str(app_cfg.get("ledger_email", DEFAULT_LEDGER_EMAIL) or DEFAULT_LEDGER_EMAIL).strip()
+        sender_store_phone = str(app_cfg.get("store_phone", "031-713-0342") or "031-713-0342").strip()
+        v_labels = [v["label"] for v in vendor_candidates]
+        v_map = {v["label"]: v for v in vendor_candidates}
+
+        vc1, vc2 = st.columns([1.3, 1.1], vertical_alignment="bottom")
+        with vc1:
+            sel_v_label = st.selectbox(
+                "대상 업체",
+                options=v_labels,
+                index=0,
+                key=f"settle_sms_vendor_{selected_store}_{selected_ym}",
+            )
+        v_info = v_map[sel_v_label]
+        with vc2:
+            sms_mode_lbl = st.segmented_control(
+                "발송 용도",
+                options=["입금완료 + 원장요청", "정산확인용 원장요청"],
+                default="입금완료 + 원장요청",
+                key=f"settle_sms_mode_{selected_store}_{selected_ym}",
+            ) or "입금완료 + 원장요청"
+
+        mode_code = "request_only" if sms_mode_lbl == "정산확인용 원장요청" else "paid_and_request"
+
+        if v_info["is_custom"]:
+            fc1, fc2, fc3, fc4 = st.columns([1.1, 0.9, 1.15, 0.95], vertical_alignment="bottom")
+            in_vendor_disp = fc1.text_input(
+                "업체명",
+                value="",
+                placeholder="예: 비제이무역",
+                key=f"settle_sms_custom_name_{selected_store}_{selected_ym}",
+            )
+            in_v_contact = fc2.text_input(
+                "담당자명 (선택)",
+                value="",
+                placeholder="예: 홍길동",
+                key=f"settle_sms_custom_contact_{selected_store}_{selected_ym}",
+            )
+            in_v_phone = fc3.text_input(
+                "수신번호",
+                value="",
+                placeholder="010-0000-0000",
+                key=f"settle_sms_custom_phone_{selected_store}_{selected_ym}",
+            )
+            in_paid_amt = int(
+                fc4.number_input(
+                    "입금액 (원 · 선택)",
+                    min_value=0,
+                    step=10000,
+                    value=0,
+                    key=f"settle_sms_custom_amt_{selected_store}_{selected_ym}",
+                )
+            )
+            target_item_key = in_vendor_disp.strip() or "기타거래처"
+            target_disp_name = in_vendor_disp.strip() or "거래처"
         else:
-            reply_email_default = str(app_cfg.get("ledger_email", DEFAULT_LEDGER_EMAIL) or DEFAULT_LEDGER_EMAIL).strip()
-            sender_store_phone = str(app_cfg.get("store_phone", "031-713-0342") or "031-713-0342").strip()
-            v_names = [v["name"] for v in vendor_candidates]
-            default_v_idx = v_names.index("식자재") if "식자재" in v_names else 0
-            v_map = {v["name"]: v for v in vendor_candidates}
-
-            vc1, vc2, vc3 = st.columns([1.15, 1.1, 1.25], vertical_alignment="bottom")
-            with vc1:
-                sel_vendor = st.selectbox(
-                    "대상 거래처",
-                    options=v_names,
-                    index=default_v_idx,
-                    key=f"settle_sms_vendor_{selected_store}_{selected_ym}",
-                )
-            v_info = v_map[sel_vendor]
-            with vc2:
-                sms_mode_lbl = st.segmented_control(
-                    "발송 용도",
-                    options=["입금완료 + 원장요청", "정산확인용 원장요청"],
-                    default="입금완료 + 원장요청",
-                    key=f"settle_sms_mode_{selected_store}_{selected_ym}",
-                ) or "입금완료 + 원장요청"
-            with vc3:
-                in_v_phone = st.text_input(
-                    f"수신번호 ({v_info['contact'] or '담당자 미등록'})",
-                    value=v_info["phone"],
-                    placeholder="010-0000-0000 ('거래처 · 설정'에서 영구 저장)",
-                    key=f"settle_sms_phone_{selected_store}_{selected_ym}_{sel_vendor}",
-                )
-
-            mode_code = "request_only" if sms_mode_lbl == "정산확인용 원장요청" else "paid_and_request"
-            v_label_sms = "해담썬 식자재" if sel_vendor == "식자재" else sel_vendor
-            default_sms_body = build_vendor_ledger_sms(
-                store_name=selected_store,
-                ym=selected_ym,
-                vendor_label=v_label_sms,
-                contact_name=v_info["contact"],
-                paid_amount=v_info["amount"],
-                reply_email=reply_email_default,
-                mode=mode_code,
+            target_item_key = v_info["item_key"]
+            target_disp_name = v_info["display_name"]
+            in_paid_amt = int(v_info["amount"])
+            rc1, rc2, rc3 = st.columns([0.9, 1.35, 0.65], vertical_alignment="bottom")
+            in_v_contact = rc1.text_input(
+                "담당자명",
+                value=v_info["contact"],
+                placeholder="예: 김태성",
+                key=f"settle_sms_contact_{selected_store}_{selected_ym}_{target_item_key}",
             )
-            sms_body_in = st.text_area(
-                f"문자 내용 미리보기 (발신: {sender_store_phone} · 원장 수신: {reply_email_default})",
-                value=default_sms_body,
-                height=105,
-                key=f"settle_sms_body_{selected_store}_{selected_ym}_{sel_vendor}_{mode_code}_{v_info['amount']}",
+            in_v_phone = rc2.text_input(
+                "수신번호",
+                value=v_info["phone"],
+                placeholder="010-0000-0000",
+                key=f"settle_sms_phone_{selected_store}_{selected_ym}_{target_item_key}",
             )
-            sb1, sb2 = st.columns([1.6, 1.0])
-            with sb1:
+            with rc3:
                 if st.button(
-                    f"{sel_vendor} 입금확인 · 원장요청 문자 발송",
-                    type="primary",
+                    "번호 저장",
                     width="stretch",
-                    key=f"btn_send_vendor_sms_{selected_store}_{selected_ym}",
+                    key=f"btn_save_vphone_{selected_store}_{selected_ym}_{target_item_key}",
                 ):
-                    clean_to = in_v_phone.strip()
-                    if not clean_to:
-                        st.error("수신번호를 입력하거나 '거래처 · 설정' 탭에 거래처 연락처를 등록해 주세요.")
+                    ok_saved = update_vendor_contact_in_master(
+                        store_cfg["db_id"],
+                        df_items_master,
+                        target_item_key,
+                        in_v_phone.strip(),
+                        in_v_contact.strip(),
+                    )
+                    if target_item_key == "식자재":
+                        update_store_setting_keys(
+                            store_cfg["db_id"],
+                            {
+                                "haedamsun_contact": in_v_contact.strip() or "김태성",
+                                "haedamsun_phone": in_v_phone.strip() or "010-3299-9461",
+                            },
+                            selected_store,
+                        )
+                    if ok_saved:
+                        st.success(f"{target_disp_name} 연락처 저장 완료")
+                        st.rerun()
                     else:
-                        payload = {
-                            "store_name": selected_store,
-                            "db_id": store_cfg["db_id"],
-                            "ym": selected_ym,
-                            "vendor_name": sel_vendor,
-                            "contact_name": v_info["contact"],
-                            "to_phone": clean_to,
-                            "from_phone": sender_store_phone,
-                            "paid_amount": int(v_info["amount"]),
-                            "mode": mode_code,
-                            "reply_email": reply_email_default,
-                            "sms_text": sms_body_in.strip(),
-                        }
-                        try:
-                            cmd_id, is_dup = enqueue_bot_command(
-                                db_id=MASTER_DB_ID,
-                                target_bot_id="vendor_ledger_sync",
-                                command_type="SEND_VENDOR_SMS",
-                                params=json.dumps(payload, ensure_ascii=False),
-                                requester=f"대표님({selected_store} 월말정산)",
-                            )
-                            if is_dup:
-                                st.info(f"이미 동일한 발송 요청이 대기 중입니다 ({cmd_id}).")
-                            else:
-                                st.success(
-                                    f"[{sel_vendor}] 문자 발송 요청 등록 완료 ({cmd_id}) — "
-                                    f"미니 PC가 30초 내 {sender_store_phone} → {clean_to}로 발송합니다."
-                                )
-                        except Exception as exc:
-                            st.error(f"발송 명령 등록 실패: {exc}")
-            with sb2:
-                if st.button(
-                    "이메일 원장 지금 확인",
-                    width="stretch",
-                    key=f"btn_check_ledger_mail_{selected_store}_{selected_ym}",
-                ):
+                        st.warning("'거래처 · 설정' 탭에 해당 항목이 없습니다.")
+
+        default_sms_body = build_vendor_ledger_sms(
+            store_name=selected_store,
+            ym=selected_ym,
+            vendor_label=target_disp_name,
+            contact_name=in_v_contact.strip(),
+            paid_amount=in_paid_amt,
+            reply_email=reply_email_default,
+            mode=mode_code,
+        )
+        sms_body_in = st.text_area(
+            f"문자 내용 (자유 수정 가능 · 발신 {sender_store_phone} · 원장 수신 {reply_email_default})",
+            value=default_sms_body,
+            height=105,
+            key=f"settle_sms_body_{selected_store}_{selected_ym}_{target_item_key}_{target_disp_name}_{mode_code}_{in_paid_amt}_{in_v_contact.strip()}",
+        )
+        sb1, sb2 = st.columns([1.6, 1.0])
+        with sb1:
+            btn_lbl = f"{target_disp_name} 문자 발송 요청" if target_disp_name else "문자 발송 요청"
+            if st.button(
+                btn_lbl,
+                type="primary",
+                width="stretch",
+                key=f"btn_send_vendor_sms_{selected_store}_{selected_ym}",
+            ):
+                clean_to = in_v_phone.strip()
+                if not clean_to:
+                    st.error("수신번호를 입력해 주세요.")
+                elif not sms_body_in.strip():
+                    st.error("문자 내용을 입력해 주세요.")
+                else:
+                    payload = {
+                        "store_name": selected_store,
+                        "db_id": store_cfg["db_id"],
+                        "ym": selected_ym,
+                        "vendor_name": target_item_key,
+                        "vendor_display_name": target_disp_name,
+                        "contact_name": in_v_contact.strip(),
+                        "to_phone": clean_to,
+                        "from_phone": sender_store_phone,
+                        "paid_amount": in_paid_amt,
+                        "mode": mode_code,
+                        "reply_email": reply_email_default,
+                        "sms_text": sms_body_in.strip(),
+                    }
                     try:
                         cmd_id, is_dup = enqueue_bot_command(
                             db_id=MASTER_DB_ID,
                             target_bot_id="vendor_ledger_sync",
-                            command_type="CHECK_LEDGER_EMAIL",
-                            params=json.dumps(
-                                {"store_name": selected_store, "db_id": store_cfg["db_id"], "ym": selected_ym},
-                                ensure_ascii=False,
-                            ),
+                            command_type="SEND_VENDOR_SMS",
+                            params=json.dumps(payload, ensure_ascii=False),
                             requester=f"대표님({selected_store} 월말정산)",
                         )
                         if is_dup:
-                            st.info(f"이미 메일 확인 요청이 대기 중입니다 ({cmd_id}).")
+                            st.info(f"이미 동일한 발송 요청이 대기 중입니다 ({cmd_id}).")
                         else:
-                            st.success(f"원장 이메일 즉시 수집 명령 등록 완료 ({cmd_id}) — 완료 시 텔레그램으로 안내됩니다.")
+                            st.success(
+                                f"[{target_disp_name}] 문자 발송 요청 등록 완료 ({cmd_id}) — "
+                                f"미니 PC가 30초 내 {sender_store_phone} → {clean_to}로 발송합니다."
+                            )
                     except Exception as exc:
-                        st.error(f"메일 확인 명령 등록 실패: {exc}")
+                        st.error(f"발송 명령 등록 실패: {exc}")
+        with sb2:
+            if st.button(
+                "이메일 원장 지금 확인",
+                width="stretch",
+                key=f"btn_check_ledger_mail_{selected_store}_{selected_ym}",
+            ):
+                try:
+                    cmd_id, is_dup = enqueue_bot_command(
+                        db_id=MASTER_DB_ID,
+                        target_bot_id="vendor_ledger_sync",
+                        command_type="CHECK_LEDGER_EMAIL",
+                        params=json.dumps(
+                            {"store_name": selected_store, "db_id": store_cfg["db_id"], "ym": selected_ym},
+                            ensure_ascii=False,
+                        ),
+                        requester=f"대표님({selected_store} 월말정산)",
+                    )
+                    if is_dup:
+                        st.info(f"이미 메일 확인 요청이 대기 중입니다 ({cmd_id}).")
+                    else:
+                        st.success(f"원장 이메일 즉시 수집 명령 등록 완료 ({cmd_id}) — 완료 시 텔레그램으로 안내됩니다.")
+                except Exception as exc:
+                    st.error(f"메일 확인 명령 등록 실패: {exc}")
 
-            if not ym_ledger_logs.empty:
-                st.caption(f"{ym_to_kor(selected_ym)} 이메일 자동수집 거래원장 대조 이력")
-                show_lcols = [c for c in ["수집시각", "거래처", "파일명", "원장합계", "입금기록액", "차액", "대조상태", "비고"] if c in ym_ledger_logs.columns]
-                st.dataframe(
-                    ym_ledger_logs[show_lcols],
-                    hide_index=True,
-                    width="stretch",
-                    column_config={
-                        "원장합계": st.column_config.NumberColumn("원장합계", format="%d원"),
-                        "입금기록액": st.column_config.NumberColumn("입금기록", format="%d원"),
-                        "차액": st.column_config.NumberColumn("차액", format="%+d원"),
-                    },
-                )
+        if not ym_ledger_logs.empty:
+            st.caption(f"{ym_to_kor(selected_ym)} 이메일 자동수집 거래원장 대조 이력")
+            show_lcols = [c for c in ["수집시각", "거래처", "파일명", "원장합계", "입금기록액", "차액", "대조상태", "비고"] if c in ym_ledger_logs.columns]
+            st.dataframe(
+                ym_ledger_logs[show_lcols],
+                hide_index=True,
+                width="stretch",
+                column_config={
+                    "원장합계": st.column_config.NumberColumn("원장합계", format="%d원"),
+                    "입금기록액": st.column_config.NumberColumn("입금기록", format="%d원"),
+                    "차액": st.column_config.NumberColumn("차액", format="%+d원"),
+                },
+            )
 
     # 섹션 B & C: 공통 고정비 + 관리비·세금
     col_fix, col_mgmt = st.columns(2)

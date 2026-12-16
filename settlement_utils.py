@@ -90,11 +90,11 @@ def get_default_items_df() -> pd.DataFrame:
         ("지방세", "관리비", "고지납부", "관리비", "10일", "지방세,지방소득세,위택스", 0, 160, "TRUE"),
         ("주민세", "관리비", "고지납부", "관리비", "수시", "주민세,등록면허세", 0, 170, "TRUE"),
         # 3. 변동매입 - 말일결제 (초록색 9곳)
-        ("몬트락", "변동매입", "말일결제", "고기", "말일", "몬트락", 0, 210, "TRUE"),
-        ("하람", "변동매입", "말일결제", "고기", "말일", "하람", 0, 220, "TRUE"),
+        ("몬트락", "변동매입", "말일결제", "고기", "말일", "수림파트너,수림,몬트락", 0, 210, "TRUE"),
+        ("하람", "변동매입", "말일결제", "고기", "말일", "하람에프엔비,하람", 0, 220, "TRUE"),
         ("도원에프엔비", "변동매입", "말일결제", "고기", "말일", "도원에프엔비,도원F&B,도원", 0, 230, "TRUE"),
-        ("식자재", "변동매입", "말일결제", "식자재", "말일", "식자재,해담썬,CJ프레시,대상,동원홈푸드", 0, 240, "TRUE"),
-        ("주류", "변동매입", "말일결제", "주류음료", "말일", "주류,종합주류", 0, 250, "TRUE"),
+        ("식자재", "변동매입", "말일결제", "식자재", "말일", "알찬유통,알찬,식자재,해담썬,CJ프레시,대상,동원홈푸드", 0, 240, "TRUE"),
+        ("주류", "변동매입", "말일결제", "주류음료", "말일", "청담주류,청담,주류,종합주류", 0, 250, "TRUE"),
         ("음료", "변동매입", "말일결제", "주류음료", "말일", "음료,코카콜라,롯데칠성", 0, 260, "TRUE"),
         ("숯(비제이무역)", "변동매입", "말일결제", "기타매입", "말일", "비제이무역,비제이,숯", 0, 270, "TRUE"),
         ("반찬(단지)", "변동매입", "말일결제", "기타매입", "말일", "단지,반찬", 0, 280, "TRUE"),
@@ -128,11 +128,12 @@ def get_default_items_df() -> pd.DataFrame:
         ("고기파지(백남호)", "변동매입", "선결제/수시", "기타매입", "수시", "백남호,고기파지", 0, 560, "TRUE"),
     ]
     _vendor_defaults = {
-        "식자재": ("김태성", "010-3299-9461", "해담썬,haedamsun,매출처원장", "해담썬PDF"),
-        "몬트락": ("", "", "몬트락,montrak", "범용AI"),
-        "하람": ("", "", "하람,haram", "범용AI"),
+        "하람": ("", "", "하람에프엔비,하람,haram", "범용AI"),
+        "몬트락": ("", "", "수림파트너,수림,몬트락,montrak", "범용AI"),
+        "수림파트너": ("", "", "수림파트너,수림,몬트락,montrak", "범용AI"),
         "도원에프엔비": ("", "", "도원에프엔비,도원F&B,도원", "범용AI"),
-        "주류": ("", "", "주류,종합주류", "범용AI"),
+        "식자재": ("김태성", "010-3299-9461", "알찬유통,알찬,해담썬,haedamsun,매출처원장", "해담썬PDF"),
+        "주류": ("", "", "청담주류,청담,주류,종합주류", "범용AI"),
         "음료": ("", "", "음료,코카콜라,롯데칠성", "범용AI"),
     }
     full_rows = [
@@ -140,6 +141,46 @@ def get_default_items_df() -> pd.DataFrame:
         for r in rows
     ]
     return pd.DataFrame(full_rows, columns=ITEMS_HEADERS)
+
+
+# 월말 거래원장 문자 요청 핵심 5대 업체 프리셋 (기존 정산 항목명과 매핑 보존)
+CORE_LEDGER_VENDORS = [
+    {
+        "item_keys": ["하람", "하람에프엔비"],
+        "display_name": "하람에프엔비",
+        "dropdown_label": "하람에프엔비 (고기)",
+        "mail_keywords": "하람에프엔비,하람,haram",
+        "parser_type": "범용AI",
+    },
+    {
+        "item_keys": ["수림파트너", "몬트락"],
+        "display_name": "수림파트너",
+        "dropdown_label": "수림파트너 (고기 · 구 몬트락)",
+        "mail_keywords": "수림파트너,수림,몬트락,montrak",
+        "parser_type": "범용AI",
+    },
+    {
+        "item_keys": ["도원에프엔비"],
+        "display_name": "도원에프엔비",
+        "dropdown_label": "도원에프엔비 (고기)",
+        "mail_keywords": "도원에프엔비,도원F&B,도원",
+        "parser_type": "범용AI",
+    },
+    {
+        "item_keys": ["식자재", "알찬유통"],
+        "display_name": "알찬유통",
+        "dropdown_label": "알찬유통 (식자재 · 구 해담썬)",
+        "mail_keywords": "알찬유통,알찬,해담썬,haedamsun,매출처원장",
+        "parser_type": "해담썬PDF",
+    },
+    {
+        "item_keys": ["주류", "청담주류"],
+        "display_name": "청담주류",
+        "dropdown_label": "청담주류 (주류)",
+        "mail_keywords": "청담주류,청담,주류,종합주류",
+        "parser_type": "범용AI",
+    },
+]
 
 
 def build_vendor_ledger_sms(
@@ -337,11 +378,12 @@ def load_settlement_bundle(db_id: str) -> dict:
                             df[col_opt] = ""
                         df[col_opt] = df[col_opt].fillna("").astype(str).str.strip()
                     df["원장파서유형"] = df["원장파서유형"].replace({"": "미사용"})
-                    # 기존 9컬럼 시트 하위 호환: '식자재' 항목의 파서/키워드 기본값 자동 보완
-                    food_mask = df["항목명"].astype(str).str.strip() == "식자재"
-                    if food_mask.any():
-                        df.loc[food_mask & (df["메일식별키워드"] == ""), "메일식별키워드"] = "해담썬,haedamsun,매출처원장"
-                        df.loc[food_mask & (df["원장파서유형"] == "미사용"), "원장파서유형"] = "해담썬PDF"
+                    # 기존 9컬럼 시트 하위 호환: 핵심 5대 원장 업체의 키워드·파서 기본값 자동 보완
+                    for _vp in CORE_LEDGER_VENDORS:
+                        _vmask = df["항목명"].astype(str).str.strip().isin(_vp["item_keys"])
+                        if _vmask.any():
+                            df.loc[_vmask & (df["메일식별키워드"] == ""), "메일식별키워드"] = _vp["mail_keywords"]
+                            df.loc[_vmask & (df["원장파서유형"] == "미사용"), "원장파서유형"] = _vp["parser_type"]
                     result["items"] = df
             elif key == "entries":
                 if not df.empty:
@@ -414,6 +456,31 @@ def save_settlement_items_master(db_id: str, df_items: pd.DataFrame):
     out["정렬순서"] = out["정렬순서"].apply(clean_int)
     out = out.sort_values(["정렬순서", "항목명"]).reset_index(drop=True)
     _ensure_and_write_tab(ss, TAB_ITEMS, ITEMS_HEADERS, out[ITEMS_HEADERS])
+
+
+def update_vendor_contact_in_master(
+    db_id: str,
+    df_items: pd.DataFrame,
+    item_name: str,
+    phone: str,
+    contact: str = "",
+) -> bool:
+    """월말정산_항목 마스터에서 특정 거래처의 담당자명 · 문자수신번호를 즉시 업데이트합니다."""
+    if not db_id or df_items is None or df_items.empty or not item_name:
+        return False
+    out = df_items.copy()
+    for h in ITEMS_HEADERS:
+        if h not in out.columns:
+            out[h] = ""
+    mask = out["항목명"].astype(str).str.strip() == str(item_name).strip()
+    if not mask.any():
+        return False
+    out.loc[mask, "문자수신번호"] = str(phone or "").strip()
+    if contact is not None:
+        out.loc[mask, "담당자명"] = str(contact).strip()
+    save_settlement_items_master(db_id, out)
+    load_settlement_bundle.clear()
+    return True
 
 
 def save_month_settlement(
