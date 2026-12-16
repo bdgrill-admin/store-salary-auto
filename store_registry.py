@@ -210,6 +210,12 @@ def get_default_store_settings(store_name: str = "분당그릴") -> dict:
         "receipt_paper_need_order": "FALSE",
         "receipt_paper_last_alert_at": "",
         "receipt_paper_last_alert_sales": "0",
+        # 8. 미니 PC 자동화 봇 관제 · GitHub 자동 동기화 설정
+        "bot_repo_url": "https://github.com/bdgrill-admin/bdgrill-mini-bots.git",
+        "bot_repo_branch": "main",
+        "bot_auto_pull": "TRUE",
+        "bot_poll_interval_sec": "30",
+        "bot_offline_alert_min": "10",
     }
 
 

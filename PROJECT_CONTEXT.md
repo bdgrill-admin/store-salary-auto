@@ -4,7 +4,8 @@
 
 ## 1. 프로젝트 구성 (클라우드 웹앱 · 미니 PC 상시 봇 완전 분리)
 1. **매장 통합관리 시스템 (Streamlit Cloud + Apps Script)**: `C:\Users\User\Desktop\store-salary-auto` (`github.com/bdgrill-admin/store-salary-auto`, 다매장 지원)
-   - 출퇴근·주간스케줄·직원관리·급여정산·월말정산·전자근로계약서·홈페이지(AEO/GEO `bdgrill.kr`)
+   - 출퇴근·주간스케줄·직원관리·급여정산·월말정산·식자재발주·메뉴관리·전자근로계약서·홈페이지(AEO/GEO `bdgrill.kr`)·**자동화 봇 관제(`views/bot_control.py`, `bot_hub_utils.py`)**
+   - `봇_관제상태` / `봇_명령큐` / `봇_실행로그` 시트 허브로 미니 PC 자동화 봇(전용 Private Git 저장소)과 양방향 연동 (웹앱 무중단 분리)
    - `apps_script_webapp.gs`: 갤럭시 MacroDroid 우리은행 입금 / `chak` 지역화폐 결제 알림 수신 → 잔액·계좌 제거 → 구글 시트 `입금확인로그` 적재 → 텔레그램 발송 (`방ID:토픽ID` 형식 지원)
 2. **미니 PC 로컬 자동화 봇 번들**: `C:\Users\User\Desktop\naver_review_auto_bundle`
    - 개발 PC 수정 후 원격으로 전용 미니 PC에 `.py`/`.txt` 복사 (`.env`, `browser_profile`, `*.json` 덮어쓰기 금지)

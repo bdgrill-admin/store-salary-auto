@@ -54,6 +54,7 @@ else:
         st.Page("views/ingredients.py", title="▪\u00A0\u00A0식자재발주·입고"),
         st.Page("views/menu_mgmt.py", title="▪\u00A0\u00A0메뉴·판매가관리"),
         st.Page("views/homepage.py", title="▪\u00A0\u00A0홈페이지관리"),
+        st.Page("views/bot_control.py", title="▪\u00A0\u00A0자동화봇관제"),
         st.Page("views/manual.py", title="▪\u00A0\u00A0매니저매뉴얼"),
         st.Page("views/settings.py", title="▪\u00A0\u00A0환경설정"),
     ])
