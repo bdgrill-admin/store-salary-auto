@@ -42,6 +42,7 @@ from menu_utils import (
     add_price_change,
     parse_set_recipes,
     serialize_set_recipes,
+    resolve_menu_cut_grams,
     load_menu_sales,
     upsert_month_menu_sales,
     parse_okpos_menu_sales_file,
@@ -421,37 +422,60 @@ with tab_dash:
 # [탭 2] 월별 메뉴 판매량 등록 (미니 PC OK포스 자동수집 · 엑셀 업로드 · 직접 입력)
 # -------------------------------------------------------------------------
 with tab_sales:
-    # 1) 미니 PC OK포스 자동 수집 원클릭 트리거
+    # 1) 미니 PC OK포스 자동 수집 원클릭 트리거 (단월 + 최근 6개월 일괄)
     with st.container(border=True):
-        s_l, s_r = st.columns([2.6, 1.4], vertical_alignment="center")
+        s_l, s_r = st.columns([2.2, 1.8], vertical_alignment="center")
         with s_l:
-            st.markdown(f"**OK포스 {ym_to_kor(selected_ym)} 상품별 판매량 자동 수집 (미니 PC 봇 연동)**")
+            st.markdown(f"**OK포스 상품별 판매량 자동 수집 (매일 23:45 당월 자동 반영)**")
             st.caption(
-                "미니 PC가 OK포스 [매출관리 > 상품별 매출]에서 해당 월의 메뉴별 판매수량·실매출을 조회해 "
-                "구글 시트(`월별_메뉴판매량`)에 자동으로 저장합니다."
+                "당월 판매량은 매일 밤 23:45 매출 마감 시 자동으로 최신화됩니다. "
+                "과거 월이 필요할 때만 단월 수집 또는 로그인 1회로 6개월 일괄 수집을 실행하세요."
             )
         with s_r:
-            if st.button(
-                f"{selected_ym} OK포스 자동 수집 요청",
-                type="primary",
-                icon=":material/cloud_sync:",
-                width="stretch",
-                key="btn_req_okpos_menu_sales",
-            ):
-                _, dup = enqueue_bot_command(
-                    db_id=db_id,
-                    target_bot_id="okpos_menu_sales_sync",
-                    command_type="RUN_NOW",
-                    params=f"--ym {selected_ym}",
-                    requester="대표님(원가분석)",
-                )
-                st.session_state["meat_flash"] = (
-                    "info" if dup else "success",
-                    f"{selected_ym} OK포스 상품판매 수집이 이미 대기 중입니다."
-                    if dup
-                    else f"{selected_ym} OK포스 상품별 판매량 자동 수집을 미니 PC에 요청했습니다. (약 30~60초 후 새로고침)",
-                )
-                st.rerun()
+            b_c1, b_c2 = st.columns(2)
+            with b_c1:
+                if st.button(
+                    f"{selected_ym} 수집",
+                    type="primary",
+                    icon=":material/cloud_sync:",
+                    width="stretch",
+                    key="btn_req_okpos_menu_sales",
+                ):
+                    _, dup = enqueue_bot_command(
+                        db_id=db_id,
+                        target_bot_id="okpos_menu_sales_sync",
+                        command_type="RUN_NOW",
+                        params=f"--ym {selected_ym}",
+                        requester="대표님(원가분석)",
+                    )
+                    st.session_state["meat_flash"] = (
+                        "info" if dup else "success",
+                        f"{selected_ym} 수집이 이미 대기 중입니다."
+                        if dup
+                        else f"{selected_ym} 상품별 판매량 수집을 요청했습니다. (약 15~25초 후 새로고침)",
+                    )
+                    st.rerun()
+            with b_c2:
+                if st.button(
+                    "최근 6개월 일괄",
+                    icon=":material/bolt:",
+                    width="stretch",
+                    key="btn_req_okpos_menu_sales_6m",
+                ):
+                    _, dup = enqueue_bot_command(
+                        db_id=db_id,
+                        target_bot_id="okpos_menu_sales_sync",
+                        command_type="RUN_NOW",
+                        params="--months 6",
+                        requester="대표님(원가분석)",
+                    )
+                    st.session_state["meat_flash"] = (
+                        "info" if dup else "success",
+                        "일괄 수집이 이미 대기 중입니다."
+                        if dup
+                        else "최근 6개월 일괄 수집을 요청했습니다. (로그인 1회 · 약 25~35초 후 새로고침)",
+                    )
+                    st.rerun()
 
     # 2) OK포스 상품별 매출 엑셀 / CSV 업로드
     st.markdown(
@@ -523,14 +547,25 @@ with tab_sales:
             [{"메뉴명": nm, "판매수량": 0, "매출액": 0, "출처": "수동입력", "메모": ""} for nm in seed_names]
         )
 
+    if not cur_month_sales.empty:
+        def _fmt_match(mn: str) -> str:
+            kind, cuts = resolve_menu_cut_grams(mn, df_menu, selected_ym, set_recipes=set_recipes)
+            if not cuts:
+                return "비고기/사이드"
+            return f"{kind} (" + " + ".join(f"{c} {g}g" for c, g in cuts.items()) + ")"
+
+        cur_month_sales.insert(1, "부위매칭", cur_month_sales["메뉴명"].map(_fmt_match))
+
     with st.form(f"manual_menu_sales_form_{selected_ym}"):
         ed_sales = st.data_editor(
             cur_month_sales,
             num_rows="dynamic",
             hide_index=True,
             width="stretch",
+            disabled=["부위매칭"] if "부위매칭" in cur_month_sales.columns else None,
             column_config={
                 "메뉴명": st.column_config.TextColumn("메뉴명", required=True, width="medium"),
+                "부위매칭": st.column_config.TextColumn("자동 부위 매칭", width="medium"),
                 "판매수량": st.column_config.NumberColumn("판매수량(개/인분)", min_value=0, step=1, format="%d"),
                 "매출액": st.column_config.NumberColumn("매출액(원, 0이면 자동추정)", min_value=0, step=1000, format="%,d원"),
                 "출처": st.column_config.TextColumn("출처", width="small"),

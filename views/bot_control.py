@@ -202,7 +202,7 @@ offline_alert_min = max(3, int(float(app_cfg.get("bot_offline_alert_min", "10") 
 repo_url = str(app_cfg.get("bot_repo_url", "https://github.com/bdgrill-admin/bdgrill-mini-bots.git")).strip()
 repo_branch = str(app_cfg.get("bot_repo_branch", "main")).strip() or "main"
 auto_pull_on = str(app_cfg.get("bot_auto_pull", "TRUE")).strip().upper() == "TRUE"
-poll_interval_sec = max(15, int(float(app_cfg.get("bot_poll_interval_sec", "30") or 30)))
+poll_interval_sec = max(10, int(float(app_cfg.get("bot_poll_interval_sec", "15") or 15)))
 
 health = evaluate_agent_health(df_bots, offline_alert_min=offline_alert_min)
 short_commit = (health["commit"].split("|")[0].strip() if health["commit"] else "미확인")[:12]
@@ -604,7 +604,7 @@ with tab_cfg:
 
             g3, g4, g5 = st.columns([1.4, 1.0, 1.0], vertical_alignment="bottom")
             in_auto_pull = g3.checkbox("새 커밋 감지 시 자동 업데이트·재시작", value=auto_pull_on)
-            in_poll_sec = g4.number_input("폴링 주기 (초)", min_value=15, max_value=300, value=poll_interval_sec, step=5)
+            in_poll_sec = g4.number_input("폴링 주기 (초)", min_value=10, max_value=300, value=poll_interval_sec, step=5)
             in_offline_min = g5.number_input("오프라인 경고 기준 (분)", min_value=3, max_value=60, value=offline_alert_min, step=1)
 
         if st.form_submit_button(f"[{store_title}] 연동 정책 저장", type="primary", width="stretch"):

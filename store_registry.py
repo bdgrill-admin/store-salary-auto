@@ -214,7 +214,7 @@ def get_default_store_settings(store_name: str = "분당그릴") -> dict:
         "bot_repo_url": "https://github.com/bdgrill-admin/bdgrill-mini-bots.git",
         "bot_repo_branch": "main",
         "bot_auto_pull": "TRUE",
-        "bot_poll_interval_sec": "30",
+        "bot_poll_interval_sec": "15",
         "bot_offline_alert_min": "10",
     }
 
