@@ -37,12 +37,6 @@ elif "schedule" in st.query_params:
     pg = st.navigation([
         st.Page("views/schedule_submit.py", title="▪\u00A0\u00A0주간스케줄신청", default=True),
     ])
-elif "order" in st.query_params:
-    # [점장/주방 전용] 모바일 식자재 발주·입고 링크(?order=매장명)로 접속한 경우
-    # -> 사이드바 없이 모바일 원클릭 발주 및 입고 검수 화면만 단독 실행
-    pg = st.navigation([
-        st.Page("views/order_submit.py", title="▪\u00A0\u00A0식자재발주", default=True),
-    ])
 else:
     # [매장/관리자 전용] 기본 주소로 접속한 경우
     pg = st.navigation([
@@ -51,7 +45,6 @@ else:
         st.Page("views/staff.py", title="▪\u00A0\u00A0직원관리"),
         st.Page("views/payroll.py", title="▪\u00A0\u00A0급여정산"),
         st.Page("views/settlement.py", title="▪\u00A0\u00A0월말정산"),
-        st.Page("views/ingredients.py", title="▪\u00A0\u00A0식자재발주·입고"),
         st.Page("views/menu_mgmt.py", title="▪\u00A0\u00A0메뉴·판매가관리"),
         st.Page("views/homepage.py", title="▪\u00A0\u00A0홈페이지관리"),
         st.Page("views/bot_control.py", title="▪\u00A0\u00A0자동화봇관제"),

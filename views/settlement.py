@@ -48,6 +48,7 @@ from settlement_utils import (
     build_settlement_excel,
     revert_temp_meat_ledger_data,
 )
+from ingredients_ui import render_ingredients_settlement_tab
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
 STORES = load_all_stores()
@@ -417,14 +418,19 @@ st.markdown(
 
 
 # =========================================================================
-# 4. 4개 기능 탭 (간결한 라벨)
+# 4. 5개 기능 탭 (식자재 원장·단가 탭은 클릭 시 지연 로드)
 # =========================================================================
-tab_input, tab_import_tx, tab_dash, tab_config = st.tabs([
-    "정산 입력",
-    "내역 자동분류",
-    "손익 · 원가 추이",
-    "거래처 · 설정",
-])
+tab_input, tab_import_tx, tab_dash, tab_config, tab_ing = st.tabs(
+    [
+        "정산 입력",
+        "내역 자동분류",
+        "손익 · 원가 추이",
+        "거래처 · 설정",
+        "식자재 원장·단가",
+    ],
+    key="settle_main_tabs",
+    on_change="rerun",
+)
 
 
 # -------------------------------------------------------------------------
@@ -1179,3 +1185,11 @@ with tab_config:
                 st.session_state["settle_loaded_sig"] = ""
                 st.success(f"{len(l_logs)}개월 과거 데이터 이관이 완료되었습니다!")
                 st.rerun()
+
+
+# -------------------------------------------------------------------------
+# TAB 5: 식자재(해담썬) 원장 PDF 대조 · 단가 감시 · 봇 이력/마스터 관리
+# -------------------------------------------------------------------------
+with tab_ing:
+    if tab_ing.open:
+        render_ingredients_settlement_tab(store_cfg["db_id"], selected_store)
