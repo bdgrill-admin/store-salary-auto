@@ -38,19 +38,25 @@ elif "schedule" in st.query_params:
         st.Page("views/schedule_submit.py", title="▪\u00A0\u00A0주간스케줄신청", default=True),
     ])
 else:
-    # [매장/관리자 전용] 기본 주소로 접속한 경우
-    pg = st.navigation([
-        st.Page("views/attendance.py", title="▪\u00A0\u00A0출퇴근기록부", default=True),
-        st.Page("views/schedule.py", title="▪\u00A0\u00A0주간스케줄"),
-        st.Page("views/staff.py", title="▪\u00A0\u00A0직원관리"),
-        st.Page("views/payroll.py", title="▪\u00A0\u00A0급여정산"),
-        st.Page("views/settlement.py", title="▪\u00A0\u00A0월말정산"),
-        st.Page("views/menu_mgmt.py", title="▪\u00A0\u00A0메뉴·판매가관리"),
-        st.Page("views/homepage.py", title="▪\u00A0\u00A0홈페이지관리"),
-        st.Page("views/bot_control.py", title="▪\u00A0\u00A0자동화봇관제"),
-        st.Page("views/manual.py", title="▪\u00A0\u00A0매니저매뉴얼"),
-        st.Page("views/settings.py", title="▪\u00A0\u00A0환경설정"),
-    ])
+    # [매장/관리자 전용] 역할별 3개 그룹으로 사이드바 정리
+    pg = st.navigation({
+        "매장 운영": [
+            st.Page("views/attendance.py", title="출퇴근기록부", icon=":material/fact_check:", default=True),
+            st.Page("views/schedule.py", title="주간스케줄", icon=":material/calendar_month:"),
+            st.Page("views/staff.py", title="직원관리", icon=":material/badge:"),
+            st.Page("views/manual.py", title="매니저매뉴얼", icon=":material/menu_book:"),
+        ],
+        "경영 · 정산": [
+            st.Page("views/payroll.py", title="급여정산", icon=":material/payments:"),
+            st.Page("views/settlement.py", title="월말정산", icon=":material/account_balance:"),
+            st.Page("views/menu_mgmt.py", title="고기 원가 · 로스분석", icon=":material/analytics:"),
+        ],
+        "홍보 · 시스템": [
+            st.Page("views/homepage.py", title="홈페이지 · 차림표", icon=":material/public:"),
+            st.Page("views/bot_control.py", title="자동화 봇 관제", icon=":material/smart_toy:"),
+            st.Page("views/settings.py", title="환경설정", icon=":material/settings:"),
+        ],
+    })
 
 # ------------------------------------------------------------------------------
 # 3. 선택된 페이지 실행

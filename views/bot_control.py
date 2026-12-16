@@ -52,6 +52,7 @@ SCHEDULE_DISPLAY_ORDER = {
     "haedamsun_order_bot": 50,
     "okpos_sales_sync": 60,
     "okpos_cash_settlement": 70,
+    "okpos_menu_sales_sync": 80,
 }
 
 # =========================================================================

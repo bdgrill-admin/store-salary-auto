@@ -10,17 +10,60 @@
 ================================================================================
 """
 
+import io
+import json
 import re
 import datetime
 import pandas as pd
 import streamlit as st
 from store_registry import get_gspread_client
-from settlement_utils import normalize_ym, prev_ym, clean_int
+from settlement_utils import (
+    MEAT_MENU_SPECS,
+    MEAT_ALIAS_MAP,
+    normalize_ym,
+    prev_ym,
+    clean_int,
+    clean_float,
+)
 
 TAB_MENU_HISTORY = "메뉴_판매가이력"
 MENU_HEADERS = [
     "메뉴ID", "카테고리", "메뉴명", "매칭부위", "중량g", "판매가",
     "적용시작월", "적용종료월", "현재적용", "메모"
+]
+
+TAB_MENU_SALES = "월별_메뉴판매량"
+MENU_SALES_HEADERS = [
+    "정산월", "메뉴명", "판매수량", "매출액", "출처", "메모"
+]
+
+DEFAULT_SET_RECIPES: dict[str, dict[str, int]] = {
+    "특숙성삼겹세트": {"삼겹살": 250, "목살": 250},
+    "특수모듬세트": {"가브리살": 170, "갈매기살": 170, "늑간살": 160},
+}
+
+_SET_NAME_ALIASES = {
+    "특숙성삼겹세트": "특숙성삼겹세트",
+    "삼겹세트": "특숙성삼겹세트",
+    "삼겹목살세트": "특숙성삼겹세트",
+    "특숙성세트": "특숙성삼겹세트",
+    "특수모듬세트": "특수모듬세트",
+    "특수모둠세트": "특수모듬세트",
+    "특수세트": "특수모듬세트",
+    "특수부위세트": "특수모듬세트",
+    "모듬세트": "특수모듬세트",
+    "모둠세트": "특수모듬세트",
+}
+
+_CUT_KEYWORDS = [
+    ("삼겹살", ["특숙성삼겹", "숙성삼겹", "삼겹살", "삼겹"]),
+    ("목살", ["특숙성목살", "숙성목살", "목살"]),
+    ("갈매기살", ["통갈매기", "갈매기살", "갈매기"]),
+    ("항정살", ["항정살", "항정"]),
+    ("가브리살", ["가브리살", "가브리", "등겹살"]),
+    ("꼬들살", ["꼬들살", "꼬들", "뒷고기"]),
+    ("늑간살", ["갈비사잇살", "갈비사이살", "늑간살", "늑간"]),
+    ("돼지갈비", ["수제양념갈비", "양념갈비", "돼지갈비", "양념돼지갈비"]),
 ]
 
 
@@ -244,3 +287,565 @@ def get_meat_price_and_weight(
     w = clean_int(row.get("중량g", fallback_weight))
     p = clean_int(row.get("판매가", fallback_price))
     return (w if w > 0 else fallback_weight), (p if p > 0 else fallback_price)
+
+
+# =========================================================================
+# 2. 세트 구성 · 부위 매칭 · 월별 메뉴 판매량 시트 CRUD
+# =========================================================================
+def _norm_key(text: str) -> str:
+    s = re.sub(r"\([^)]*\)", "", str(text or "")).strip().lower()
+    return re.sub(r"[\s_\-·.,/()\[\]+]+", "", s)
+
+
+def parse_set_recipes(app_cfg: dict | None) -> dict[str, dict[str, int]]:
+    """환경설정의 meat_set_recipes_json을 파싱하거나 기본 세트 구성(g)을 반환합니다."""
+    recipes = {k: dict(v) for k, v in DEFAULT_SET_RECIPES.items()}
+    if not app_cfg:
+        return recipes
+    raw = str(app_cfg.get("meat_set_recipes_json", "")).strip()
+    if not raw:
+        return recipes
+    try:
+        loaded = json.loads(raw)
+        if isinstance(loaded, dict):
+            parsed: dict[str, dict[str, int]] = {}
+            for s_name, cuts in loaded.items():
+                sn = str(s_name).strip()
+                if not sn or not isinstance(cuts, dict):
+                    continue
+                cut_map = {}
+                for c_nm, g_val in cuts.items():
+                    g = clean_int(g_val)
+                    if str(c_nm).strip() and g > 0:
+                        cut_map[str(c_nm).strip()] = g
+                if cut_map:
+                    parsed[sn] = cut_map
+            if parsed:
+                return parsed
+    except Exception:
+        pass
+    return recipes
+
+
+def serialize_set_recipes(recipes: dict[str, dict[str, int]]) -> str:
+    return json.dumps(recipes, ensure_ascii=False)
+
+
+def resolve_menu_cut_grams(
+    menu_name: str,
+    df_menu_history: pd.DataFrame | None,
+    ym: str,
+    set_recipes: dict[str, dict[str, int]] | None = None,
+) -> tuple[str, dict[str, int]]:
+    """
+    POS 메뉴명을 분석하여 (분류라벨, {부위명: 중량g})를 반환합니다.
+    - 세트 메뉴: ('세트', {'삼겹살': 250, '목살': 250})
+    - 단품 구이: ('단품', {'삼겹살': 180})
+    - 식사/주류/음료 등 비고기: ('비고기', {})
+    """
+    raw_name = str(menu_name or "").strip()
+    if not raw_name:
+        return "비고기", {}
+
+    nk = _norm_key(raw_name)
+    recipes = set_recipes or DEFAULT_SET_RECIPES
+
+    # 1) 세트 메뉴 우선 매칭 (사용자 등록 세트명 및 별칭)
+    for set_nm, cut_grams in recipes.items():
+        snk = _norm_key(set_nm)
+        if snk and (nk == snk or snk in nk or nk in snk):
+            return "세트", dict(cut_grams)
+
+    for alias_k, canonical_set in _SET_NAME_ALIASES.items():
+        if alias_k in nk and canonical_set in recipes:
+            return "세트", dict(recipes[canonical_set])
+
+    # 2) 메뉴 마스터(메뉴_판매가이력) 직접 매칭
+    if df_menu_history is not None and not df_menu_history.empty:
+        norm_ym = normalize_ym(ym)
+        for _, r in df_menu_history.iterrows():
+            mn = str(r.get("메뉴명", "")).strip()
+            if not mn:
+                continue
+            mnk = _norm_key(mn)
+            if nk == mnk or (len(mnk) >= 3 and mnk in nk):
+                cat = str(r.get("카테고리", "")).strip()
+                part = str(r.get("매칭부위", "")).strip()
+                if cat == "구이" and part and part != "-":
+                    s_ym = normalize_ym(r.get("적용시작월", "00.01"))
+                    e_ym = normalize_ym(r.get("적용종료월", "99.12"))
+                    if s_ym <= norm_ym <= e_ym or bool(r.get("현재적용", False)):
+                        w = clean_int(r.get("중량g", 180)) or 180
+                        return "단품", {part: w}
+                elif cat in ("더하기", "식사", "사이드", "주류", "음료"):
+                    return "비고기", {}
+
+    # 3) 부위 키워드 자동 매칭 (사이드/식사/주류 키워드 제외)
+    non_meat_hints = (
+        "볶음밥", "김치찌개", "된장찌개", "찌개", "막국수", "냉면", "국수",
+        "계란찜", "공기밥", "공깃밥", "밥", "라면", "소주", "맥주", "하이볼",
+        "콜라", "사이다", "음료", "주류", "생수", "술", "참이슬", "처음처럼",
+        "새로", "테라", "카스", "켈리", "진로", "청하", "복분자", "막걸리",
+    )
+    if any(h in nk for h in non_meat_hints):
+        return "비고기", {}
+
+    for part_name, kws in _CUT_KEYWORDS:
+        if any(kw in nk for kw in kws):
+            spec = next((sp for sp in MEAT_MENU_SPECS if sp["부위명"] == part_name), {"중량g": 180, "판매가": 18000})
+            w, _ = get_meat_price_and_weight(
+                df_menu_history,
+                part_name,
+                ym,
+                fallback_weight=spec["중량g"],
+                fallback_price=spec["판매가"],
+            )
+            # 반접시/추가 등 반량 메뉴 추정 보정
+            if "반접시" in nk or "반인분" in nk:
+                w = max(50, w // 2)
+            return "단품", {part_name: w}
+
+    return "비고기", {}
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def load_menu_sales(db_id: str) -> pd.DataFrame:
+    """구글 시트 '월별_메뉴판매량' 탭에서 전체 월별 메뉴 판매 수량·매출액을 로드합니다."""
+    empty_df = pd.DataFrame(columns=MENU_SALES_HEADERS)
+    if not db_id:
+        return empty_df
+    try:
+        gc = get_gspread_client()
+        ss = gc.open_by_key(db_id)
+        titles = {ws.title.strip() for ws in ss.worksheets()}
+        if TAB_MENU_SALES not in titles:
+            return empty_df
+        ws = ss.worksheet(TAB_MENU_SALES)
+        vals = ws.get_all_values()
+        if len(vals) <= 1:
+            return empty_df
+
+        raw_hdr = [str(c).strip() for c in vals[0]]
+        idx_map = {h: i for i, h in enumerate(raw_hdr)}
+        recs = []
+        for r in vals[1:]:
+            if not any(str(x).strip() for x in r):
+                continue
+            rec = {}
+            for h in MENU_SALES_HEADERS:
+                ci = idx_map.get(h)
+                rec[h] = str(r[ci]).strip() if (ci is not None and ci < len(r)) else ""
+            recs.append(rec)
+        if not recs:
+            return empty_df
+
+        df = pd.DataFrame(recs, columns=MENU_SALES_HEADERS)
+        df["정산월"] = df["정산월"].apply(normalize_ym)
+        df["메뉴명"] = df["메뉴명"].astype(str).str.strip()
+        df["판매수량"] = df["판매수량"].apply(clean_int)
+        df["매출액"] = df["매출액"].apply(clean_int)
+        df = df[(df["정산월"] != "") & (df["메뉴명"] != "")].reset_index(drop=True)
+        return df
+    except Exception:
+        return empty_df
+
+
+def upsert_month_menu_sales(
+    db_id: str,
+    ym: str,
+    df_month: pd.DataFrame,
+    default_source: str = "수동입력",
+) -> int:
+    """특정 정산월(YY.MM)의 메뉴별 판매량을 구글 시트 '월별_메뉴판매량' 탭에 교체 저장합니다."""
+    if not db_id:
+        return 0
+    norm_ym = normalize_ym(ym)
+    gc = get_gspread_client()
+    ss = gc.open_by_key(db_id)
+    titles = {ws.title.strip() for ws in ss.worksheets()}
+    if TAB_MENU_SALES in titles:
+        ws = ss.worksheet(TAB_MENU_SALES)
+    else:
+        ws = ss.add_worksheet(title=TAB_MENU_SALES, rows=400, cols=10)
+
+    existing = load_menu_sales(db_id)
+    kept = existing[existing["정산월"] != norm_ym].copy() if not existing.empty else pd.DataFrame(columns=MENU_SALES_HEADERS)
+
+    new_rows = []
+    if df_month is not None and not df_month.empty:
+        for _, r in df_month.iterrows():
+            nm = str(r.get("메뉴명", "")).strip()
+            qty = clean_int(r.get("판매수량", 0))
+            rev = clean_int(r.get("매출액", 0))
+            if not nm or (qty <= 0 and rev <= 0):
+                continue
+            src = str(r.get("출처", "")).strip() or default_source
+            memo = str(r.get("메모", "")).strip()
+            new_rows.append(
+                {
+                    "정산월": norm_ym,
+                    "메뉴명": nm,
+                    "판매수량": qty,
+                    "매출액": rev,
+                    "출처": src,
+                    "메모": memo,
+                }
+            )
+
+    df_new = pd.DataFrame(new_rows, columns=MENU_SALES_HEADERS)
+    merged = pd.concat([kept, df_new], ignore_index=True)
+    if not merged.empty:
+        merged = merged.sort_values(by=["정산월", "매출액", "판매수량"], ascending=[False, False, False]).reset_index(drop=True)
+
+    out_rows = [MENU_SALES_HEADERS]
+    for _, r in merged.iterrows():
+        out_rows.append(
+            [
+                str(r["정산월"]),
+                str(r["메뉴명"]),
+                int(clean_int(r["판매수량"])),
+                int(clean_int(r["매출액"])),
+                str(r["출처"]),
+                str(r["메모"]),
+            ]
+        )
+
+    ws.clear()
+    ws.update(range_name="A1", values=out_rows, value_input_option="RAW")
+    load_menu_sales.clear()
+    return len(new_rows)
+
+
+# =========================================================================
+# 3. OK포스 상품별 매출 엑셀 / CSV 스마트 파서
+# =========================================================================
+def parse_okpos_menu_sales_file(
+    file_bytes: bytes,
+    filename: str,
+    df_menu_history: pd.DataFrame | None = None,
+    ym: str = "26.12",
+    set_recipes: dict[str, dict[str, int]] | None = None,
+) -> tuple[pd.DataFrame, str]:
+    """
+    OK포스 '상품별 매출현황' 엑셀(.xlsx/.xls) 또는 CSV 파일을 자동 파싱합니다.
+    반환: (파싱 DataFrame[메뉴명, 판매수량, 매출액, 매칭구분, 비고], 안내메시지)
+    """
+    ext = (filename or "").lower().rsplit(".", 1)[-1] if "." in (filename or "") else ""
+    raw_df = None
+    try:
+        if ext == "csv":
+            for enc in ("utf-8-sig", "cp949", "euc-kr", "utf-8"):
+                try:
+                    raw_df = pd.read_csv(io.BytesIO(file_bytes), header=None, encoding=enc)
+                    break
+                except Exception:
+                    continue
+        else:
+            raw_df = pd.read_excel(io.BytesIO(file_bytes), header=None)
+    except Exception as e:
+        return pd.DataFrame(), f"파일을 읽지 못했습니다: {e}"
+
+    if raw_df is None or raw_df.empty:
+        return pd.DataFrame(), "파일에 데이터가 없습니다."
+
+    # 헤더 행 탐색 (상단 25행 이내)
+    name_kws = ("상품명", "메뉴명", "품목명", "품명", "상품")
+    qty_kws = ("판매수량", "수량", "주문수량", "건수", "판매건수")
+    rev_kws = ("실매출", "실매출액", "순매출", "매출액", "총매출", "판매금액", "결제금액", "금액")
+
+    hdr_row = None
+    col_name = col_qty = col_rev = None
+    max_scan = min(25, len(raw_df))
+    for r_idx in range(max_scan):
+        cells = [re.sub(r"\s+", "", str(v or "")) for v in raw_df.iloc[r_idx].tolist()]
+        n_idx = next((i for i, c in enumerate(cells) if any(k in c for k in name_kws) and "코드" not in c), None)
+        q_idx = next((i for i, c in enumerate(cells) if any(k in c for k in qty_kws) and "취소" not in c), None)
+        if n_idx is not None and q_idx is not None:
+            r_idx_col = None
+            for kw in rev_kws:
+                r_idx_col = next((i for i, c in enumerate(cells) if kw in c and "할인" not in c and "취소" not in c), None)
+                if r_idx_col is not None:
+                    break
+            hdr_row = r_idx
+            col_name, col_qty, col_rev = n_idx, q_idx, r_idx_col
+            break
+
+    if hdr_row is None or col_name is None or col_qty is None:
+        return pd.DataFrame(), "OK포스 상품명·판매수량 헤더 열을 찾지 못했습니다. (상품명, 수량 컬럼이 포함된 엑셀인지 확인해 주세요.)"
+
+    skip_names = {"합계", "소계", "총계", "전체", "total", "subtotal", "nan", ""}
+    agg: dict[str, dict[str, int]] = {}
+    for idx in range(hdr_row + 1, len(raw_df)):
+        row = raw_df.iloc[idx].tolist()
+        if col_name >= len(row) or col_qty >= len(row):
+            continue
+        nm = str(row[col_name] if pd.notna(row[col_name]) else "").strip()
+        if not nm or nm.lower() in skip_names or nm.startswith("합계") or nm.startswith("소계") or nm.startswith("총계"):
+            continue
+        qty = clean_int(row[col_qty])
+        rev = clean_int(row[col_rev]) if (col_rev is not None and col_rev < len(row)) else 0
+        if qty <= 0 and rev <= 0:
+            continue
+        if nm not in agg:
+            agg[nm] = {"판매수량": 0, "매출액": 0}
+        agg[nm]["판매수량"] += qty
+        agg[nm]["매출액"] += rev
+
+    if not agg:
+        return pd.DataFrame(), "유효한 상품 판매 행을 찾지 못했습니다."
+
+    parsed_rows = []
+    meat_cnt = 0
+    for nm, vals in agg.items():
+        kind, cuts = resolve_menu_cut_grams(nm, df_menu_history, ym, set_recipes=set_recipes)
+        if cuts:
+            meat_cnt += 1
+            cut_desc = " + ".join(f"{c} {g}g" for c, g in cuts.items())
+            match_lbl = f"{kind} ({cut_desc})"
+        else:
+            match_lbl = "비고기/사이드"
+        parsed_rows.append(
+            {
+                "메뉴명": nm,
+                "판매수량": vals["판매수량"],
+                "매출액": vals["매출액"],
+                "매칭구분": match_lbl,
+                "출처": "OK포스엑셀",
+                "메모": "",
+            }
+        )
+
+    out_df = pd.DataFrame(parsed_rows).sort_values(by=["매출액", "판매수량"], ascending=False).reset_index(drop=True)
+    return out_df, f"총 {len(out_df)}개 메뉴 파싱 완료 (고기 메뉴 {meat_cnt}종 자동 매칭)"
+
+
+# =========================================================================
+# 4. 고기 부위별 원가율 · 실측 로스율 · 판매량 통합 분석 엔진
+# =========================================================================
+def build_meat_loss_and_cost_analysis(
+    ym: str,
+    df_meat: pd.DataFrame,
+    df_menu_history: pd.DataFrame,
+    df_menu_sales: pd.DataFrame,
+    set_recipes: dict[str, dict[str, int]] | None = None,
+) -> dict:
+    """
+    선택 정산월(YY.MM)의 부위별 매입(월말정산_고기원가) vs 실판매(월별_메뉴판매량)를 대조하여
+    부위별 판매량(인분) · 실판매중량(kg) · 실측 로스율(%) · 이론 원가율(%) · 실질 원가율(%)을 계산합니다.
+    """
+    norm_ym = normalize_ym(ym)
+    recipes = set_recipes or DEFAULT_SET_RECIPES
+
+    # 1) 해당 월 고기 매입 집계
+    buy_map: dict[str, dict[str, float]] = {}
+    if df_meat is not None and not df_meat.empty:
+        sub_m = df_meat[df_meat["정산월"].apply(normalize_ym) == norm_ym]
+        for _, r in sub_m.iterrows():
+            raw_part = str(r.get("부위명", "")).strip()
+            part = MEAT_ALIAS_MAP.get(raw_part, raw_part)
+            kg_p = clean_int(r.get("kg단가", 0))
+            kg_q = clean_float(r.get("총량(kg)", 0.0))
+            if not part or (kg_p <= 0 and kg_q <= 0):
+                continue
+            if part not in buy_map:
+                buy_map[part] = {"buy_kg": 0.0, "buy_won": 0.0, "unit_price_fallback": float(kg_p)}
+            buy_map[part]["buy_kg"] += kg_q
+            buy_map[part]["buy_won"] += kg_p * kg_q
+            if kg_p > 0:
+                buy_map[part]["unit_price_fallback"] = float(kg_p)
+
+    # 2) 해당 월 메뉴 판매량 집계 (단품 + 세트 부위 분해)
+    sold_map: dict[str, dict[str, float]] = {}
+    side_sales_rows: list[dict] = []
+    if df_menu_sales is not None and not df_menu_sales.empty:
+        sub_s = df_menu_sales[df_menu_sales["정산월"].apply(normalize_ym) == norm_ym]
+        for _, r in sub_s.iterrows():
+            m_name = str(r.get("메뉴명", "")).strip()
+            qty = clean_int(r.get("판매수량", 0))
+            rev = clean_int(r.get("매출액", 0))
+            if not m_name or (qty <= 0 and rev <= 0):
+                continue
+
+            kind, cut_grams = resolve_menu_cut_grams(m_name, df_menu_history, norm_ym, set_recipes=recipes)
+            if not cut_grams:
+                side_sales_rows.append({"메뉴명": m_name, "판매수량": qty, "매출액": rev})
+                continue
+
+            total_g_per_unit = sum(cut_grams.values()) or 1
+            for part_nm, g_unit in cut_grams.items():
+                if part_nm not in sold_map:
+                    sold_map[part_nm] = {"sold_g": 0.0, "direct_qty": 0.0, "set_g": 0.0, "rev": 0.0}
+                add_g = float(qty * g_unit)
+                sold_map[part_nm]["sold_g"] += add_g
+                if kind == "단품":
+                    sold_map[part_nm]["direct_qty"] += float(qty)
+                else:
+                    sold_map[part_nm]["set_g"] += add_g
+
+                # 매출 배분 (매출액 미입력 시 기준 판매가로 추정)
+                if rev > 0:
+                    sold_map[part_nm]["rev"] += float(rev) * (g_unit / total_g_per_unit)
+                else:
+                    spec = next((sp for sp in MEAT_MENU_SPECS if sp["부위명"] == part_nm), {"중량g": 180, "판매가": 18000})
+                    std_w, std_p = get_meat_price_and_weight(
+                        df_menu_history, part_nm, norm_ym,
+                        fallback_weight=spec["중량g"], fallback_price=spec["판매가"],
+                    )
+                    est_serv = add_g / max(1, std_w)
+                    sold_map[part_nm]["rev"] += est_serv * std_p
+
+    # 3) 부위별 종합 표 구성
+    all_parts = [sp["부위명"] for sp in MEAT_MENU_SPECS]
+    for p in list(buy_map.keys()) + list(sold_map.keys()):
+        if p not in all_parts:
+            all_parts.append(p)
+
+    rows = []
+    tot_buy_kg = 0.0
+    tot_buy_won = 0.0
+    tot_sold_kg = 0.0
+    tot_sold_servings = 0.0
+    tot_rev = 0.0
+
+    for part in all_parts:
+        spec = next((sp for sp in MEAT_MENU_SPECS if sp["부위명"] == part), {"중량g": 180, "판매가": 18000})
+        std_w, std_p = get_meat_price_and_weight(
+            df_menu_history, part, norm_ym,
+            fallback_weight=spec["중량g"], fallback_price=spec["판매가"],
+        )
+
+        b_info = buy_map.get(part)
+        s_info = sold_map.get(part)
+        if not b_info and not s_info:
+            continue
+
+        buy_kg = round(b_info["buy_kg"], 2) if b_info else 0.0
+        buy_won = int(round(b_info["buy_won"])) if b_info else 0
+        if b_info:
+            kg_price = int(round(b_info["buy_won"] / b_info["buy_kg"])) if b_info["buy_kg"] > 0 else int(round(b_info["unit_price_fallback"]))
+        else:
+            kg_price = 0
+
+        sold_kg = round((s_info["sold_g"] / 1000.0), 2) if s_info else 0.0
+        servings = round((s_info["sold_g"] / max(1, std_w)), 1) if s_info else 0.0
+        est_rev = int(round(s_info["rev"])) if s_info else 0
+
+        diff_kg = round(buy_kg - sold_kg, 2) if (buy_kg > 0 and sold_kg > 0) else None
+        loss_pct = round(((buy_kg - sold_kg) / buy_kg) * 100.0, 1) if (buy_kg > 0 and sold_kg > 0) else None
+
+        theory_portion_cost = int(round(kg_price * std_w / 1000.0)) if kg_price > 0 else 0
+        theory_ratio = round((theory_portion_cost / std_p) * 100.0, 1) if (theory_portion_cost > 0 and std_p > 0) else None
+        actual_ratio = round((buy_won / est_rev) * 100.0, 1) if (buy_won > 0 and est_rev > 0) else None
+
+        if buy_kg <= 0 and sold_kg > 0:
+            status = "매입 미입력"
+        elif sold_kg <= 0 and buy_kg > 0:
+            status = "판매량 미입력"
+        elif loss_pct is None:
+            status = "데이터 부족"
+        elif loss_pct < 0:
+            status = "재고이월·확인"
+        elif loss_pct > 25.0:
+            status = "과다 로스"
+        elif loss_pct > 18.0:
+            status = "로스 주의"
+        else:
+            status = "양호"
+
+        tot_buy_kg += buy_kg
+        tot_buy_won += buy_won
+        tot_sold_kg += sold_kg
+        tot_sold_servings += servings
+        tot_rev += est_rev
+
+        rows.append(
+            {
+                "부위명": part,
+                "기준중량(g)": std_w,
+                "판매가": std_p,
+                "매입단가(원/kg)": kg_price,
+                "매입중량(kg)": buy_kg,
+                "매입총액(원)": buy_won,
+                "판매량(인분)": servings,
+                "실판매중량(kg)": sold_kg,
+                "로스중량(kg)": diff_kg,
+                "실측로스율(%)": loss_pct,
+                "이론원가율(%)": theory_ratio,
+                "실질원가율(%)": actual_ratio,
+                "추정매출(원)": est_rev,
+                "상태": status,
+            }
+        )
+
+    df_out = pd.DataFrame(rows)
+    if not df_out.empty:
+        if tot_sold_servings > 0:
+            df_out["판매비중(%)"] = df_out["판매량(인분)"].apply(lambda x: round((x / tot_sold_servings) * 100.0, 1))
+        else:
+            df_out["판매비중(%)"] = 0.0
+
+    # 전체 합계 지표
+    overall_loss = round(((tot_buy_kg - tot_sold_kg) / tot_buy_kg) * 100.0, 1) if (tot_buy_kg > 0 and tot_sold_kg > 0) else None
+    overall_actual_cost = round((tot_buy_won / tot_rev) * 100.0, 1) if (tot_buy_won > 0 and tot_rev > 0) else None
+
+    # 매출 가중 평균 이론 원가율
+    weighted_theory = None
+    if not df_out.empty:
+        valid_th = df_out[df_out["이론원가율(%)"].notna()]
+        if not valid_th.empty:
+            if valid_th["추정매출(원)"].sum() > 0:
+                weighted_theory = round(
+                    float((valid_th["이론원가율(%)"] * valid_th["추정매출(원)"]).sum() / valid_th["추정매출(원)"].sum()),
+                    1,
+                )
+            else:
+                weighted_theory = round(float(valid_th["이론원가율(%)"].mean()), 1)
+
+    return {
+        "ym": norm_ym,
+        "df": df_out,
+        "side_sales": pd.DataFrame(side_sales_rows),
+        "has_meat_data": tot_buy_kg > 0,
+        "has_sales_data": tot_sold_kg > 0,
+        "total_buy_kg": round(tot_buy_kg, 1),
+        "total_buy_won": int(round(tot_buy_won)),
+        "total_sold_kg": round(tot_sold_kg, 1),
+        "total_sold_servings": round(tot_sold_servings, 1),
+        "total_meat_rev": int(round(tot_rev)),
+        "overall_loss_pct": overall_loss,
+        "overall_theory_cost_pct": weighted_theory,
+        "overall_actual_cost_pct": overall_actual_cost,
+    }
+
+
+def build_multi_month_loss_trend(
+    df_meat: pd.DataFrame,
+    df_menu_history: pd.DataFrame,
+    df_menu_sales: pd.DataFrame,
+    set_recipes: dict[str, dict[str, int]] | None = None,
+) -> pd.DataFrame:
+    """매입 또는 판매량 기록이 존재하는 전체 월에 대한 월별 추이 DataFrame을 생성합니다."""
+    months = set()
+    if df_meat is not None and not df_meat.empty:
+        months.update(df_meat["정산월"].apply(normalize_ym).unique().tolist())
+    if df_menu_sales is not None and not df_menu_sales.empty:
+        months.update(df_menu_sales["정산월"].apply(normalize_ym).unique().tolist())
+    months = sorted([m for m in months if m])
+    if not months:
+        return pd.DataFrame()
+
+    recs = []
+    for ym in months:
+        res = build_meat_loss_and_cost_analysis(ym, df_meat, df_menu_history, df_menu_sales, set_recipes=set_recipes)
+        recs.append(
+            {
+                "정산월": ym,
+                "매입량(kg)": res["total_buy_kg"],
+                "실판매량(kg)": res["total_sold_kg"],
+                "총판매인분": res["total_sold_servings"],
+                "실측로스율(%)": res["overall_loss_pct"],
+                "이론원가율(%)": res["overall_theory_cost_pct"],
+                "실질원가율(%)": res["overall_actual_cost_pct"],
+            }
+        )
+    return pd.DataFrame(recs)
