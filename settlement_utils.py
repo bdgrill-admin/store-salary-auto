@@ -45,7 +45,7 @@ MISC_HEADERS = [
     "정산월", "일자", "내용", "금액", "메모"
 ]
 MEAT_HEADERS = [
-    "정산월", "부위명", "kg단가", "총량(kg)"
+    "정산월", "부위명", "kg단가", "총량(kg)", "단가출처"
 ]
 LEDGER_LOG_HEADERS = [
     "수집시각", "정산월", "거래처", "파일명", "건수", "원장합계", "입금기록액", "차액", "대조상태", "원본링크", "비고"
@@ -402,6 +402,9 @@ def load_settlement_bundle(db_id: str) -> dict:
                     df["정산월"] = df["정산월"].apply(normalize_ym)
                     df["kg단가"] = df["kg단가"].apply(clean_int)
                     df["총량(kg)"] = df["총량(kg)"].apply(clean_float)
+                    if "단가출처" not in df.columns:
+                        df["단가출처"] = ""
+                    df["단가출처"] = df["단가출처"].fillna("").astype(str).str.strip()
                 result["meat"] = df
             elif key == "ledger_logs":
                 if not df.empty:
@@ -532,9 +535,23 @@ def save_month_settlement(
     merged_m = merged_m.sort_values(["정산월", "일자"]).reset_index(drop=True)
     _ensure_and_write_tab(ss, TAB_MISC, MISC_HEADERS, merged_m)
 
-    # 4) 월말정산_고기원가 병합
-    old_k = bundle["meat"]
-    old_k = old_k[old_k["정산월"] != ym].copy() if not old_k.empty else pd.DataFrame(columns=MEAT_HEADERS)
+    # 4) 월말정산_고기원가 병합 (기존 '원장가중평균' 출처 보존)
+    old_k_all = bundle["meat"]
+    prev_month_k = (
+        old_k_all[old_k_all["정산월"] == ym].copy()
+        if not old_k_all.empty
+        else pd.DataFrame(columns=MEAT_HEADERS)
+    )
+    prev_src_map: dict[str, tuple[int, float, str]] = {}
+    for _, _pr in prev_month_k.iterrows():
+        _pn = str(_pr.get("부위명", "")).strip()
+        if _pn:
+            prev_src_map[_pn] = (
+                clean_int(_pr.get("kg단가", 0)),
+                round(clean_float(_pr.get("총량(kg)", 0.0)), 2),
+                str(_pr.get("단가출처", "")).strip(),
+            )
+    old_k = old_k_all[old_k_all["정산월"] != ym].copy() if not old_k_all.empty else pd.DataFrame(columns=MEAT_HEADERS)
     new_k = df_meat_month.copy()
     new_k["정산월"] = ym
     for h in MEAT_HEADERS:
@@ -543,6 +560,21 @@ def save_month_settlement(
     new_k = new_k[new_k["부위명"].astype(str).str.strip() != ""].copy()
     new_k["kg단가"] = new_k["kg단가"].apply(clean_int)
     new_k["총량(kg)"] = new_k["총량(kg)"].apply(clean_float)
+    resolved_srcs = []
+    for _, _nr in new_k.iterrows():
+        _pn = str(_nr["부위명"]).strip()
+        _up = int(_nr["kg단가"])
+        _kg = round(float(_nr["총량(kg)"]), 2)
+        _cur_s = str(_nr.get("단가출처", "")).strip()
+        if _cur_s:
+            resolved_srcs.append(_cur_s)
+        elif _pn in prev_src_map and prev_src_map[_pn][0] == _up and abs(prev_src_map[_pn][1] - _kg) < 0.05 and prev_src_map[_pn][2]:
+            resolved_srcs.append(prev_src_map[_pn][2])
+        elif _up > 0:
+            resolved_srcs.append("월말수기")
+        else:
+            resolved_srcs.append("")
+    new_k["단가출처"] = resolved_srcs
     merged_k = pd.concat([old_k, new_k[MEAT_HEADERS]], ignore_index=True)
     merged_k = merged_k.sort_values(["정산월", "부위명"]).reset_index(drop=True)
     _ensure_and_write_tab(ss, TAB_MEAT, MEAT_HEADERS, merged_k)

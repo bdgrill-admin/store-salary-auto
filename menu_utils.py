@@ -625,26 +625,138 @@ def parse_okpos_menu_sales_file(
 
 
 # =========================================================================
-# 4. 고기 부위별 원가율 · 실측 로스율 · 판매량 통합 분석 엔진
+# 4. 고기 부위별 원가율 · 실측 로스율 · 매출대비 로스비용 · 경보 분석 엔진
 # =========================================================================
-def build_meat_loss_and_cost_analysis(
-    ym: str,
+# 분당그릴 2025년 1년 통째 누적 실측 기준 로스율(%) 및 계절 피크(2월 저점→8월 고점) 상승폭(%)
+BASELINE_MEASURED_LOSS_PCT: dict[str, float] = {
+    "삼겹살": 35.3,
+    "목살": 29.4,
+    "갈매기살": 30.1,
+    "가브리살": 39.1,
+    "항정살": 32.5,
+    "꼬들살": 30.0,
+    "늑간살": 30.0,
+    "돼지갈비": 25.0,
+}
+
+SEASONAL_PEAK_SURGE_PCT: dict[str, float] = {
+    "삼겹살": 35.3,
+    "목살": 41.3,
+    "갈매기살": 63.6,
+    "가브리살": 74.7,
+    "항정살": 58.3,
+    "꼬들살": 40.0,
+    "늑간살": 45.0,
+    "돼지갈비": 25.0,
+}
+
+
+def _prev_year_ym(ym: str) -> str:
+    n = normalize_ym(ym)
+    m = re.match(r"^(\d{2})\.(\d{2})$", n)
+    if not m:
+        return ""
+    yy, mm = int(m.group(1)), int(m.group(2))
+    return f"{yy - 1:02d}.{mm:02d}"
+
+
+def infer_price_source(df_meat_sub: pd.DataFrame) -> str:
+    """월말정산_고기원가 행들의 단가 출처(원장 가중평균 vs 월말 수기)를 판별합니다."""
+    if df_meat_sub is None or df_meat_sub.empty:
+        return "미입력"
+    has_weighted = False
+    has_manual = False
+    for _, r in df_meat_sub.iterrows():
+        up = clean_int(r.get("kg단가", 0))
+        if up <= 0:
+            continue
+        src = str(r.get("단가출처", "")).strip()
+        if "가중" in src or "원장" in src:
+            has_weighted = True
+        elif "수기" in src or "월말" in src:
+            has_manual = True
+        else:
+            # 출처 미기록 과거 행: 500원 단위 배수가 아니면 원장 가중평균(10원/1원 정밀도)으로 추정
+            if up % 500 != 0:
+                has_weighted = True
+            else:
+                has_manual = True
+    if has_weighted and has_manual:
+        return "가중평균·수기 혼합"
+    if has_weighted:
+        return "원장 가중평균"
+    if has_manual:
+        return "월말 수기"
+    return "미입력"
+
+
+def calc_alert_unit_prices(sell_price: int, weight_g: int, loss_pct: float) -> tuple[int, int]:
+    """
+    현재 판매가·정량·로스율 기준으로 실질 원가율이 33%(주의) / 38%(위험)에 도달하는
+    kg당 매입단가 임계치(10원 단위 반올림)를 역산합니다.
+    """
+    if sell_price <= 0 or weight_g <= 0:
+        return 0, 0
+    yield_r = max(0.10, 1.0 - (float(loss_pct) / 100.0))
+    kg_per_srv = float(weight_g) / 1000.0
+    warn_33 = int(round((0.33 * sell_price * yield_r / kg_per_srv) / 10.0) * 10)
+    danger_38 = int(round((0.38 * sell_price * yield_r / kg_per_srv) / 10.0) * 10)
+    return warn_33, danger_38
+
+
+def calc_cost_alert_status(
+    actual_ratio: float | None,
+    loss_pct: float | None,
+    buy_kg: float,
+    sold_kg: float,
+) -> str:
+    """실질 원가율 중심의 실전 경보 상태 판정 (항정살·가브리살 고단가 적자 즉시 포착)."""
+    if buy_kg <= 0 and sold_kg > 0:
+        return "매입 미입력"
+    if sold_kg <= 0 and buy_kg > 0:
+        return "판매 미입력"
+    if actual_ratio is None:
+        return "데이터 부족"
+    if loss_pct is not None and loss_pct < 0:
+        return "재고이월 확인"
+    if actual_ratio >= 38.0:
+        return "재검토"
+    if actual_ratio >= 33.0:
+        return "위험"
+    if actual_ratio > 28.0:
+        return "주의"
+    if loss_pct is not None and loss_pct > 36.0:
+        return "로스주의"
+    return "안정"
+
+
+def build_period_meat_loss_analysis(
+    yms: list[str],
     df_meat: pd.DataFrame,
     df_menu_history: pd.DataFrame,
     df_menu_sales: pd.DataFrame,
     set_recipes: dict[str, dict[str, int]] | None = None,
+    period_label: str = "",
 ) -> dict:
     """
-    선택 정산월(YY.MM)의 부위별 매입(월말정산_고기원가) vs 실판매(월별_메뉴판매량)를 대조하여
-    부위별 판매량(인분) · 실판매중량(kg) · 실측 로스율(%) · 이론 원가율(%) · 실질 원가율(%)을 계산합니다.
+    단월([ym]) 또는 다월([ym1, ym2, ...]) 기간의 부위별 매입(월말정산_고기원가) vs 실판매(월별_메뉴판매량)를
+    누적 대조하여 실수율 · 중량로스율 · 매출대비 로스비용률 · 로스금액 · 실질원가율 · 전년동월비 · 경보상태를 산출합니다.
     """
-    norm_ym = normalize_ym(ym)
+    norm_yms = sorted({normalize_ym(y) for y in (yms or []) if normalize_ym(y)})
+    latest_ym = norm_yms[-1] if norm_yms else ""
     recipes = set_recipes or DEFAULT_SET_RECIPES
+    lbl = period_label or (norm_yms[0] if len(norm_yms) == 1 else f"{norm_yms[0]} ~ {norm_yms[-1]} ({len(norm_yms)}개월)") if norm_yms else "-"
 
-    # 1) 해당 월 고기 매입 집계
+    # 1) 선택 기간 고기 매입 집계 + 전년 동기간 매입단가(YoY 비교용)
     buy_map: dict[str, dict[str, float]] = {}
-    if df_meat is not None and not df_meat.empty:
-        sub_m = df_meat[df_meat["정산월"].apply(normalize_ym) == norm_ym]
+    prev_buy_map: dict[str, dict[str, float]] = {}
+    price_source_label = "미입력"
+    prev_yms = {_prev_year_ym(y) for y in norm_yms if _prev_year_ym(y)}
+
+    if df_meat is not None and not df_meat.empty and norm_yms:
+        m_yms_series = df_meat["정산월"].apply(normalize_ym)
+        sub_m = df_meat[m_yms_series.isin(norm_yms)]
+        price_source_label = infer_price_source(sub_m)
         for _, r in sub_m.iterrows():
             raw_part = str(r.get("부위명", "")).strip()
             part = MEAT_ALIAS_MAP.get(raw_part, raw_part)
@@ -653,27 +765,51 @@ def build_meat_loss_and_cost_analysis(
             if not part or (kg_p <= 0 and kg_q <= 0):
                 continue
             if part not in buy_map:
-                buy_map[part] = {"buy_kg": 0.0, "buy_won": 0.0, "unit_price_fallback": float(kg_p)}
+                buy_map[part] = {"buy_kg": 0.0, "buy_won": 0.0, "unit_price_sum": 0.0, "unit_price_cnt": 0.0}
             buy_map[part]["buy_kg"] += kg_q
             buy_map[part]["buy_won"] += kg_p * kg_q
             if kg_p > 0:
-                buy_map[part]["unit_price_fallback"] = float(kg_p)
+                buy_map[part]["unit_price_sum"] += float(kg_p)
+                buy_map[part]["unit_price_cnt"] += 1.0
 
-    # 2) 해당 월 메뉴 판매량 집계 (단품 + 세트 부위 분해)
+        # 전년 동기간 매입 단가 집계
+        if prev_yms:
+            sub_prev = df_meat[m_yms_series.isin(prev_yms)]
+            for _, r in sub_prev.iterrows():
+                raw_part = str(r.get("부위명", "")).strip()
+                part = MEAT_ALIAS_MAP.get(raw_part, raw_part)
+                kg_p = clean_int(r.get("kg단가", 0))
+                kg_q = clean_float(r.get("총량(kg)", 0.0))
+                if not part or kg_p <= 0:
+                    continue
+                if part not in prev_buy_map:
+                    prev_buy_map[part] = {"kg": 0.0, "won": 0.0, "up_sum": 0.0, "up_cnt": 0.0}
+                if kg_q > 0:
+                    prev_buy_map[part]["kg"] += kg_q
+                    prev_buy_map[part]["won"] += kg_p * kg_q
+                prev_buy_map[part]["up_sum"] += float(kg_p)
+                prev_buy_map[part]["up_cnt"] += 1.0
+
+    # 2) 선택 기간 메뉴 판매량 집계 (단품 + 세트 부위 분해, 각 월 판매가 기준)
     sold_map: dict[str, dict[str, float]] = {}
-    side_sales_rows: list[dict] = []
-    if df_menu_sales is not None and not df_menu_sales.empty:
-        sub_s = df_menu_sales[df_menu_sales["정산월"].apply(normalize_ym) == norm_ym]
+    side_agg: dict[str, dict[str, int]] = {}
+    if df_menu_sales is not None and not df_menu_sales.empty and norm_yms:
+        s_yms_series = df_menu_sales["정산월"].apply(normalize_ym)
+        sub_s = df_menu_sales[s_yms_series.isin(norm_yms)]
         for _, r in sub_s.iterrows():
+            r_ym = normalize_ym(r.get("정산월", "")) or latest_ym
             m_name = str(r.get("메뉴명", "")).strip()
             qty = clean_int(r.get("판매수량", 0))
             rev = clean_int(r.get("매출액", 0))
             if not m_name or (qty <= 0 and rev <= 0):
                 continue
 
-            kind, cut_grams = resolve_menu_cut_grams(m_name, df_menu_history, norm_ym, set_recipes=recipes)
+            kind, cut_grams = resolve_menu_cut_grams(m_name, df_menu_history, r_ym, set_recipes=recipes)
             if not cut_grams:
-                side_sales_rows.append({"메뉴명": m_name, "판매수량": qty, "매출액": rev})
+                if m_name not in side_agg:
+                    side_agg[m_name] = {"판매수량": 0, "매출액": 0}
+                side_agg[m_name]["판매수량"] += qty
+                side_agg[m_name]["매출액"] += rev
                 continue
 
             total_g_per_unit = sum(cut_grams.values()) or 1
@@ -687,17 +823,18 @@ def build_meat_loss_and_cost_analysis(
                 else:
                     sold_map[part_nm]["set_g"] += add_g
 
-                # 매출 배분 (매출액 미입력 시 기준 판매가로 추정)
                 if rev > 0:
                     sold_map[part_nm]["rev"] += float(rev) * (g_unit / total_g_per_unit)
                 else:
                     spec = next((sp for sp in MEAT_MENU_SPECS if sp["부위명"] == part_nm), {"중량g": 180, "판매가": 18000})
                     std_w, std_p = get_meat_price_and_weight(
-                        df_menu_history, part_nm, norm_ym,
+                        df_menu_history, part_nm, r_ym,
                         fallback_weight=spec["중량g"], fallback_price=spec["판매가"],
                     )
                     est_serv = add_g / max(1, std_w)
                     sold_map[part_nm]["rev"] += est_serv * std_p
+
+    side_sales_rows = [{"메뉴명": k, "판매수량": v["판매수량"], "매출액": v["매출액"]} for k, v in side_agg.items()]
 
     # 3) 부위별 종합 표 구성
     all_parts = [sp["부위명"] for sp in MEAT_MENU_SPECS]
@@ -712,11 +849,11 @@ def build_meat_loss_and_cost_analysis(
     tot_sold_servings = 0.0
     tot_rev = 0.0
 
-    # 매입·판매가 모두 존재하는 부위만 별도 합산 (매입 미입력 부위가 전체 로스율·실질원가율을 왜곡하지 않도록 분리)
     matched_buy_kg = 0.0
     matched_buy_won = 0.0
     matched_sold_kg = 0.0
     matched_rev = 0.0
+    matched_loss_won = 0
     matched_parts_cnt = 0
     unmatched_sold_parts: list[str] = []
     unmatched_buy_parts: list[str] = []
@@ -724,7 +861,7 @@ def build_meat_loss_and_cost_analysis(
     for part in all_parts:
         spec = next((sp for sp in MEAT_MENU_SPECS if sp["부위명"] == part), {"중량g": 180, "판매가": 18000})
         std_w, std_p = get_meat_price_and_weight(
-            df_menu_history, part, norm_ym,
+            df_menu_history, part, latest_ym,
             fallback_weight=spec["중량g"], fallback_price=spec["판매가"],
         )
 
@@ -736,9 +873,22 @@ def build_meat_loss_and_cost_analysis(
         buy_kg = round(b_info["buy_kg"], 2) if b_info else 0.0
         buy_won = int(round(b_info["buy_won"])) if b_info else 0
         if b_info:
-            kg_price = int(round(b_info["buy_won"] / b_info["buy_kg"])) if b_info["buy_kg"] > 0 else int(round(b_info["unit_price_fallback"]))
+            if b_info["buy_kg"] > 0:
+                kg_price = int(round(b_info["buy_won"] / b_info["buy_kg"]))
+            elif b_info["unit_price_cnt"] > 0:
+                kg_price = int(round(b_info["unit_price_sum"] / b_info["unit_price_cnt"]))
+            else:
+                kg_price = 0
         else:
             kg_price = 0
+
+        # 전년 동기간 대비 단가 변동률 (%)
+        yoy_pct = None
+        pb = prev_buy_map.get(part)
+        if pb and kg_price > 0:
+            prev_up = (pb["won"] / pb["kg"]) if pb["kg"] > 0 else (pb["up_sum"] / max(1.0, pb["up_cnt"]))
+            if prev_up > 0:
+                yoy_pct = round(((kg_price - prev_up) / prev_up) * 100.0, 1)
 
         sold_kg = round((s_info["sold_g"] / 1000.0), 2) if s_info else 0.0
         servings = round((s_info["sold_g"] / max(1, std_w)), 1) if s_info else 0.0
@@ -748,26 +898,33 @@ def build_meat_loss_and_cost_analysis(
         loss_pct = round(((buy_kg - sold_kg) / buy_kg) * 100.0, 1) if (buy_kg > 0 and sold_kg > 0) else None
         yield_pct = round(100.0 - loss_pct, 1) if loss_pct is not None else None
 
+        # 로스 원가 금액 & 매출 대비 로스 비용률(%) & 순수 제공고기 원가율(%)
+        loss_won = None
+        rev_loss_pct = None
+        pure_meat_cost_pct = None
+        if buy_kg > 0 and sold_kg > 0 and buy_won > 0:
+            loss_won = int(round(buy_won * ((buy_kg - sold_kg) / buy_kg)))
+            if est_rev > 0:
+                rev_loss_pct = round((loss_won / est_rev) * 100.0, 1)
+                pure_meat_cost_pct = round(((buy_won - loss_won) / est_rev) * 100.0, 1)
+
         theory_portion_cost = int(round(kg_price * std_w / 1000.0)) if kg_price > 0 else 0
         theory_ratio = round((theory_portion_cost / std_p) * 100.0, 1) if (theory_portion_cost > 0 and std_p > 0) else None
         actual_ratio = round((buy_won / est_rev) * 100.0, 1) if (buy_won > 0 and est_rev > 0) else None
 
+        # 경보 단가 임계치 (실측 로스율이 유효하면 실측치, 아니면 2025 분당그릴 기준 로스율)
+        eff_loss = (
+            float(loss_pct)
+            if (loss_pct is not None and 5.0 <= loss_pct <= 55.0)
+            else BASELINE_MEASURED_LOSS_PCT.get(part, 30.0)
+        )
+        warn_33_up, danger_38_up = calc_alert_unit_prices(std_p, std_w, eff_loss)
+
+        status = calc_cost_alert_status(actual_ratio, loss_pct, buy_kg, sold_kg)
         if buy_kg <= 0 and sold_kg > 0:
-            status = "매입 미입력"
             unmatched_sold_parts.append(part)
         elif sold_kg <= 0 and buy_kg > 0:
-            status = "판매량 미입력"
             unmatched_buy_parts.append(part)
-        elif loss_pct is None:
-            status = "데이터 부족"
-        elif loss_pct < 0:
-            status = "재고이월·확인"
-        elif loss_pct > 36.0:
-            status = "과다 로스"
-        elif loss_pct > 28.0:
-            status = "로스 주의"
-        else:
-            status = "양호"
 
         tot_buy_kg += buy_kg
         tot_buy_won += buy_won
@@ -780,6 +937,7 @@ def build_meat_loss_and_cost_analysis(
             matched_buy_won += buy_won
             matched_sold_kg += sold_kg
             matched_rev += est_rev
+            matched_loss_won += (loss_won or 0)
             matched_parts_cnt += 1
 
         rows.append(
@@ -788,6 +946,7 @@ def build_meat_loss_and_cost_analysis(
                 "기준중량(g)": std_w,
                 "판매가": std_p,
                 "매입단가(원/kg)": kg_price,
+                "전년동월비(%)": yoy_pct,
                 "매입중량(kg)": buy_kg,
                 "매입총액(원)": buy_won,
                 "판매량(인분)": servings,
@@ -795,8 +954,13 @@ def build_meat_loss_and_cost_analysis(
                 "로스중량(kg)": diff_kg,
                 "실수율(%)": yield_pct,
                 "실측로스율(%)": loss_pct,
+                "매출대비로스(%)": rev_loss_pct,
+                "로스금액(원)": loss_won,
+                "순수고기원가율(%)": pure_meat_cost_pct,
                 "이론원가율(%)": theory_ratio,
                 "실질원가율(%)": actual_ratio,
+                "주의단가(33%)": warn_33_up,
+                "위험단가(38%)": danger_38_up,
                 "추정매출(원)": est_rev,
                 "상태": status,
             }
@@ -809,7 +973,7 @@ def build_meat_loss_and_cost_analysis(
         else:
             df_out["판매비중(%)"] = 0.0
 
-    # 전체 합계 지표 (매입·판매 모두 존재하는 일치 부위 기준 → 매입 미입력 부위로 인한 왜곡 원천 차단)
+    # 전체 합계 지표 (매입·판매 모두 존재하는 일치 부위 기준 → 미입력 부위 왜곡 차단)
     overall_loss = (
         round(((matched_buy_kg - matched_sold_kg) / matched_buy_kg) * 100.0, 1)
         if (matched_buy_kg > 0 and matched_sold_kg > 0)
@@ -821,8 +985,17 @@ def build_meat_loss_and_cost_analysis(
         if (matched_buy_won > 0 and matched_rev > 0)
         else None
     )
+    overall_rev_loss = (
+        round((matched_loss_won / matched_rev) * 100.0, 1)
+        if (matched_buy_won > 0 and matched_rev > 0)
+        else None
+    )
+    overall_pure_cost = (
+        round(((matched_buy_won - matched_loss_won) / matched_rev) * 100.0, 1)
+        if (matched_buy_won > 0 and matched_rev > 0)
+        else None
+    )
 
-    # 매출 가중 평균 이론 원가율 (매입·판매 일치 부위 우선, 없으면 전체)
     weighted_theory = None
     if not df_out.empty:
         valid_th = df_out[df_out["이론원가율(%)"].notna()]
@@ -838,7 +1011,10 @@ def build_meat_loss_and_cost_analysis(
                 weighted_theory = round(float(src_th["이론원가율(%)"].mean()), 1)
 
     return {
-        "ym": norm_ym,
+        "ym": latest_ym,
+        "included_yms": norm_yms,
+        "period_label": lbl,
+        "price_source_label": price_source_label,
         "df": df_out,
         "side_sales": pd.DataFrame(side_sales_rows),
         "has_meat_data": tot_buy_kg > 0,
@@ -850,7 +1026,12 @@ def build_meat_loss_and_cost_analysis(
         "total_meat_rev": int(round(tot_rev)),
         "matched_parts_cnt": matched_parts_cnt,
         "matched_buy_kg": round(matched_buy_kg, 1),
+        "matched_buy_won": int(round(matched_buy_won)),
         "matched_sold_kg": round(matched_sold_kg, 1),
+        "matched_rev": int(round(matched_rev)),
+        "overall_loss_won": int(matched_loss_won) if matched_parts_cnt > 0 else None,
+        "overall_rev_loss_pct": overall_rev_loss,
+        "overall_pure_cost_pct": overall_pure_cost,
         "unmatched_sold_parts": unmatched_sold_parts,
         "unmatched_buy_parts": unmatched_buy_parts,
         "overall_loss_pct": overall_loss,
@@ -858,6 +1039,165 @@ def build_meat_loss_and_cost_analysis(
         "overall_theory_cost_pct": weighted_theory,
         "overall_actual_cost_pct": overall_actual_cost,
     }
+
+
+def build_meat_loss_and_cost_analysis(
+    ym: str,
+    df_meat: pd.DataFrame,
+    df_menu_history: pd.DataFrame,
+    df_menu_sales: pd.DataFrame,
+    set_recipes: dict[str, dict[str, int]] | None = None,
+) -> dict:
+    """단일 정산월(YY.MM)의 부위별 원가·실측 로스율 통합 분석 (build_period_meat_loss_analysis 래퍼)."""
+    norm_ym = normalize_ym(ym)
+    return build_period_meat_loss_analysis(
+        yms=[norm_ym],
+        df_meat=df_meat,
+        df_menu_history=df_menu_history,
+        df_menu_sales=df_menu_sales,
+        set_recipes=set_recipes,
+        period_label=norm_ym,
+    )
+
+
+def get_verified_2025_benchmark_analysis() -> dict:
+    """
+    하람F&B + 몬트락(수림파트너) 2025년 일별 원장 전체(7,740.8kg / 1억 4,362만 원)와
+    OK포스 2025년 연간 판매내역(5억 1,614만 원 · 5대 주력 부위) 실측 검산 기준선.
+    월별_메뉴판매량에 2025년 월별 행이 없어도 연간 벤치마크 비교용으로 바로 조회 가능.
+    """
+    raw_specs = [
+        # (부위명, 중량g, 25년판가, 가중단가, YoY%, 매입kg, 매입액, 판매kg, 판매액, 인분)
+        ("삼겹살", 180, 18000, 18018, 6.7, 4309.0, 77639234, 2786.1, 276753000, 15478.1),
+        ("목살", 180, 18000, 17231, 10.3, 2477.4, 42689476, 1748.2, 170076000, 9712.1),
+        ("갈매기살", 180, 19000, 18800, 13.5, 289.6, 5445325, 202.4, 21278000, 1124.5),
+        ("가브리살", 180, 19000, 20383, 9.1, 306.8, 6253840, 186.8, 19625000, 1037.5),
+        ("항정살", 160, 19000, 32407, 10.5, 357.9, 11596790, 241.7, 28403000, 1510.4),
+    ]
+    tot_serv = sum(x[9] for x in raw_specs)
+    rows = []
+    tot_buy_kg = tot_sold_kg = 0.0
+    tot_buy_won = tot_rev = tot_loss_won = 0
+    for part, w_g, pr, up, yoy, bkg, bwon, skg, srev, srv in raw_specs:
+        diff_kg = round(bkg - skg, 2)
+        loss_pct = round((diff_kg / bkg) * 100.0, 1)
+        yield_pct = round(100.0 - loss_pct, 1)
+        loss_won = int(round(bwon * (diff_kg / bkg)))
+        rev_loss_pct = round((loss_won / srev) * 100.0, 1)
+        pure_pct = round(((bwon - loss_won) / srev) * 100.0, 1)
+        act_pct = round((bwon / srev) * 100.0, 1)
+        th_pct = round(((up * w_g / 1000.0) / pr) * 100.0, 1)
+        w33, d38 = calc_alert_unit_prices(pr, w_g, loss_pct)
+        status = calc_cost_alert_status(act_pct, loss_pct, bkg, skg)
+        rows.append(
+            {
+                "부위명": part,
+                "기준중량(g)": w_g,
+                "판매가": pr,
+                "매입단가(원/kg)": up,
+                "전년동월비(%)": yoy,
+                "매입중량(kg)": bkg,
+                "매입총액(원)": bwon,
+                "판매량(인분)": round(srv, 1),
+                "판매비중(%)": round((srv / tot_serv) * 100.0, 1),
+                "실판매중량(kg)": skg,
+                "로스중량(kg)": diff_kg,
+                "실수율(%)": yield_pct,
+                "실측로스율(%)": loss_pct,
+                "매출대비로스(%)": rev_loss_pct,
+                "로스금액(원)": loss_won,
+                "순수고기원가율(%)": pure_pct,
+                "이론원가율(%)": th_pct,
+                "실질원가율(%)": act_pct,
+                "주의단가(33%)": w33,
+                "위험단가(38%)": d38,
+                "추정매출(원)": srev,
+                "상태": status,
+            }
+        )
+        tot_buy_kg += bkg
+        tot_sold_kg += skg
+        tot_buy_won += bwon
+        tot_rev += srev
+        tot_loss_won += loss_won
+
+    df_out = pd.DataFrame(rows)
+    ov_loss = round(((tot_buy_kg - tot_sold_kg) / tot_buy_kg) * 100.0, 1)
+    ov_act = round((tot_buy_won / tot_rev) * 100.0, 1)
+    ov_rloss = round((tot_loss_won / tot_rev) * 100.0, 1)
+    ov_pure = round(((tot_buy_won - tot_loss_won) / tot_rev) * 100.0, 1)
+    ov_th = round(float((df_out["이론원가율(%)"] * df_out["추정매출(원)"]).sum() / df_out["추정매출(원)"].sum()), 1)
+
+    return {
+        "ym": "25.12",
+        "included_yms": [f"25.{m:02d}" for m in range(1, 13)],
+        "period_label": "2025년 연간 실측 기준 (25.01 ~ 25.12)",
+        "price_source_label": "원장 가중평균 (일별 실측)",
+        "is_2025_benchmark": True,
+        "df": df_out,
+        "side_sales": pd.DataFrame(),
+        "has_meat_data": True,
+        "has_sales_data": True,
+        "total_buy_kg": round(tot_buy_kg, 1),
+        "total_buy_won": tot_buy_won,
+        "total_sold_kg": round(tot_sold_kg, 1),
+        "total_sold_servings": round(tot_serv, 1),
+        "total_meat_rev": tot_rev,
+        "matched_parts_cnt": len(raw_specs),
+        "matched_buy_kg": round(tot_buy_kg, 1),
+        "matched_buy_won": tot_buy_won,
+        "matched_sold_kg": round(tot_sold_kg, 1),
+        "matched_rev": tot_rev,
+        "overall_loss_won": tot_loss_won,
+        "overall_rev_loss_pct": ov_rloss,
+        "overall_pure_cost_pct": ov_pure,
+        "unmatched_sold_parts": [],
+        "unmatched_buy_parts": [],
+        "overall_loss_pct": ov_loss,
+        "overall_yield_pct": round(100.0 - ov_loss, 1),
+        "overall_theory_cost_pct": ov_th,
+        "overall_actual_cost_pct": ov_act,
+    }
+
+
+def build_yoy_seasonality_table(df_meat: pd.DataFrame, cut_name: str = "삼겹살") -> pd.DataFrame:
+    """선택 부위의 연도별(1월~12월) 월간 kg 매입단가 비교표를 생성합니다."""
+    if df_meat is None or df_meat.empty:
+        return pd.DataFrame()
+    tmp = df_meat.copy()
+    tmp["정산월"] = tmp["정산월"].apply(normalize_ym)
+    tmp["부위명"] = tmp["부위명"].astype(str).str.strip().map(lambda x: MEAT_ALIAS_MAP.get(x, x))
+    tmp["kg단가"] = tmp["kg단가"].apply(clean_int)
+    sub = tmp[(tmp["부위명"] == cut_name) & (tmp["kg단가"] > 0)].copy()
+    if sub.empty:
+        return pd.DataFrame()
+
+    parsed_rows = []
+    for _, r in sub.iterrows():
+        m = re.match(r"^(\d{2})\.(\d{2})$", str(r["정산월"]))
+        if not m:
+            continue
+        parsed_rows.append({"연도": f"20{m.group(1)}년", "월": int(m.group(2)), "kg단가": int(r["kg단가"])})
+    if not parsed_rows:
+        return pd.DataFrame()
+
+    pdf = pd.DataFrame(parsed_rows)
+    piv = pdf.pivot_table(index="월", columns="연도", values="kg단가", aggfunc="mean").round().astype("Int64")
+    years = sorted(piv.columns.tolist())
+    piv = piv.reindex(range(1, 13))
+    out = pd.DataFrame({"월": [f"{m}월" for m in range(1, 13)]})
+    for yr in years:
+        out[yr] = piv[yr].values
+    if len(years) >= 2:
+        y_prev, y_curr = years[-2], years[-1]
+        yoy_vals = []
+        for a, b in zip(out[y_prev], out[y_curr]):
+            if pd.notna(a) and pd.notna(b) and int(a) > 0:
+                yoy_vals.append(round(((int(b) - int(a)) / int(a)) * 100.0, 1))
+            else:
+                yoy_vals.append(None)
+        out[f"전년비({y_prev[2:4]}→{y_curr[2:4]})"] = yoy_vals
+    return out
 
 
 def build_multi_month_loss_trend(
@@ -884,12 +1224,13 @@ def build_multi_month_loss_trend(
         recs.append(
             {
                 "정산월": ym,
+                "단가출처": res["price_source_label"],
                 "매입량(kg)": res["total_buy_kg"],
                 "실판매량(kg)": res["total_sold_kg"],
-                "총판매인분": res["total_sold_servings"],
                 "실수율(%)": res["overall_yield_pct"],
-                "실측로스율(%)": res["overall_loss_pct"],
-                "이론원가율(%)": res["overall_theory_cost_pct"],
+                "중량로스율(%)": res["overall_loss_pct"],
+                "매출대비로스(%)": res["overall_rev_loss_pct"],
+                "로스금액(원)": res["overall_loss_won"],
                 "실질원가율(%)": res["overall_actual_cost_pct"],
             }
         )
