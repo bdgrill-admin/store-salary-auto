@@ -168,8 +168,8 @@ CORE_LEDGER_VENDORS = [
     },
     {
         "item_keys": ["식자재", "알찬유통"],
-        "display_name": "알찬유통",
-        "dropdown_label": "알찬유통 (식자재 · 구 해담썬)",
+        "display_name": "식자재",
+        "dropdown_label": "식자재",
         "mail_keywords": "알찬유통,알찬,해담썬,haedamsun,매출처원장",
         "parser_type": "해담썬PDF",
     },
@@ -1508,3 +1508,113 @@ def build_settlement_excel(
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+def build_yearly_summary_df(df_summary: pd.DataFrame) -> pd.DataFrame:
+    """월별 손익 요약 DataFrame을 연도별(2024년·2025년·2026년...) 누적 합계 및 월평균으로 집계합니다."""
+    if df_summary is None or df_summary.empty or "정산월" not in df_summary.columns:
+        return pd.DataFrame()
+    tmp = df_summary.copy()
+    tmp["연도"] = tmp["정산월"].astype(str).str.extract(r"^(\d{2})\.")[0]
+    tmp = tmp[tmp["연도"].notna()].copy()
+    if tmp.empty:
+        return pd.DataFrame()
+    tmp["연도"] = "20" + tmp["연도"] + "년"
+
+    rows = []
+    for yr, grp in tmp.groupby("연도"):
+        # 정산 완료월(매출 + 지출 + 인건비 모두 존재) 우선 집계, 미완료 연도는 매출·지출 존재월 기준
+        settled = grp[(grp["매출"] > 0) & (grp["총지출(인건비제외)"] > 0) & (grp["인건비"] > 0)]
+        use_g = settled if not settled.empty else grp[(grp["매출"] > 0) & (grp["총지출(인건비제외)"] > 0)]
+        if use_g.empty:
+            continue
+        m_cnt = len(use_g)
+        sales_sum = int(use_g["매출"].sum())
+        meat_sum = int(use_g["고기값"].sum()) if "고기값" in use_g.columns else 0
+        food_sum = int(use_g["식자재"].sum()) if "식자재" in use_g.columns else 0
+        exp_sum = int(use_g["총지출(인건비제외)"].sum())
+        labor_sum = int(use_g["인건비"].sum())
+        profit_sum = int(use_g["순이익"].sum())
+        rows.append(
+            {
+                "연도": yr,
+                "집계월수": m_cnt,
+                "누적 매출": sales_sum,
+                "월평균 매출": int(round(sales_sum / m_cnt)),
+                "총지출(인건비제외)": exp_sum,
+                "총인건비": labor_sum,
+                "누적 순이익": profit_sum,
+                "월평균 순이익": int(round(profit_sum / m_cnt)),
+                "평균 원가율(%)": round(((meat_sum + food_sum) / sales_sum) * 100.0, 1) if sales_sum > 0 else 0.0,
+                "평균 인건비율(%)": round((labor_sum / sales_sum) * 100.0, 1) if sales_sum > 0 else 0.0,
+                "평균 이익률(%)": round((profit_sum / sales_sum) * 100.0, 1) if sales_sum > 0 else 0.0,
+            }
+        )
+    if not rows:
+        return pd.DataFrame()
+    return pd.DataFrame(rows).sort_values("연도", ascending=False).reset_index(drop=True)
+
+
+def build_mom_expense_diff_df(
+    df_entries_all: pd.DataFrame,
+    df_misc_all: pd.DataFrame,
+    ym: str,
+    top_n: int = 8,
+) -> tuple[str, pd.DataFrame]:
+    """선택 정산월(ym)과 직전월(prev_ym)의 항목별 지출을 비교해 증감폭이 큰 Top N 항목을 반환합니다."""
+    norm_ym = normalize_ym(ym)
+    p_ym = prev_ym(norm_ym)
+
+    def _agg_month(target_ym: str) -> dict[str, tuple[str, int]]:
+        out: dict[str, tuple[str, int]] = {}
+        if df_entries_all is not None and not df_entries_all.empty:
+            sub = df_entries_all[df_entries_all["정산월"].apply(normalize_ym) == target_ym]
+            for _, r in sub.iterrows():
+                nm = str(r.get("항목명", "")).strip()
+                grp = str(r.get("부분합계그룹", "") or r.get("대분류", "")).strip()
+                amt = clean_int(r.get("금액", 0))
+                if not nm or amt == 0:
+                    continue
+                prev_g, prev_a = out.get(nm, (grp, 0))
+                out[nm] = (prev_g or grp, prev_a + amt)
+        if df_misc_all is not None and not df_misc_all.empty:
+            sub_m = df_misc_all[df_misc_all["정산월"].apply(normalize_ym) == target_ym]
+            m_sum = int(sub_m["금액"].apply(clean_int).sum()) if not sub_m.empty else 0
+            if m_sum != 0:
+                out["기타지출(합계)"] = ("기타", m_sum)
+        return out
+
+    cur_map = _agg_month(norm_ym)
+    prev_map = _agg_month(p_ym)
+    if not cur_map or not prev_map:
+        return p_ym, pd.DataFrame()
+
+    rows = []
+    for nm in set(cur_map.keys()) | set(prev_map.keys()):
+        grp_c, amt_c = cur_map.get(nm, ("", 0))
+        grp_p, amt_p = prev_map.get(nm, ("", 0))
+        diff = amt_c - amt_p
+        if diff == 0:
+            continue
+        pct = round((diff / amt_p) * 100.0, 1) if amt_p > 0 else None
+        rows.append(
+            {
+                "항목명": nm,
+                "분류": grp_c or grp_p,
+                "전월금액": amt_p,
+                "당월금액": amt_c,
+                "증감액": diff,
+                "증감률(%)": pct,
+                "_abs": abs(diff),
+            }
+        )
+    if not rows:
+        return p_ym, pd.DataFrame()
+    df_out = (
+        pd.DataFrame(rows)
+        .sort_values("_abs", ascending=False)
+        .head(top_n)
+        .drop(columns=["_abs"])
+        .reset_index(drop=True)
+    )
+    return p_ym, df_out

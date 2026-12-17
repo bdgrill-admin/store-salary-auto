@@ -29,6 +29,8 @@ if (
     or not hasattr(_settle_mod, "LEDGER_PARSER_TYPES")
     or not hasattr(_settle_mod, "CORE_LEDGER_VENDORS")
     or not hasattr(_settle_mod, "update_vendor_contact_in_master")
+    or not hasattr(_settle_mod, "build_yearly_summary_df")
+    or not hasattr(_settle_mod, "build_mom_expense_diff_df")
 ):
     _settle_mod = importlib.reload(_settle_mod)
 if not hasattr(_ing_ui_mod, "render_ingredients_settlement_tab"):
@@ -70,6 +72,8 @@ from settlement_utils import (
     guess_tx_columns,
     classify_transactions,
     build_monthly_summary_df,
+    build_yearly_summary_df,
+    build_mom_expense_diff_df,
     build_meat_cost_trend_df,
     build_settlement_excel,
     build_vendor_ledger_sms,
@@ -141,6 +145,20 @@ st.markdown(
         flex-wrap: wrap;
         gap: 8px;
     }
+    .closing-strip {
+        background: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        border-radius: 9px;
+        padding: 0.44rem 0.8rem;
+        margin: -0.25rem 0 0.65rem 0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        font-size: 0.79rem;
+        color: #334155;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -165,17 +183,19 @@ app_cfg = load_store_settings(store_cfg["db_id"], selected_store)
 admin_pw = str(app_cfg.get("admin_password", "0524")).strip()
 
 auth_key = f"settle_auth_{selected_store}"
-if not st.session_state.get(auth_key, False):
+is_authed = st.session_state.get("authenticated", False) or st.session_state.get(auth_key, False)
+if not is_authed:
     _, col_mid, _ = st.columns([1.1, 1.3, 1.1])
     with col_mid:
         with st.container(border=True):
-            st.markdown(f"#### 🔒 [{selected_store}] 월말정산 관리자 인증")
+            st.markdown(f"#### [{selected_store}] 월말정산 관리자 인증")
             with st.form("settle_login_form", clear_on_submit=True):
                 pw_in = st.text_input("관리자 비밀번호", type="password", placeholder="비밀번호 입력", label_visibility="collapsed")
                 submitted = st.form_submit_button("인증하기", type="primary", width="stretch")
                 if submitted:
                     if pw_in.strip() == admin_pw:
                         st.session_state[auth_key] = True
+                        st.session_state["authenticated"] = True
                         st.rerun()
                     else:
                         st.error("비밀번호가 일치하지 않습니다.")
@@ -334,18 +354,24 @@ def _build_month_meat_df(ym: str) -> pd.DataFrame:
     smap = {}
     if not saved.empty:
         for _, r in saved.iterrows():
-            smap[str(r["부위명"]).strip()] = (clean_int(r["kg단가"]), clean_float(r["총량(kg)"]))
+            p_v = clean_int(r["kg단가"])
+            k_v = clean_float(r["총량(kg)"])
+            raw_src = str(r.get("단가출처", "")).strip()
+            if not raw_src and p_v > 0:
+                raw_src = "원장가중평균" if (p_v % 500 != 0) else "월말수기"
+            smap[str(r["부위명"]).strip()] = (p_v, k_v, raw_src)
 
     rows = []
     for sp in MEAT_MENU_SPECS:
         part = sp["부위명"]
         if part == "돼지갈비" and part not in smap:
             continue
-        p_val, kg_val = smap.get(part, (0, 0.0))
+        p_val, kg_val, src_val = smap.get(part, (0, 0.0, ""))
         rows.append({
             "부위명": part,
             "kg단가": p_val,
             "총량(kg)": kg_val,
+            "단가출처": src_val,
             "1인분중량(g)": sp["중량g"],
             "판매가": sp["판매가"],
         })
@@ -377,71 +403,127 @@ mgmt_sum = int(work_entries[work_entries["대분류"] == "관리비"]["금액"].
 var_sum = int(work_entries[work_entries["대분류"] == "변동매입"]["금액"].sum()) if not work_entries.empty else 0
 misc_sum = int(work_misc["금액"].apply(clean_int).sum()) if not work_misc.empty else 0
 total_exp = fixed_sum + mgmt_sum + var_sum + misc_sum
-
 meat_sum = int(work_entries[work_entries["부분합계그룹"] == "고기"]["금액"].sum()) if not work_entries.empty else 0
 food_sum = int(work_entries[work_entries["부분합계그룹"] == "식자재"]["금액"].sum()) if not work_entries.empty else 0
-net_profit = cur_sales - total_exp - cur_labor if cur_sales > 0 else 0
 
-cogs_pct = round((meat_sum + food_sum) / cur_sales * 100, 1) if cur_sales > 0 else 0.0
-labor_pct = round(cur_labor / cur_sales * 100, 1) if (cur_sales > 0 and cur_labor > 0) else 0.0
-is_fully_settled = (total_exp > 0) and labor_confirmed
-op_pct = round(net_profit / cur_sales * 100, 1) if (cur_sales > 0 and is_fully_settled) else 0.0
+# 상단 4대 KPI + 3단계 마감 체크바 (탭 1 입력 중 실시간 갱신용 placeholder)
+kpi_placeholder = st.empty()
+closing_placeholder = st.empty()
 
-sales_sub_html = "POS 누적 실매출 (당월 진행중)" if selected_ym == current_live_ym else "POS 실매출"
-labor_val_html = f"{cur_labor:,}원" if labor_confirmed else "확정 대기"
-labor_sub_html = (
-    f"인건비율 {labor_pct:.1f}% ({linked_pay_ym})"
-    if labor_confirmed
-    else f"{linked_pay_ym} 급여 확정 시 반영"
-)
 
-if total_exp == 0 and not labor_confirmed:
-    profit_border_color = "#94A3B8"
-    profit_text_color = "#64748B"
-    profit_val_html = "정산 대기"
-    profit_sub_html = "지출 · 인건비 확정 후 산출"
-elif not labor_confirmed:
-    pre_labor_profit = cur_sales - total_exp if cur_sales > 0 else -total_exp
-    profit_border_color = "#D97706"
-    profit_text_color = "#B45309"
-    profit_val_html = f"잠정 {pre_labor_profit:,}원"
-    profit_sub_html = "인건비 차감 전 (급여 확정 대기)"
-elif total_exp == 0:
-    profit_border_color = "#94A3B8"
-    profit_text_color = "#64748B"
-    profit_val_html = "지출 미입력"
-    profit_sub_html = "월말 지출 입력 후 산출"
-else:
-    profit_border_color = "#059669" if net_profit >= 0 else "#E11D48"
-    profit_text_color = profit_border_color
-    profit_val_html = f"{net_profit:,}원"
-    profit_sub_html = f"영업이익률 {op_pct:.1f}%"
+def _render_top_summary_bars(sales_val: int, entries_df: pd.DataFrame, misc_df: pd.DataFrame) -> None:
+    _fix = int(entries_df[entries_df["대분류"] == "공통"]["금액"].apply(clean_int).sum()) if not entries_df.empty else 0
+    _mgmt = int(entries_df[entries_df["대분류"] == "관리비"]["금액"].apply(clean_int).sum()) if not entries_df.empty else 0
+    _var = int(entries_df[entries_df["대분류"] == "변동매입"]["금액"].apply(clean_int).sum()) if not entries_df.empty else 0
+    _misc = int(misc_df["금액"].apply(clean_int).sum()) if (misc_df is not None and not misc_df.empty) else 0
+    _tot_exp = _fix + _mgmt + _var + _misc
 
-st.markdown(
-    f'<div class="kpi-grid">'
-    f'<div class="kpi-card" style="border-left:4px solid #2563EB;">'
-    f'<div class="kpi-label">{ym_to_kor(selected_ym)} 매출</div>'
-    f'<div class="kpi-val">{cur_sales:,}원</div>'
-    f'<div class="kpi-sub">{sales_sub_html}</div>'
-    f'</div>'
-    f'<div class="kpi-card" style="border-left:4px solid #D97706;">'
-    f'<div class="kpi-label">총 지출 (인건비 제외)</div>'
-    f'<div class="kpi-val">{total_exp:,}원</div>'
-    f'<div class="kpi-sub">원가율 {cogs_pct:.1f}% (고기 {meat_sum:,} · 식자재 {food_sum:,})</div>'
-    f'</div>'
-    f'<div class="kpi-card" style="border-left:4px solid #4F46E5;">'
-    f'<div class="kpi-label">인건비</div>'
-    f'<div class="kpi-val">{labor_val_html}</div>'
-    f'<div class="kpi-sub">{labor_sub_html}</div>'
-    f'</div>'
-    f'<div class="kpi-card" style="border-left:4px solid {profit_border_color};">'
-    f'<div class="kpi-label">월 순이익</div>'
-    f'<div class="kpi-val" style="color:{profit_text_color};">{profit_val_html}</div>'
-    f'<div class="kpi-sub">{profit_sub_html}</div>'
-    f'</div>'
-    f'</div>',
-    unsafe_allow_html=True,
-)
+    _meat = int(entries_df[entries_df["부분합계그룹"] == "고기"]["금액"].apply(clean_int).sum()) if not entries_df.empty else 0
+    _food = int(entries_df[entries_df["부분합계그룹"] == "식자재"]["금액"].apply(clean_int).sum()) if not entries_df.empty else 0
+    _net = sales_val - _tot_exp - cur_labor if sales_val > 0 else 0
+
+    _cogs_pct = round((_meat + _food) / sales_val * 100, 1) if sales_val > 0 else 0.0
+    _labor_pct = round(cur_labor / sales_val * 100, 1) if (sales_val > 0 and cur_labor > 0) else 0.0
+    _settled = (_tot_exp > 0) and labor_confirmed
+    _op_pct = round(_net / sales_val * 100, 1) if (sales_val > 0 and _settled) else 0.0
+
+    _sales_sub = "POS 누적 실매출 (당월 진행중)" if selected_ym == current_live_ym else "POS 실매출"
+    _labor_val = f"{cur_labor:,}원" if labor_confirmed else "확정 대기"
+    _labor_sub = (
+        f"인건비율 {_labor_pct:.1f}% ({linked_pay_ym})"
+        if labor_confirmed
+        else f"{linked_pay_ym} 급여 확정 시 반영"
+    )
+
+    if _tot_exp == 0 and not labor_confirmed:
+        _p_col, _p_txt, _p_val, _p_sub = "#94A3B8", "#64748B", "정산 대기", "지출 · 인건비 확정 후 산출"
+    elif not labor_confirmed:
+        _pre_p = sales_val - _tot_exp if sales_val > 0 else -_tot_exp
+        _p_col, _p_txt, _p_val, _p_sub = "#D97706", "#B45309", f"잠정 {_pre_p:,}원", "인건비 차감 전 (급여 확정 대기)"
+    elif _tot_exp == 0:
+        _p_col, _p_txt, _p_val, _p_sub = "#94A3B8", "#64748B", "지출 미입력", "월말 지출 입력 후 산출"
+    else:
+        _p_col = "#059669" if _net >= 0 else "#E11D48"
+        _p_txt, _p_val, _p_sub = _p_col, f"{_net:,}원", f"영업이익률 {_op_pct:.1f}%"
+
+    kpi_placeholder.markdown(
+        f'<div class="kpi-grid">'
+        f'<div class="kpi-card" style="border-left:4px solid #2563EB;">'
+        f'<div class="kpi-label">{ym_to_kor(selected_ym)} 매출</div>'
+        f'<div class="kpi-val">{sales_val:,}원</div>'
+        f'<div class="kpi-sub">{_sales_sub}</div>'
+        f'</div>'
+        f'<div class="kpi-card" style="border-left:4px solid #D97706;">'
+        f'<div class="kpi-label">총 지출 (인건비 제외)</div>'
+        f'<div class="kpi-val">{_tot_exp:,}원</div>'
+        f'<div class="kpi-sub">원가율 {_cogs_pct:.1f}% (고기 {_meat:,} · 식자재 {_food:,})</div>'
+        f'</div>'
+        f'<div class="kpi-card" style="border-left:4px solid #4F46E5;">'
+        f'<div class="kpi-label">인건비</div>'
+        f'<div class="kpi-val">{_labor_val}</div>'
+        f'<div class="kpi-sub">{_labor_sub}</div>'
+        f'</div>'
+        f'<div class="kpi-card" style="border-left:4px solid {_p_col};">'
+        f'<div class="kpi-label">월 순이익</div>'
+        f'<div class="kpi-val" style="color:{_p_txt};">{_p_val}</div>'
+        f'<div class="kpi-sub">{_p_sub}</div>'
+        f'</div>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+
+    # 3단계 마감 체크바 (말일결제 -> 5일 인건비 -> 10일 4대보험·수익배분)
+    _eom_rows = entries_df[entries_df["결제방식"] == "말일결제"] if not entries_df.empty else pd.DataFrame()
+    _eom_nonzero = _eom_rows[_eom_rows["금액"].apply(clean_int) > 0] if not _eom_rows.empty else pd.DataFrame()
+    _eom_unpaid = _eom_nonzero[_eom_nonzero["결제완료"] != True] if not _eom_nonzero.empty else pd.DataFrame()
+    _step1_ok = (not _eom_nonzero.empty) and _eom_unpaid.empty
+    if _eom_nonzero.empty:
+        _s1_html = '<span style="color:#64748B;">미입력</span>'
+    elif _step1_ok:
+        _s1_html = '<span style="color:#059669; font-weight:700;">전액 이체완료</span>'
+    else:
+        _unp_amt = int(_eom_unpaid["금액"].apply(clean_int).sum())
+        _s1_html = f'<span style="color:#D97706; font-weight:700;">미이체 {len(_eom_unpaid)}건 ({_unp_amt:,}원)</span>'
+
+    _step2_ok = labor_confirmed
+    _s2_html = (
+        f'<span style="color:#059669; font-weight:700;">확정 ({cur_labor:,}원)</span>'
+        if _step2_ok
+        else '<span style="color:#D97706; font-weight:700;">확정 대기</span>'
+    )
+
+    _ins4_rows = (
+        entries_df[entries_df["항목명"].astype(str).str.contains("4대보험", na=False)]
+        if not entries_df.empty
+        else pd.DataFrame()
+    )
+    _ins4_amt = int(_ins4_rows["금액"].apply(clean_int).sum()) if not _ins4_rows.empty else 0
+    _step3_ok = _ins4_amt > 0
+    _s3_html = (
+        f'<span style="color:#059669; font-weight:700;">반영 ({_ins4_amt:,}원)</span>'
+        if _step3_ok
+        else '<span style="color:#D97706; font-weight:700;">미입력</span>'
+    )
+
+    if _step1_ok and _step2_ok and _step3_ok:
+        _ready_badge = '<span style="background:#ECFDF5; color:#065F46; padding:2px 9px; border-radius:999px; font-weight:700; font-size:0.76rem;">10일 수익배분 준비 완료</span>'
+    else:
+        _ready_badge = '<span style="background:#FEF3C7; color:#92400E; padding:2px 9px; border-radius:999px; font-weight:700; font-size:0.76rem;">마감 진행중</span>'
+
+    closing_placeholder.markdown(
+        f'<div class="closing-strip">'
+        f'<div>'
+        f'<b>① 말일결제:</b> {_s1_html} &nbsp;·&nbsp; '
+        f'<b>② 5일 인건비:</b> {_s2_html} &nbsp;·&nbsp; '
+        f'<b>③ 10일 4대보험:</b> {_s3_html}'
+        f'</div>'
+        f'<div>{_ready_badge}</div>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+
+
+_render_top_summary_bars(cur_sales, work_entries, work_misc)
 
 
 # =========================================================================
@@ -908,15 +990,18 @@ with tab_input:
     with col_meat:
         tot_kg = round(float(work_meat["총량(kg)"].apply(clean_float).sum()), 2) if not work_meat.empty else 0.0
         render_section_banner("F. 고기 단가 · 총량(kg)", badge=f"{tot_kg:.1f} kg", accent="indigo")
+        if "단가출처" not in work_meat.columns:
+            work_meat["단가출처"] = ""
         ed_meat = st.data_editor(
-            work_meat[["부위명", "kg단가", "총량(kg)"]],
+            work_meat[["부위명", "kg단가", "총량(kg)", "단가출처"]],
             width="stretch",
             height=245,
             hide_index=True,
-            disabled=["부위명"],
+            disabled=["부위명", "단가출처"],
             column_config={
                 "kg단가": st.column_config.NumberColumn("1kg 단가", format="%,d원", step=100),
                 "총량(kg)": st.column_config.NumberColumn("월 총량", format="%.2f kg", step=0.5),
+                "단가출처": st.column_config.TextColumn("출처", width="small"),
             },
             key=f"ed_meat_{selected_ym}_{ed_ver}",
         )
@@ -939,7 +1024,7 @@ with tab_input:
         unsafe_allow_html=True,
     )
 
-    # 편집 결과를 하나의 entries DataFrame으로 재조합하는 헬퍼
+    # 편집 결과를 하나의 entries DataFrame으로 재조합하는 헬퍼 + 상단 KPI/마감바 실시간 갱신
     def _collect_edited_entries() -> pd.DataFrame:
         merged = work_entries.copy()
         for sub_df, cols in [
@@ -956,13 +1041,20 @@ with tab_input:
                     merged.loc[mask, c] = r[c]
         return merged
 
+    live_entries_now = _collect_edited_entries()
+    _render_top_summary_bars(int(new_sales), live_entries_now, ed_misc if ed_misc is not None else work_misc)
+
     st.divider()
     sv1, sv2 = st.columns([1.4, 1.0])
     with sv1:
         if st.button(f"[{selected_ym}] 월말정산 구글 시트 저장", type="primary", width="stretch", key="btn_save_all_month"):
-            final_entries = _collect_edited_entries()
+            final_entries = live_entries_now
             final_misc = ed_misc.copy() if ed_misc is not None else pd.DataFrame(columns=["일자", "내용", "금액", "메모"])
-            final_meat = ed_meat.copy() if ed_meat is not None else pd.DataFrame(columns=["부위명", "kg단가", "총량(kg)"])
+            final_meat = (
+                ed_meat[["부위명", "kg단가", "총량(kg)"]].copy()
+                if ed_meat is not None and not ed_meat.empty
+                else pd.DataFrame(columns=["부위명", "kg단가", "총량(kg)"])
+            )
 
             with st.spinner("구글 시트에 저장 중..."):
                 save_month_settlement(
@@ -977,39 +1069,63 @@ with tab_input:
 
             st.cache_data.clear()
             st.session_state["settle_loaded_sig"] = ""
+            st.session_state.pop("settle_xlsx_ready", None)
             st.success(f"[{selected_store}] {ym_to_kor(selected_ym)} 월말정산 저장이 완료되었습니다.")
             st.rerun()
 
     with sv2:
-        final_entries_dl = _collect_edited_entries()
-        df_sum_dl = build_monthly_summary_df(
-            df_entries_all, df_misc_all, df_meat_all, sales_map, payroll_map, payroll_offset_next_month=pay_offset
+        # 지연 엑셀 생성 (매 셀 수정 시 불필요한 엑셀 재빌드 제거 -> 편집 속도 개선)
+        ready_info = st.session_state.get("settle_xlsx_ready")
+        is_ready_match = (
+            isinstance(ready_info, dict)
+            and ready_info.get("store") == selected_store
+            and ready_info.get("ym") == selected_ym
         )
-        try:
-            from menu_utils import load_menu_history
-            df_menu_hist = load_menu_history(store_cfg.get("db_id", ""))
-        except Exception:
-            df_menu_hist = None
-        df_mt_dl = build_meat_cost_trend_df(df_meat_all, df_menu_history=df_menu_hist)
-        xlsx_bytes = build_settlement_excel(
-            store_name=selected_store,
-            ym=selected_ym,
-            sales=int(new_sales),
-            labor_cost=cur_labor,
-            labor_tab_ym=linked_pay_ym,
-            df_entries_m=final_entries_dl,
-            df_misc_m=ed_misc if ed_misc is not None else pd.DataFrame(),
-            df_meat_m=ed_meat if ed_meat is not None else pd.DataFrame(),
-            df_summary_all=df_sum_dl,
-            df_meat_trend=df_mt_dl,
-        )
-        st.download_button(
-            label=f"{selected_ym} 정산 엑셀(.xlsx) 다운로드",
-            data=xlsx_bytes,
-            file_name=f"월말정산_{selected_store}_{selected_ym}.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            width="stretch",
-        )
+        if not is_ready_match:
+            if st.button(f"{selected_ym} 정산 엑셀(.xlsx) 생성", width="stretch", key="btn_prep_excel"):
+                with st.spinner("정산 엑셀 생성 중..."):
+                    df_sum_dl = build_monthly_summary_df(
+                        df_entries_all, df_misc_all, df_meat_all, sales_map, payroll_map, payroll_offset_next_month=pay_offset
+                    )
+                    try:
+                        from menu_utils import load_menu_history
+                        df_menu_hist = load_menu_history(store_cfg.get("db_id", ""))
+                    except Exception:
+                        df_menu_hist = None
+                    df_mt_dl = build_meat_cost_trend_df(df_meat_all, df_menu_history=df_menu_hist)
+                    xlsx_bytes = build_settlement_excel(
+                        store_name=selected_store,
+                        ym=selected_ym,
+                        sales=int(new_sales),
+                        labor_cost=cur_labor,
+                        labor_tab_ym=linked_pay_ym,
+                        df_entries_m=live_entries_now,
+                        df_misc_m=ed_misc if ed_misc is not None else pd.DataFrame(),
+                        df_meat_m=ed_meat if ed_meat is not None else pd.DataFrame(),
+                        df_summary_all=df_sum_dl,
+                        df_meat_trend=df_mt_dl,
+                    )
+                st.session_state["settle_xlsx_ready"] = {
+                    "store": selected_store,
+                    "ym": selected_ym,
+                    "bytes": xlsx_bytes,
+                }
+                st.rerun()
+        else:
+            dl_c1, dl_c2 = st.columns([2.2, 0.8])
+            with dl_c1:
+                st.download_button(
+                    label=f"{selected_ym} 엑셀 다운로드",
+                    data=ready_info["bytes"],
+                    file_name=f"월말정산_{selected_store}_{selected_ym}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    type="primary",
+                    width="stretch",
+                )
+            with dl_c2:
+                if st.button("재생성", width="stretch", key="btn_regen_excel"):
+                    st.session_state.pop("settle_xlsx_ready", None)
+                    st.rerun()
 
 
 # -------------------------------------------------------------------------
@@ -1071,19 +1187,31 @@ with tab_import_tx:
 
         if parsed_chunks:
             df_all_cls = pd.concat(parsed_chunks, ignore_index=True)
+            tx_sig = (
+                selected_store,
+                selected_ym,
+                tuple((uf.name, uf.size) for uf in uploaded_files),
+                len(df_all_cls),
+                int(df_all_cls["금액"].sum()) if "금액" in df_all_cls.columns else 0,
+            )
+            if st.session_state.get("tx_work_sig") != tx_sig:
+                st.session_state["tx_work_sig"] = tx_sig
+                st.session_state["tx_work_df"] = df_all_cls.copy()
+
+            full_tx_df = st.session_state["tx_work_df"].copy()
             item_choices = ["미분류(기타지출)", "제외"] + df_items_master["항목명"].astype(str).tolist()
 
-            total_cnt = len(df_all_cls)
-            auto_cnt = int((df_all_cls["분류항목"] != "미분류(기타지출)").sum())
+            total_cnt = len(full_tx_df)
+            auto_cnt = int((full_tx_df["분류항목"] != "미분류(기타지출)").sum())
             unmatched_cnt = total_cnt - auto_cnt
 
             st.info(
-                f"총 **{total_cnt}건** 중 **{auto_cnt}건** 자동 분류 완료 · 미분류 **{unmatched_cnt}건** "
-                "(아래 표에서 분류항목을 직접 수정하거나 [포함] 체크를 해제할 수 있습니다.)"
+                f"총 **{total_cnt}건** 중 **{auto_cnt}건** 분류 완료 · 미분류 **{unmatched_cnt}건** "
+                "(미분류만 필터링해 수정해도 전체 자동분류 내역이 그대로 함께 반영됩니다.)"
             )
 
             only_unmatched = st.checkbox("미분류 항목만 먼저 보기", value=False, key="tx_only_unmatched")
-            view_df = df_all_cls[df_all_cls["분류항목"] == "미분류(기타지출)"].copy() if only_unmatched else df_all_cls.copy()
+            view_df = full_tx_df[full_tx_df["분류항목"] == "미분류(기타지출)"].copy() if only_unmatched else full_tx_df.copy()
 
             ed_tx = st.data_editor(
                 view_df,
@@ -1098,10 +1226,18 @@ with tab_import_tx:
                     "분류항목": st.column_config.SelectboxColumn("분류항목", options=item_choices, width="medium"),
                     "구분": st.column_config.TextColumn("구분", disabled=True, width="small"),
                 },
-                key="tx_classified_editor",
+                key=f"tx_classified_editor_{'u' if only_unmatched else 'a'}",
             )
 
-            target_tx = ed_tx[(ed_tx["포함"] == True) & (ed_tx["분류항목"] != "제외")].copy()
+            # 필터 보기 상태에서도 편집 내용을 전체 세션 테이블에 안전 병합 (자동분류 누락 버그 차단)
+            if ed_tx is not None and len(ed_tx) == len(view_df) and not view_df.empty:
+                edit_cols = ["포함", "일자", "거래내용", "금액", "분류항목"]
+                ed_aligned = ed_tx.copy()
+                ed_aligned.index = view_df.index
+                full_tx_df.loc[view_df.index, edit_cols] = ed_aligned[edit_cols]
+                st.session_state["tx_work_df"] = full_tx_df
+
+            target_tx = full_tx_df[(full_tx_df["포함"] == True) & (full_tx_df["분류항목"] != "제외")].copy()
             if not target_tx.empty:
                 matched_tx = target_tx[target_tx["분류항목"] != "미분류(기타지출)"]
                 misc_tx = target_tx[target_tx["분류항목"] == "미분류(기타지출)"]
@@ -1112,7 +1248,7 @@ with tab_import_tx:
                         .agg(금액=("금액", "sum"), 횟수=("금액", "count"))
                         .sort_values("금액", ascending=False)
                     )
-                    st.markdown("##### 항목별 자동 집계 미리보기")
+                    st.markdown(f"##### 전체 반영 집계 미리보기 (분류 {len(matched_tx)}건 · 기타지출 {len(misc_tx)}건)")
                     st.dataframe(
                         agg_preview,
                         width="stretch",
@@ -1175,12 +1311,6 @@ with tab_dash:
     df_summary = build_monthly_summary_df(
         df_entries_all, df_misc_all, df_meat_all, sales_map, payroll_map, payroll_offset_next_month=pay_offset
     )
-    try:
-        from menu_utils import load_menu_history
-        df_menu_hist = load_menu_history(store_cfg.get("db_id", ""))
-    except Exception:
-        df_menu_hist = None
-    df_meat_trend = build_meat_cost_trend_df(df_meat_all, df_menu_history=df_menu_hist)
 
     # 손익분기점 (BEP) 1줄 요약
     try:
@@ -1265,41 +1395,45 @@ with tab_dash:
             },
         )
 
-    # 고기 부위별 단가·매입량은 접이식으로 정리 (상세 로스 분석은 좌측 '고기 원가 · 로스분석' 메뉴 이용)
-    with st.expander("고기 부위별 단가 · 월 매입량(kg) 표 보기", expanded=False):
-        if df_meat_trend.empty:
-            st.caption("저장된 고기 단가 데이터가 없습니다.")
-        else:
-            mt_col_cfg = {}
-            for c in df_meat_trend.columns:
-                if c.endswith("_단가") or c.endswith("_원가") or c.endswith("_판매가"):
-                    mt_col_cfg[c] = st.column_config.NumberColumn(c, format="%,d원")
-                elif c.endswith("_원가율(%)"):
-                    mt_col_cfg[c] = st.column_config.NumberColumn(c.replace("(%)", ""), format="%.1f%%")
+    # 연도별 누적 · 월평균 요약 (25년 vs 26년 한눈에 비교)
+    df_yearly = build_yearly_summary_df(df_summary)
+    if not df_yearly.empty:
+        st.markdown("#### 연도별 누적 · 월평균 요약")
+        st.dataframe(
+            df_yearly,
+            width="stretch",
+            hide_index=True,
+            column_config={
+                "집계월수": st.column_config.NumberColumn("월수", format="%d개월"),
+                "누적 매출": st.column_config.NumberColumn("누적 매출", format="%,d원"),
+                "월평균 매출": st.column_config.NumberColumn("월평균 매출", format="%,d원"),
+                "총지출(인건비제외)": st.column_config.NumberColumn("총지출", format="%,d원"),
+                "총인건비": st.column_config.NumberColumn("총인건비", format="%,d원"),
+                "누적 순이익": st.column_config.NumberColumn("누적 순이익", format="%,d원"),
+                "월평균 순이익": st.column_config.NumberColumn("월평균 순이익", format="%,d원"),
+                "평균 원가율(%)": st.column_config.NumberColumn("평균 원가율", format="%.1f%%"),
+                "평균 인건비율(%)": st.column_config.NumberColumn("평균 인건비율", format="%.1f%%"),
+                "평균 이익률(%)": st.column_config.NumberColumn("평균 이익률", format="%.1f%%"),
+            },
+        )
+
+    # 선택월 전월 대비 지출 증감 Top 8
+    mom_prev_ym, df_mom_diff = build_mom_expense_diff_df(df_entries_all, df_misc_all, selected_ym, top_n=8)
+    if not df_mom_diff.empty:
+        with st.expander(f"{selected_ym} 전월({mom_prev_ym}) 대비 지출 증감 Top {len(df_mom_diff)}", expanded=False):
             st.dataframe(
-                df_meat_trend.sort_values("정산월", ascending=False),
+                df_mom_diff,
                 width="stretch",
                 hide_index=True,
-                column_config=mt_col_cfg,
+                column_config={
+                    "전월금액": st.column_config.NumberColumn(f"{mom_prev_ym} 금액", format="%,d원"),
+                    "당월금액": st.column_config.NumberColumn(f"{selected_ym} 금액", format="%,d원"),
+                    "증감액": st.column_config.NumberColumn("증감액", format="%+,d원"),
+                    "증감률(%)": st.column_config.NumberColumn("증감률", format="%+.1f%%"),
+                },
             )
 
-        df_meat_kg_valid = (
-            df_meat_all[df_meat_all["총량(kg)"] > 0].copy()
-            if (df_meat_all is not None and not df_meat_all.empty and "총량(kg)" in df_meat_all.columns)
-            else pd.DataFrame()
-        )
-        if not df_meat_kg_valid.empty:
-            piv_kg = (
-                df_meat_kg_valid.pivot_table(index="정산월", columns="부위명", values="총량(kg)", aggfunc="sum", fill_value=0.0)
-                .round(1)
-            )
-            ordered_cuts = [c for c in ["삼겹살", "목살", "항정살", "가브리살", "갈매기살", "돼지갈비", "꼬들살", "늑간살"] if c in piv_kg.columns]
-            piv_kg = piv_kg[ordered_cuts]
-            piv_kg["월 총매입(kg)"] = piv_kg.sum(axis=1).round(1)
-            piv_disp = piv_kg.reset_index().sort_values("정산월", ascending=False)
-            kg_col_cfg = {c: st.column_config.NumberColumn(c, format="%.1f kg") for c in piv_disp.columns if c != "정산월"}
-            st.caption("월별 · 부위별 원육 매입 중량 (kg)")
-            st.dataframe(piv_disp, width="stretch", hide_index=True, column_config=kg_col_cfg)
+    st.caption("※ 부위별 고기 매입단가 · 실측 로스율 · 경보 단가는 좌측 '고기 원가 · 로스분석' 메뉴에서 확인하세요.")
 
 
 # -------------------------------------------------------------------------

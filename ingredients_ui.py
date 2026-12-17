@@ -46,11 +46,11 @@ def render_ingredients_settlement_tab(db_id: str, store_name: str):
     ledger_df = bundle["ledger"]
 
     # ------------------------------------------------------------------
-    # 1. 월말 해담썬 거래원장 PDF 업로드 · 교차 대조 · 월말정산 반영
+    # 1. 월말 식자재 거래원장 PDF 업로드 · 교차 대조 · 월말정산 반영
     # ------------------------------------------------------------------
-    with st.expander("월말 해담썬 거래원장 PDF 올리기 (자동 대조 · 월말정산 반영)", expanded=ledger_df.empty):
+    with st.expander("월말 식자재 거래원장 PDF 올리기 (자동 대조 · 월말정산 반영)", expanded=ledger_df.empty):
         uploaded_pdf = st.file_uploader(
-            "해담썬 기간별매출처원장 PDF",
+            "식자재 기간별매출처원장 PDF",
             type=["pdf"],
             label_visibility="collapsed",
             key=f"st_ing_pdf_up_{store_name}",
@@ -140,7 +140,7 @@ def render_ingredients_settlement_tab(db_id: str, store_name: str):
         active_ledger = st.session_state["st_ing_pdf_parsed"]["items_df"]
 
     if active_ledger is None or active_ledger.empty:
-        st.info("저장된 해담썬 원장이 없습니다. 위에서 거래원장 PDF를 업로드해 주세요.")
+        st.info("저장된 식자재 원장이 없습니다. 위에서 거래원장 PDF를 업로드해 주세요.")
     else:
         matched_l = match_ledger_to_master(active_ledger, master_df)
         total_spend = int(matched_l["금액"].sum())
@@ -156,7 +156,7 @@ def render_ingredients_settlement_tab(db_id: str, store_name: str):
             f"""
             <div class="kpi-grid">
                 <div class="kpi-card" style="border-left:4px solid #4F46E5;">
-                    <div class="kpi-label">해담썬 누적 매입</div>
+                    <div class="kpi-label">식자재 누적 매입</div>
                     <div class="kpi-val">{total_spend:,}원</div>
                     <div class="kpi-sub">{total_days}일 배송 ({matched_l['매입일자'].min()}~{matched_l['매입일자'].max()})</div>
                 </div>
@@ -212,8 +212,8 @@ def render_ingredients_settlement_tab(db_id: str, store_name: str):
                     },
                 )
 
-        # 월별 해담썬 매입 요약표 (그래프 제거 · 접이식 표)
-        with st.expander(f"월별 해담썬 매입 합계표 ({m_cnt}개월)", expanded=False):
+        # 월별 식자재 매입 요약표 (그래프 제거 · 접이식 표)
+        with st.expander(f"월별 식자재 매입 합계표 ({m_cnt}개월)", expanded=False):
             m_tbl = (
                 matched_l.groupby("정산월", as_index=False)
                 .agg(
@@ -279,17 +279,17 @@ def render_ingredients_settlement_tab(db_id: str, store_name: str):
                         st.rerun()
 
     # ------------------------------------------------------------------
-    # 4. 텔레그램 봇용 품목 마스터 · 해담썬 수신처 관리
+    # 4. 텔레그램 봇용 품목 마스터 · 식자재 수신처 관리
     # ------------------------------------------------------------------
-    with st.expander(f"봇 판독용 품목 마스터 · 해담썬 수신처 관리 ({len(master_df)}종)", expanded=False):
+    with st.expander(f"봇 판독용 품목 마스터 · 식자재 수신처 관리 ({len(master_df)}종)", expanded=False):
         with st.container(horizontal=True, vertical_alignment="bottom"):
             new_contact = st.text_input(
-                f"{DEFAULT_SUPPLIER} 담당자명",
+                "식자재 담당자명",
                 value=supplier_contact,
                 key="st_ing_contact_in",
             )
             new_phone = st.text_input(
-                f"{DEFAULT_SUPPLIER} 발주 수신번호",
+                "식자재 발주 수신번호",
                 value=supplier_phone,
                 key="st_ing_phone_in",
             )
