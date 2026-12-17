@@ -656,7 +656,7 @@ with tab_input:
         v_contact = str(_mr.get("담당자명", "")).strip() if _mr is not None else ""
         v_phone = str(_mr.get("문자수신번호", "")).strip() if _mr is not None else ""
         if matched_key == "식자재":
-            v_contact = v_contact or str(app_cfg.get("haedamsun_contact", "김태성")).strip()
+            v_contact = v_contact or str(app_cfg.get("haedamsun_contact", "")).strip()
             v_phone = v_phone or str(app_cfg.get("haedamsun_phone", "010-3299-9461")).strip()
         v_amt = 0
         for _k in _preset["item_keys"]:
@@ -776,9 +776,9 @@ with tab_input:
             in_paid_amt = int(v_info["amount"])
             rc1, rc2, rc3 = st.columns([0.9, 1.35, 0.65], vertical_alignment="bottom")
             in_v_contact = rc1.text_input(
-                "담당자명",
+                "담당자명 (선택)",
                 value=v_info["contact"],
-                placeholder="예: 김태성",
+                placeholder="비워두면 생략",
                 key=f"settle_sms_contact_{selected_store}_{selected_ym}_{target_item_key}",
             )
             in_v_phone = rc2.text_input(
@@ -804,7 +804,7 @@ with tab_input:
                         update_store_setting_keys(
                             store_cfg["db_id"],
                             {
-                                "haedamsun_contact": in_v_contact.strip() or "김태성",
+                                "haedamsun_contact": in_v_contact.strip(),
                                 "haedamsun_phone": in_v_phone.strip() or "010-3299-9461",
                             },
                             selected_store,

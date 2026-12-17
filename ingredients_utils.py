@@ -38,7 +38,7 @@ KST = datetime.timezone(datetime.timedelta(hours=9))
 # =========================================================================
 DEFAULT_SUPPLIER = "해담썬"
 DEFAULT_SUPPLIER_PHONE = "010-3299-9461"
-DEFAULT_SUPPLIER_CONTACT = "김태성"
+DEFAULT_SUPPLIER_CONTACT = ""
 
 TAB_ING_MASTER = "식자재_품목마스터"
 TAB_ING_ORDERS = "식자재_발주내역"

@@ -417,12 +417,12 @@ with st.form("settings_main_form"):
         with st.container(border=True):
             hds_c1, hds_c2, hds_c3 = st.columns([0.9, 1.1, 1.4])
             in_hds_contact = hds_c1.text_input(
-                "해담썬 담당자명",
-                value=str(current_cfg.get("haedamsun_contact", "김태성") or "김태성"),
-                placeholder="예: 김태성",
+                "식자재 담당자명 (선택)",
+                value=str(current_cfg.get("haedamsun_contact", "") or ""),
+                placeholder="비워두면 '식자재 담당자'",
             )
             in_hds_phone = hds_c2.text_input(
-                "해담썬 발주 문자 수신번호",
+                "식자재 발주 문자 수신번호",
                 value=str(current_cfg.get("haedamsun_phone", "010-3299-9461") or "010-3299-9461"),
                 placeholder="010-3299-9461",
             )
@@ -504,7 +504,7 @@ with st.form("settings_main_form"):
                 "receipt_paper_last_alert_at": current_cfg.get("receipt_paper_last_alert_at", ""),
                 "receipt_paper_last_alert_sales": current_cfg.get("receipt_paper_last_alert_sales", "0"),
                 # 해담썬 식자재 자동발주 및 거래원장 수신처 (구글 시트 1순위 → 미니 PC 봇 즉시 반영)
-                "haedamsun_contact": in_hds_contact.strip() or "김태성",
+                "haedamsun_contact": in_hds_contact.strip(),
                 "haedamsun_phone": in_hds_phone.strip() or "010-3299-9461",
                 "ledger_email": in_ledger_email.strip() or "bdgrill0524@gmail.com",
             })
