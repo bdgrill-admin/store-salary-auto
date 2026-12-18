@@ -870,6 +870,16 @@ def _prepare_payment_log_df(raw_df: pd.DataFrame) -> pd.DataFrame:
             return 0
 
     tmp["_amt_int"] = tmp["금액"].apply(_to_amt_int) if "금액" in tmp.columns else 0
+    # 매장 돈통 현금 은행입금('그릴현금' 등)은 손님 미확인 입금과 구분해 '시재입금'으로 자동 표기
+    _self_dep_kws = ("그릴현금", "분당그릴현금", "매장현금", "시재입금", "현금시재")
+    if "입금자_상세" in tmp.columns:
+        _sender_flat = tmp["입금자_상세"].astype(str).str.replace(r"\s+", "", regex=True)
+        _is_self_dep = _sender_flat.apply(lambda s: any(kw in s for kw in _self_dep_kws))
+        if _is_self_dep.any():
+            if "구분" in tmp.columns:
+                tmp.loc[_is_self_dep, "구분"] = "시재입금"
+            if "확인여부" in tmp.columns:
+                tmp.loc[_is_self_dep, "확인여부"] = "확인완료"
     sort_cols = ["_dt_sort", "_sheet_row"] if "_sheet_row" in tmp.columns else ["_dt_sort"]
     return tmp.sort_values(sort_cols, ascending=[False] * len(sort_cols), na_position="last").reset_index(drop=True)
 
