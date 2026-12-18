@@ -119,12 +119,18 @@ def apply_clean_style():
             align-items: center !important;
             gap: 0.65rem !important;
         }
-        .st-key-att_top_header div[data-testid="column"] {
+        .st-key-att_top_header div[data-testid="column"],
+        .st-key-att_top_header div[data-testid="stColumn"] {
             display: flex !important;
             align-items: center !important;
         }
-        .st-key-att_top_header div[data-testid="column"] > div {
+        .st-key-att_top_header div[data-testid="column"] > div,
+        .st-key-att_top_header div[data-testid="stColumn"] > div {
             width: 100% !important;
+        }
+        .st-key-att_top_header [data-testid="stMarkdownContainer"] {
+            margin-top: 0 !important;
+            margin-bottom: 0 !important;
         }
         .st-key-att_top_header [data-testid="stMarkdownContainer"] p {
             margin: 0 !important;
@@ -276,9 +282,24 @@ def apply_clean_style():
             align-items: center !important;
             gap: 0.42rem !important;
         }
+        .st-key-pay_ticker_slim div[data-testid="column"],
+        .st-key-pay_ticker_slim div[data-testid="stColumn"],
+        .st-key-pay_ticker_box div[data-testid="column"],
+        .st-key-pay_ticker_box div[data-testid="stColumn"] {
+            display: flex !important;
+            align-items: center !important;
+        }
+        .st-key-pay_ticker_slim div[data-testid="column"] > div,
+        .st-key-pay_ticker_slim div[data-testid="stColumn"] > div,
+        .st-key-pay_ticker_box div[data-testid="column"] > div,
+        .st-key-pay_ticker_box div[data-testid="stColumn"] > div {
+            width: 100% !important;
+        }
         .st-key-pay_ticker_slim [data-testid="stMarkdownContainer"],
         .st-key-pay_ticker_box [data-testid="stMarkdownContainer"] {
-            min-height: 24px !important;
+            margin-top: 0 !important;
+            margin-bottom: 0 !important;
+            min-height: 0 !important;
         }
         .st-key-pay_ticker_slim [data-testid="stMarkdownContainer"] p,
         .st-key-pay_ticker_box [data-testid="stMarkdownContainer"] p {
@@ -374,9 +395,9 @@ def apply_clean_style():
             align-items: center;
             flex-wrap: wrap;
             gap: 6px 9px;
-            line-height: 1.3;
+            line-height: 1.25;
             min-height: 32px;
-            padding: 2px 0;
+            padding: 0;
         }
         .pay-ticker-title {
             font-size: 0.88rem;
@@ -423,7 +444,7 @@ def apply_clean_style():
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(192px, 1fr));
             gap: 8px;
-            margin-top: 0.5rem;
+            margin-top: 0.1rem;
         }
         .pay-card {
             border-radius: 10px;
@@ -799,8 +820,8 @@ with st.container(key="att_top_header"):
         w_color = "#DC2626" if sel_date.weekday() >= 5 else "#1E293B"
         st.markdown(
             f'<div style="font-size:0.95rem; font-weight:800; color:{w_color}; white-space:nowrap; '
-            f'background:#F1F5F9; border:1px solid #E2E8F0; border-radius:8px; height:38px; display:flex; '
-            f'align-items:center; justify-content:center; padding:0 0.75rem;">{w_kr}</div>',
+            f'background:#F1F5F9; border:1px solid #E2E8F0; border-radius:8px; height:38px; box-sizing:border-box; '
+            f'line-height:1; display:flex; align-items:center; justify-content:center; padding:0 0.75rem;">{w_kr}</div>',
             unsafe_allow_html=True,
         )
 
@@ -1713,8 +1734,10 @@ def render_live_payment_ticker(
             dt_v = row.get("_dt_sort", pd.NaT)
             time_str = dt_v.strftime("%H:%M") if pd.notna(dt_v) else str(row.get("수신일시", ""))[-8:-3]
 
-            payer_raw = str(row.get("입금자", "")).strip()
-            if not payer_raw:
+            payer_raw = str(row.get("입금자_상세", "") or "").strip()
+            if not payer_raw or payer_raw.lower() == "nan":
+                payer_raw = str(row.get("입금자", "") or "").strip()
+            if not payer_raw or payer_raw.lower() == "nan":
                 payer_raw = "지역화폐 QR" if "지역화폐" in gubun else "-"
             payer_esc = html.escape(payer_raw)
 
