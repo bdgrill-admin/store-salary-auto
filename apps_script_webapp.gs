@@ -325,6 +325,12 @@ function extractWonAmount_(safeText) {
 
 function extractPayerOrDetail_(safeText, category) {
   var s = String(safeText || "");
+  if (category === "chak취소") {
+    var origTimeMatch = s.match(/결제일시\s*[:：]?\s*\d{8}(\d{2})(\d{2})/);
+    var origTag = origTimeMatch ? "원결제 " + origTimeMatch[1] + ":" + origTimeMatch[2] : "";
+    var statusLabel = /요청/.test(s) ? "취소요청 접수" : "결제취소 완료";
+    return origTag ? statusLabel + " (" + origTag + ")" : statusLabel;
+  }
   s = s.replace(/\[?\s*(?:Web발신|우리은행|우리WON뱅킹|우리WON기업|우리WON|WON뱅킹|지역상품권\s*chak|입출금알림|입출금|알림)\s*\]?/gi, " ");
   s = s.replace(/\[\s*(?:입금|출금)\s*\]/g, " ");
   // 날짜/시간 제거 (2026-11-23, 11/23, 17:14, 18:44:31)
