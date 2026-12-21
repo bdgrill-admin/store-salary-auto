@@ -18,7 +18,7 @@ from store_registry import (
     get_gspread_client,
     dispatch_telegram_alert,
 )
-from ui_styles import apply_base_theme, render_section_banner
+from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
 
 STORES = load_all_stores()
 
@@ -305,38 +305,31 @@ def save_staff_tabs(db_id: str, df_part_edited: pd.DataFrame, df_reg_edited: pd.
     r_ws.update(range_name="A1", values=[REG_COLS] + clean_r.values.tolist(), value_input_option="RAW")
 
 
-h1, h2, h3 = st.columns([2.6, 0.9, 0.7], vertical_alignment="center")
-with h1:
-    st.markdown('<div class="app-title">▪&nbsp;&nbsp;직원관리</div>', unsafe_allow_html=True)
-with h2:
-    selected_store = st.selectbox("매장 선택", list(STORES.keys()), index=0, label_visibility="collapsed")
-with h3:
-    if st.button("새로고침", use_container_width=True):
-        st.cache_data.clear()
-        st.rerun()
+selected_store = render_page_header(
+    "직원관리",
+    list(STORES.keys()),
+    store_key="staff_store_sel",
+    refresh_key="staff_refresh_btn",
+    header_key="page_top_hdr_staff",
+)
 
 store_cfg = STORES[selected_store]
 app_cfg = load_store_settings(store_cfg["db_id"], selected_store)
-df_part, df_reg = load_staff_sheets(store_cfg["db_id"])
-active_mgr_pin = app_cfg.get("manager_pin") or store_cfg["manager_pin"]
+active_admin_pwd = str(app_cfg.get("admin_password", "0524")).strip()
+active_mgr_pin = str(app_cfg.get("manager_pin") or store_cfg.get("manager_pin") or "0524").strip()
+store_title = str(app_cfg.get("store_title") or selected_store).strip()
 
-is_unlocked = st.session_state.get("authenticated", False) or st.session_state.get("staff_mgr_unlocked", False)
-
-if not is_unlocked:
-    st.write("")
-    _, c_mid, _ = st.columns([1.2, 1.3, 1.2])
-    with c_mid:
-        with st.container(border=True):
-            st.markdown("#### 🔐 매니저 / 관리자 전용")
-            st.caption("직원 명부 및 시급·계좌 관리를 위해 비밀번호를 입력하세요.")
-            pin = st.text_input("비밀번호", type="password", placeholder="비밀번호 입력", label_visibility="collapsed")
-            if st.button("확인", type="primary", use_container_width=True):
-                if pin == active_mgr_pin:
-                    st.session_state["staff_mgr_unlocked"] = True
-                    st.rerun()
-                else:
-                    st.error("비밀번호가 일치하지 않습니다.")
+if not render_auth_gate(
+    store_title=store_title,
+    description="직원 명부 및 시급·계좌 관리를 위해 비밀번호를 입력하세요.",
+    admin_password=active_admin_pwd,
+    form_key=f"staff_pin_form_{selected_store}",
+    allow_manager=True,
+    manager_pin=active_mgr_pin,
+):
     st.stop()
+
+df_part, df_reg = load_staff_sheets(store_cfg["db_id"])
 
 st.caption("Step 1. 먼저 직원을 등록(파트타임/정규직)한 뒤 → Step 2. 하단 전자 근로계약서에서 해당 직원을 선택하면 기본정보가 자동으로 연동됩니다.")
 

@@ -13,7 +13,7 @@
 import os
 import streamlit as st
 from store_registry import load_all_stores, load_store_settings
-from ui_styles import apply_base_theme
+from ui_styles import apply_base_theme, render_page_header, render_auth_gate
 
 STORES = load_all_stores()
 
@@ -258,20 +258,17 @@ def show_guide_image(file_candidates: list, caption: str):
 # ==============================================================================
 # 매장 선택 및 지점별 환경설정 실시간 로드
 # ==============================================================================
-h_left, h_right = st.columns([2.6, 1.1], vertical_alignment="center")
-with h_left:
-    st.markdown('<div class="app-title">▪&nbsp;&nbsp;매니저매뉴얼</div>', unsafe_allow_html=True)
-with h_right:
-    selected_store = st.selectbox(
-        "매장 선택",
-        list(STORES.keys()),
-        index=0,
-        label_visibility="collapsed",
-        key="manual_store_sel",
-    )
+selected_store = render_page_header(
+    "매니저매뉴얼",
+    list(STORES.keys()),
+    store_key="manual_store_sel",
+    refresh_key="manual_refresh_btn",
+    header_key="page_top_hdr_manual",
+)
 
 store_cfg = STORES[selected_store]
 app_cfg = load_store_settings(store_cfg["db_id"], selected_store)
+active_admin_pwd = str(app_cfg.get("admin_password", "0524")).strip()
 active_mgr_pin = str(app_cfg.get("manager_pin") or store_cfg.get("manager_pin") or "0524").strip()
 store_title = str(app_cfg.get("store_title") or selected_store).strip()
 payroll_start_day = int(str(app_cfg.get("payroll_start_day") or "5").strip() or "5")
@@ -284,37 +281,17 @@ pay_we_break = str(app_cfg.get("payment_weekend_break") or "15:00-17:00").strip(
 # 매니저 전용 비밀번호(PIN) 잠금 확인
 # ==============================================================================
 unlocked_stores = st.session_state.setdefault("manual_unlocked_stores", set())
-is_unlocked = (
-    st.session_state.get("authenticated", False)
-    or st.session_state.get("staff_mgr_unlocked", False)
-    or (selected_store in unlocked_stores)
-)
-
-if not is_unlocked:
-    st.write("")
-    _, c_mid, _ = st.columns([1.0, 1.4, 1.0])
-    with c_mid:
-        with st.container(border=True):
-            st.markdown(f"#### [{store_title}] 매니저 전용")
-            st.caption("업무 매뉴얼 열람을 위해 해당 지점의 매니저 비밀번호를 입력하세요.")
-            with st.form(key=f"manual_pin_form_{selected_store}", border=False):
-                pin = st.text_input(
-                    "비밀번호",
-                    type="password",
-                    placeholder="비밀번호 입력",
-                    label_visibility="collapsed",
-                    key=f"manual_pin_input_{selected_store}",
-                )
-                submitted_pin = st.form_submit_button("확인", type="primary", use_container_width=True)
-
-            if submitted_pin:
-                if pin == active_mgr_pin:
-                    unlocked_stores.add(selected_store)
-                    st.session_state["staff_mgr_unlocked"] = True
-                    st.rerun()
-                else:
-                    st.error("비밀번호가 일치하지 않습니다.")
-    st.stop()
+if selected_store not in unlocked_stores:
+    if not render_auth_gate(
+        store_title=store_title,
+        description="업무 매뉴얼 열람을 위해 비밀번호를 입력하세요.",
+        admin_password=active_admin_pwd,
+        form_key=f"manual_pin_form_{selected_store}",
+        allow_manager=True,
+        manager_pin=active_mgr_pin,
+        on_success=lambda _role: unlocked_stores.add(selected_store),
+    ):
+        st.stop()
 
 
 # ------------------------------------------------------------------------------

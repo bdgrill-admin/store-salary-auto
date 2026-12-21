@@ -14,7 +14,7 @@ from store_registry import (
     load_store_settings,
     dispatch_telegram_alert,
 )
-from ui_styles import apply_base_theme, render_section_banner
+from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
 from schedule_utils import (
     DAY_NAMES,
     FIXED_HEADERS,
@@ -63,38 +63,28 @@ st.markdown(
 
 STORES = load_all_stores()
 
-h1, h2, h3 = st.columns([2.3, 1.0, 0.85], vertical_alignment="center")
-with h1:
-    st.markdown('<div class="app-title">▪&nbsp;&nbsp;주간스케줄</div>', unsafe_allow_html=True)
-with h2:
-    selected_store = st.selectbox("매장 선택", list(STORES.keys()), index=0, label_visibility="collapsed", key="sched_store_sel")
-with h3:
-    if st.button("새로고침", use_container_width=True, key="sched_refresh_btn"):
-        st.cache_data.clear()
-        st.rerun()
+selected_store = render_page_header(
+    "주간스케줄",
+    list(STORES.keys()),
+    store_key="sched_store_sel",
+    refresh_key="sched_refresh_btn",
+    header_key="page_top_hdr_sched",
+)
 
 store_cfg = STORES[selected_store]
 app_cfg = load_store_settings(store_cfg["db_id"], selected_store)
+active_admin_pwd = str(app_cfg.get("admin_password", "0524")).strip()
 active_mgr_pin = str(app_cfg.get("manager_pin") or store_cfg.get("manager_pin") or "0524").strip()
 store_title = str(app_cfg.get("store_title") or selected_store).strip()
 
-is_unlocked = st.session_state.get("authenticated", False) or st.session_state.get("staff_mgr_unlocked", False)
-if not is_unlocked:
-    st.write("")
-    _, c_mid, _ = st.columns([1.1, 1.4, 1.1])
-    with c_mid:
-        with st.container(border=True):
-            st.markdown(f"#### 🔐 [{store_title}] 매니저 / 관리자 전용")
-            st.caption("주간 스케줄 관리 및 확정을 위해 비밀번호를 입력하세요.")
-            with st.form(key=f"sched_pin_form_{selected_store}", border=False):
-                pin = st.text_input("비밀번호", type="password", placeholder="비밀번호 입력", label_visibility="collapsed")
-                submitted_pin = st.form_submit_button("확인", type="primary", use_container_width=True)
-            if submitted_pin:
-                if pin == active_mgr_pin:
-                    st.session_state["staff_mgr_unlocked"] = True
-                    st.rerun()
-                else:
-                    st.error("비밀번호가 일치하지 않습니다.")
+if not render_auth_gate(
+    store_title=store_title,
+    description="주간 스케줄 관리 및 확정을 위해 비밀번호를 입력하세요.",
+    admin_password=active_admin_pwd,
+    form_key=f"sched_pin_form_{selected_store}",
+    allow_manager=True,
+    manager_pin=active_mgr_pin,
+):
     st.stop()
 
 try:

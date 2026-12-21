@@ -42,7 +42,7 @@ from store_registry import (
     load_store_settings,
     update_store_setting_keys,
 )
-from ui_styles import apply_base_theme, render_section_banner
+from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
 from bot_hub_utils import enqueue_bot_command
 from settlement_utils import (
     ENTRIES_HEADERS,
@@ -185,21 +185,27 @@ admin_pw = str(app_cfg.get("admin_password", "0524")).strip()
 auth_key = f"settle_auth_{selected_store}"
 is_authed = st.session_state.get("authenticated", False) or st.session_state.get(auth_key, False)
 if not is_authed:
-    _, col_mid, _ = st.columns([1.1, 1.3, 1.1])
-    with col_mid:
-        with st.container(border=True):
-            st.markdown(f"#### [{selected_store}] 월말정산 관리자 인증")
-            with st.form("settle_login_form", clear_on_submit=True):
-                pw_in = st.text_input("관리자 비밀번호", type="password", placeholder="비밀번호 입력", label_visibility="collapsed")
-                submitted = st.form_submit_button("인증하기", type="primary", width="stretch")
-                if submitted:
-                    if pw_in.strip() == admin_pw:
-                        st.session_state[auth_key] = True
-                        st.session_state["authenticated"] = True
-                        st.rerun()
-                    else:
-                        st.error("비밀번호가 일치하지 않습니다.")
-    st.stop()
+    selected_store = render_page_header(
+        "월말정산",
+        list(STORES.keys()),
+        store_key="settle_store_sel",
+        refresh_key="settle_auth_refresh_btn",
+        on_refresh=lambda: load_store_settings.clear(),
+        header_key="page_top_hdr_settle_auth",
+    )
+    store_cfg = STORES[selected_store]
+    app_cfg = load_store_settings(store_cfg["db_id"], selected_store)
+    admin_pw = str(app_cfg.get("admin_password", "0524")).strip()
+    store_title = str(app_cfg.get("store_title") or selected_store).strip()
+    auth_key = f"settle_auth_{selected_store}"
+    if not render_auth_gate(
+        store_title=store_title,
+        description="월별 매출·지출 정산 및 말일결제 관리를 위해 관리자 비밀번호를 입력하세요.",
+        admin_password=admin_pw,
+        form_key=f"settle_login_form_{selected_store}",
+        extra_auth_keys=(auth_key,),
+    ):
+        st.stop()
 
 
 # =========================================================================

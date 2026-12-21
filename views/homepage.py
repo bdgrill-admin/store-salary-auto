@@ -16,7 +16,7 @@ from store_registry import (
     save_store_settings,
     get_secret,
 )
-from ui_styles import apply_base_theme, render_section_banner
+from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
 import homepage_utils
 
 _REQUIRED_ATTRS = (
@@ -55,38 +55,30 @@ apply_base_theme(max_width=1360)
 # =========================================================================
 # 1. 상단 헤더 & 관리자 인증
 # =========================================================================
-h1, h2 = st.columns([3.2, 1.0], vertical_alignment="center")
-with h1:
-    st.markdown(
-        """
-        <div style="padding:0.1rem 0 0.4rem 0;">
-            <div class="app-title">▪&nbsp;&nbsp;홈페이지 · 차림표 관리</div>
-            <div class="app-subtitle">메뉴·가격·메뉴 사진 변경 시 통합관리시스템에서 수정하고 공식 홈페이지 및 7대 플랫폼에 일괄 반영</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-with h2:
-    selected_store = st.selectbox("관리 매장", list(STORES.keys()), index=0, key="hp_store_sel")
+selected_store = render_page_header(
+    "홈페이지 · 차림표 관리",
+    list(STORES.keys()),
+    store_key="hp_store_sel",
+    refresh_key="hp_refresh_btn",
+    header_key="page_top_hdr_hp",
+)
 
 store_cfg = STORES[selected_store]
 app_cfg = load_store_settings(store_cfg["db_id"], selected_store)
 admin_pw = str(app_cfg.get("admin_password", "0524")).strip()
+store_title = str(app_cfg.get("store_title") or selected_store).strip()
 
 auth_key = f"hp_auth_{selected_store}"
-if not (st.session_state.get(auth_key, False) or st.session_state.get("authenticated", False)):
-    with st.container(border=True):
-        st.markdown(f"#### 🔒 [{selected_store}] 홈페이지 관리자 인증")
-        st.caption("공식 홈페이지 차림표 및 매장 정보 수정을 위해 관리자 비밀번호를 입력하세요.")
-        with st.form("hp_login_form", clear_on_submit=True):
-            pw_in = st.text_input("관리자 비밀번호", type="password")
-            if st.form_submit_button("인증하기", type="primary", use_container_width=True):
-                if pw_in.strip() == admin_pw:
-                    st.session_state[auth_key] = True
-                    st.rerun()
-                else:
-                    st.error("비밀번호가 일치하지 않습니다.")
+if not render_auth_gate(
+    store_title=store_title,
+    description="공식 홈페이지 차림표 및 매장 정보 수정을 위해 관리자 비밀번호를 입력하세요.",
+    admin_password=admin_pw,
+    form_key=f"hp_login_form_{selected_store}",
+    extra_auth_keys=(auth_key,),
+):
     st.stop()
+
+st.caption("메뉴·가격·메뉴 사진 변경 시 통합관리시스템에서 수정하고 공식 홈페이지 및 7대 플랫폼에 일괄 반영합니다.")
 
 
 # =========================================================================

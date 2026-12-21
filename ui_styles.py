@@ -306,6 +306,82 @@ def apply_base_theme(max_width: int = 1360):
             line-height: 1.3 !important;
         }}
 
+        /* 공통 1줄 상단 헤더 ([▪ 메뉴명] · [매장] · [새로고침] 수직 중앙 정렬 통일) */
+        div[class*="st-key-page_top_hdr"] {{
+            margin-bottom: 0.35rem !important;
+        }}
+        div[class*="st-key-page_top_hdr"] div[data-testid="stHorizontalBlock"] {{
+            align-items: center !important;
+            gap: 0.55rem !important;
+        }}
+        div[class*="st-key-page_top_hdr"] div[data-testid="column"],
+        div[class*="st-key-page_top_hdr"] div[data-testid="stColumn"] {{
+            display: flex !important;
+            align-items: center !important;
+        }}
+        div[class*="st-key-page_top_hdr"] div[data-testid="column"] > div,
+        div[class*="st-key-page_top_hdr"] div[data-testid="stColumn"] > div {{
+            width: 100% !important;
+        }}
+        div[class*="st-key-page_top_hdr"] [data-testid="stMarkdownContainer"] {{
+            margin-top: 0 !important;
+            margin-bottom: 0 !important;
+        }}
+        div[class*="st-key-page_top_hdr"] [data-testid="stMarkdownContainer"] p {{
+            margin: 0 !important;
+            line-height: 1 !important;
+        }}
+        div[class*="st-key-page_top_hdr"] div[data-baseweb="select"] > div {{
+            min-height: 38px !important;
+            height: 38px !important;
+        }}
+        div[class*="st-key-page_top_hdr"] .stButton > button {{
+            min-height: 38px !important;
+            height: 38px !important;
+            padding-top: 0 !important;
+            padding-bottom: 0 !important;
+            font-size: 0.88rem !important;
+            white-space: nowrap !important;
+        }}
+
+        /* 공통 인증 잠금 카드 (전 페이지 크기·위치·여백·단일 테두리 100% 통일) */
+        .st-key-auth_gate_card {{
+            max-width: 440px !important;
+            width: 100% !important;
+            margin: 2.2rem auto 0 auto !important;
+            padding: 1.5rem 1.45rem 1.35rem 1.45rem !important;
+            border-radius: 14px !important;
+            border: 1px solid #CBD5E1 !important;
+            background-color: #FFFFFF !important;
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06) !important;
+        }}
+        .st-key-auth_gate_card [data-testid="stForm"] {{
+            border: 0 !important;
+            padding: 0 !important;
+        }}
+        .st-key-auth_gate_card [data-testid="stMarkdownContainer"] {{
+            margin-top: 0 !important;
+            margin-bottom: 0 !important;
+        }}
+        .st-key-auth_gate_card .stFormSubmitButton > button {{
+            min-height: 2.55rem !important;
+            margin-top: 0.25rem !important;
+        }}
+        .auth-gate-title {{
+            font-size: 1.16rem;
+            font-weight: 800;
+            color: #0F172A;
+            letter-spacing: -0.02em;
+            line-height: 1.3;
+            margin: 0 0 0.4rem 0;
+        }}
+        .auth-gate-desc {{
+            font-size: 0.85rem;
+            color: #64748B;
+            line-height: 1.48;
+            margin: 0 0 0.85rem 0;
+        }}
+
         /* 컬럼 기본 간격 정리 */
         div[data-testid="stHorizontalBlock"] {{
             gap: 0.75rem !important;
@@ -394,3 +470,103 @@ def render_section_banner(title: str, badge: str = "", subtitle: str = "", accen
         f'</div>',
         unsafe_allow_html=True,
     )
+
+
+def render_page_header(
+    title: str,
+    store_names: list[str],
+    store_key: str,
+    refresh_key: str,
+    on_refresh=None,
+    header_key: str = "page_top_hdr",
+) -> str:
+    """전 페이지 통일 1줄 상단 헤더([▪ 메뉴명] · [매장 선택] · [↻ 새로고침])를 출력하고 선택된 매장명을 반환합니다."""
+    if store_names:
+        if store_key in st.session_state and st.session_state[store_key] not in store_names:
+            st.session_state[store_key] = store_names[0]
+        elif store_key not in st.session_state:
+            st.session_state[store_key] = store_names[0]
+
+    with st.container(key=header_key):
+        h1, h2, h3 = st.columns([2.9, 0.95, 0.72], vertical_alignment="center")
+        with h1:
+            st.markdown(
+                f'<div class="app-title" style="white-space:nowrap;">▪&nbsp;&nbsp;{title}</div>',
+                unsafe_allow_html=True,
+            )
+        with h2:
+            selected_store = st.selectbox(
+                "매장 선택",
+                options=store_names,
+                label_visibility="collapsed",
+                key=store_key,
+            )
+        with h3:
+            if st.button("새로고침", icon=":material/refresh:", width="stretch", key=refresh_key):
+                if callable(on_refresh):
+                    on_refresh()
+                else:
+                    st.cache_data.clear()
+                st.rerun()
+    return selected_store
+
+
+def render_auth_gate(
+    store_title: str,
+    description: str,
+    admin_password: str,
+    form_key: str,
+    allow_manager: bool = False,
+    manager_pin: str = "",
+    extra_auth_keys: tuple[str, ...] = (),
+    on_success=None,
+) -> bool:
+    """전 페이지 통일 잠금 인증 카드를 출력합니다. 인증 완료 상태면 True를 반환합니다."""
+    admin_pw = str(admin_password or "0524").strip()
+    mgr_pin = str(manager_pin or "").strip()
+
+    is_authed = bool(
+        st.session_state.get("authenticated", False)
+        or (allow_manager and st.session_state.get("staff_mgr_unlocked", False))
+        or any(st.session_state.get(k, False) for k in extra_auth_keys)
+    )
+    if is_authed:
+        return True
+
+    role_label = "매니저 / 관리자 전용" if allow_manager else "대표자 / 관리자 전용"
+    placeholder_txt = "비밀번호 입력" if allow_manager else "관리자 비밀번호 입력"
+
+    with st.container(key="auth_gate_card"):
+        st.markdown(
+            f'<div class="auth-gate-title">🔒 [{store_title}] {role_label}</div>'
+            f'<div class="auth-gate-desc">{description}</div>',
+            unsafe_allow_html=True,
+        )
+        with st.form(key=form_key, border=False):
+            pwd_in = st.text_input(
+                "비밀번호",
+                type="password",
+                placeholder=placeholder_txt,
+                label_visibility="collapsed",
+            )
+            submitted = st.form_submit_button("잠금 해제", type="primary", width="stretch")
+
+        if submitted:
+            entered = pwd_in.strip()
+            if entered and entered == admin_pw and (not allow_manager or admin_pw != mgr_pin):
+                st.session_state["authenticated"] = True
+                st.session_state["staff_mgr_unlocked"] = True
+                for k in extra_auth_keys:
+                    st.session_state[k] = True
+                if callable(on_success):
+                    on_success("admin")
+                st.rerun()
+            elif allow_manager and mgr_pin and entered == mgr_pin:
+                st.session_state["staff_mgr_unlocked"] = True
+                if callable(on_success):
+                    on_success("manager")
+                st.rerun()
+            else:
+                st.error("비밀번호가 일치하지 않습니다.")
+
+    return False

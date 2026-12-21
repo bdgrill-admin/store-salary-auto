@@ -41,7 +41,7 @@ from store_registry import (
     load_store_settings,
     update_store_setting_keys,
 )
-from ui_styles import apply_base_theme
+from ui_styles import apply_base_theme, render_page_header, render_auth_gate
 from settlement_utils import (
     MEAT_MENU_SPECS,
     clean_int,
@@ -155,27 +155,27 @@ is_authed = (
     or st.session_state.get(f"settle_auth_{selected_store}", False)
 )
 if not is_authed:
-    st.markdown('<div class="app-title">▪&nbsp;&nbsp;고기 원가 · 로스분석</div>', unsafe_allow_html=True)
-    st.write("")
-    _, c_mid, _ = st.columns([1.1, 1.4, 1.1])
-    with c_mid:
-        with st.container(border=True):
-            st.markdown(f"#### [{store_title}] 대표자 / 관리자 전용")
-            st.caption("고기 원가율 · 실측 로스율 · 단가 경보 확인을 위해 관리자 비밀번호를 입력하세요.")
-            with st.form("meat_auth_form", border=False):
-                pw_in = st.text_input(
-                    "관리자 비밀번호",
-                    type="password",
-                    placeholder="관리자 비밀번호 입력",
-                    label_visibility="collapsed",
-                )
-                if st.form_submit_button("잠금 해제", type="primary", width="stretch"):
-                    if pw_in.strip() == admin_pw:
-                        st.session_state["authenticated"] = True
-                        st.rerun()
-                    else:
-                        st.error("비밀번호가 일치하지 않습니다.")
-    st.stop()
+    selected_store = render_page_header(
+        "고기 원가 · 로스분석",
+        store_names,
+        store_key="meat_store_sel",
+        refresh_key="meat_auth_refresh_btn",
+        on_refresh=lambda: load_store_settings.clear(),
+        header_key="page_top_hdr_meat_auth",
+    )
+    store_cfg = STORES[selected_store]
+    db_id = store_cfg.get("db_id", "")
+    app_cfg = load_store_settings(db_id, selected_store)
+    admin_pw = str(app_cfg.get("admin_password", "0524")).strip()
+    store_title = str(app_cfg.get("store_title") or selected_store).strip()
+    if not render_auth_gate(
+        store_title=store_title,
+        description="고기 원가율 · 실측 로스율 · 단가 경보 확인을 위해 관리자 비밀번호를 입력하세요.",
+        admin_password=admin_pw,
+        form_key=f"meat_auth_form_{selected_store}",
+        extra_auth_keys=(f"settle_auth_{selected_store}",),
+    ):
+        st.stop()
 
 # =========================================================================
 # 2. 데이터 로드 · 상단 헤더 · 조회 기간 선택
@@ -223,23 +223,19 @@ def _fmt_ym_opt(x: str) -> str:
 
 
 # 상단 제목 + 매장 선택 + 새로고침
-hc1, hc2, hc3 = st.columns([2.8, 0.9, 0.65], vertical_alignment="center")
-with hc1:
-    st.markdown('<div class="app-title">▪&nbsp;&nbsp;고기 원가 · 로스분석</div>', unsafe_allow_html=True)
-with hc2:
-    selected_store = st.selectbox(
-        "매장",
-        options=store_names,
-        label_visibility="collapsed",
-        key="meat_store_sel",
-    )
-with hc3:
-    if st.button("새로고침", width="stretch", key="meat_refresh_btn"):
-        load_menu_history.clear()
-        load_settlement_bundle.clear()
-        load_menu_sales.clear()
-        load_store_settings.clear()
-        st.rerun()
+selected_store = render_page_header(
+    "고기 원가 · 로스분석",
+    store_names,
+    store_key="meat_store_sel",
+    refresh_key="meat_refresh_btn",
+    on_refresh=lambda: (
+        load_menu_history.clear(),
+        load_settlement_bundle.clear(),
+        load_menu_sales.clear(),
+        load_store_settings.clear(),
+    ),
+    header_key="page_top_hdr_meat",
+)
 
 # 직전 피드백 토스트
 flash = st.session_state.pop("meat_flash", None)

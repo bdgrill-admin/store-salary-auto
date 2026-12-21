@@ -20,7 +20,7 @@ from store_registry import (
     load_store_settings,
     update_store_setting_keys,
 )
-from ui_styles import apply_base_theme
+from ui_styles import apply_base_theme, render_page_header, render_auth_gate
 from bot_hub_utils import (
     AGENT_BOT_ID,
     BOT_KINDS,
@@ -134,22 +134,14 @@ st.markdown(
 all_stores_map = load_all_stores(include_inactive=False)
 store_names = list(all_stores_map.keys())
 
-h1, h2, h3 = st.columns([2.9, 0.95, 0.65], vertical_alignment="center")
-with h1:
-    st.markdown('<div class="app-title">▪&nbsp;&nbsp;자동화 봇 관제</div>', unsafe_allow_html=True)
-with h2:
-    selected_store = st.selectbox(
-        "관제 매장",
-        store_names,
-        index=0,
-        label_visibility="collapsed",
-        key="bot_ctrl_store_sel",
-    )
-with h3:
-    if st.button("새로고침", icon=":material/refresh:", width="stretch", key="bot_ctrl_refresh"):
-        load_bot_hub_bundle.clear()
-        load_store_settings.clear()
-        st.rerun()
+selected_store = render_page_header(
+    "자동화 봇 관제",
+    store_names,
+    store_key="bot_ctrl_store_sel",
+    refresh_key="bot_ctrl_refresh",
+    on_refresh=lambda: (load_bot_hub_bundle.clear(), load_store_settings.clear()),
+    header_key="page_top_hdr_bot",
+)
 
 store_cfg = all_stores_map[selected_store]
 db_id = store_cfg.get("db_id", "")
@@ -160,26 +152,12 @@ store_title = str(app_cfg.get("store_title") or selected_store).strip()
 # =========================================================================
 # 2. 대표자 / 관리자 비밀번호 인증
 # =========================================================================
-if not st.session_state.get("authenticated", False):
-    st.write("")
-    _, c_mid, _ = st.columns([1.1, 1.4, 1.1])
-    with c_mid:
-        with st.container(border=True):
-            st.markdown(f"#### [{store_title}] 대표자 / 관리자 전용")
-            st.caption("미니 PC 자동화 봇 제어를 위해 관리자 비밀번호를 입력하세요.")
-            with st.form("bot_ctrl_auth_form", border=False):
-                pwd = st.text_input(
-                    "관리자 비밀번호",
-                    type="password",
-                    placeholder="관리자 비밀번호 입력",
-                    label_visibility="collapsed",
-                )
-                if st.form_submit_button("잠금 해제", type="primary", width="stretch"):
-                    if pwd.strip() == active_admin_pwd:
-                        st.session_state["authenticated"] = True
-                        st.rerun()
-                    else:
-                        st.error("비밀번호가 일치하지 않습니다.")
+if not render_auth_gate(
+    store_title=store_title,
+    description="미니 PC 자동화 봇 제어를 위해 관리자 비밀번호를 입력하세요.",
+    admin_password=active_admin_pwd,
+    form_key=f"bot_ctrl_auth_form_{selected_store}",
+):
     st.stop()
 
 # =========================================================================

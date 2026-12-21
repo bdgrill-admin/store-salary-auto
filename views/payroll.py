@@ -35,7 +35,7 @@ from store_registry import (
     dispatch_telegram_alert,
     send_telegram_target,
 )
-from ui_styles import apply_base_theme, render_section_banner
+from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
 
 STORES = load_all_stores()
 SENDER_APP_PASSWORD = get_secret("SENDER_APP_PASSWORD", "")
@@ -230,44 +230,43 @@ def parse_reg_change_amount_info(gubun_str: str, unit_str: str, memo_str: str, h
 # =========================================================================
 # 1. 관리자 보안 로그인 잠금 ('환경설정' 비밀번호 및 매니저 허용 여부 연동)
 # =========================================================================
-first_store_name = list(STORES.keys())[0]
-boot_cfg = load_store_settings(STORES[first_store_name]["db_id"], first_store_name)
-active_admin_pwd = boot_cfg.get("admin_password", "0524")
-active_mgr_pin = boot_cfg.get("manager_pin", "0524")
-allow_mgr = boot_cfg.get("allow_mgr_payroll", "FALSE").upper() == "TRUE"
+_payroll_stores = list(STORES.keys())
+st.session_state.setdefault("payroll_store_sel", _payroll_stores[0])
+if st.session_state["payroll_store_sel"] not in STORES:
+    st.session_state["payroll_store_sel"] = _payroll_stores[0]
+_boot_store = st.session_state["payroll_store_sel"]
+boot_cfg = load_store_settings(STORES[_boot_store]["db_id"], _boot_store)
+active_admin_pwd = str(boot_cfg.get("admin_password", "0524")).strip()
+active_mgr_pin = str(boot_cfg.get("manager_pin") or STORES[_boot_store].get("manager_pin") or "0524").strip()
+allow_mgr = str(boot_cfg.get("allow_mgr_payroll", "FALSE")).upper() == "TRUE"
 
-
-def check_login():
-    if st.session_state.get("authenticated", False):
-        return True
-    if allow_mgr and st.session_state.get("staff_mgr_unlocked", False):
-        return True
-
-    st.write("")
-    st.write("")
-    _, col_center, _ = st.columns([1.2, 1.3, 1.2])
-    with col_center:
-        with st.container(border=True):
-            st.markdown("#### 🔒 관리자 인증")
-            st.caption("매장 급여 정산 시스템에 접속하려면 비밀번호를 입력하세요.")
-            pwd = st.text_input(
-                "접속 비밀번호",
-                type="password",
-                key="login_pwd",
-                label_visibility="collapsed",
-                placeholder="비밀번호 입력",
-            )
-            if st.button("로그인", type="primary", use_container_width=True):
-                if pwd == active_admin_pwd or (allow_mgr and pwd == active_mgr_pin):
-                    st.session_state["authenticated"] = True
-                    st.rerun()
-                else:
-                    st.error("비밀번호가 일치하지 않습니다.")
-    return False
-
-
-if not check_login():
-    st.stop()
+_is_payroll_authed = bool(
+    st.session_state.get("authenticated", False)
+    or (allow_mgr and st.session_state.get("staff_mgr_unlocked", False))
+)
+if not _is_payroll_authed:
+    _boot_store = render_page_header(
+        "급여정산",
+        _payroll_stores,
+        store_key="payroll_store_sel",
+        refresh_key="payroll_auth_refresh_btn",
+        on_refresh=lambda: load_store_settings.clear(),
+        header_key="page_top_hdr_payroll_auth",
+    )
+    boot_cfg = load_store_settings(STORES[_boot_store]["db_id"], _boot_store)
+    active_admin_pwd = str(boot_cfg.get("admin_password", "0524")).strip()
+    active_mgr_pin = str(boot_cfg.get("manager_pin") or STORES[_boot_store].get("manager_pin") or "0524").strip()
+    allow_mgr = str(boot_cfg.get("allow_mgr_payroll", "FALSE")).upper() == "TRUE"
+    _boot_title = str(boot_cfg.get("store_title") or _boot_store).strip()
+    if not render_auth_gate(
+        store_title=_boot_title,
+        description="월별 급여 정산 · 명세서 발송 · 인건비 경영분석을 위해 비밀번호를 입력하세요.",
+        admin_password=active_admin_pwd,
+        form_key=f"payroll_auth_form_{_boot_store}",
+        allow_manager=allow_mgr,
+        manager_pin=active_mgr_pin,
+    ):
+        st.stop()
 
 
 # =========================================================================
@@ -1266,7 +1265,7 @@ with head_c1:
         unsafe_allow_html=True,
     )
 with head_c2:
-    selected_store = st.selectbox("정산 매장", list(STORES.keys()), index=0)
+    selected_store = st.selectbox("정산 매장", list(STORES.keys()), key="payroll_store_sel")
 
 store_cfg = STORES[selected_store]
 app_cfg = load_store_settings(store_cfg["db_id"], selected_store)

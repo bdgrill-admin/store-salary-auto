@@ -27,7 +27,7 @@ from store_registry import (
     DEFAULT_CONTRACT_FOLDER_ID,
     send_telegram_target,
 )
-from ui_styles import apply_base_theme, render_section_banner
+from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
 
 TG_TARGET_OPTIONS = ["대표", "매니저", "모두", "끄기"]
 
@@ -52,30 +52,26 @@ apply_base_theme(max_width=1200)
 all_stores_map = load_all_stores(include_inactive=True)
 store_names = list(all_stores_map.keys())
 
-h1, h2 = st.columns([3.2, 1.0], vertical_alignment="center")
-with h1:
-    st.markdown('<div class="app-title">▪&nbsp;&nbsp;환경설정</div>', unsafe_allow_html=True)
-with h2:
-    selected_store = st.selectbox("설정 매장", store_names, index=0, label_visibility="collapsed")
+selected_store = render_page_header(
+    "환경설정",
+    store_names,
+    store_key="settings_store_sel",
+    refresh_key="settings_refresh_btn",
+    on_refresh=lambda: (load_all_stores.clear(), load_store_settings.clear()),
+    header_key="page_top_hdr_settings",
+)
 
 store_cfg = all_stores_map[selected_store]
 current_cfg = load_store_settings(store_cfg["db_id"], selected_store)
-active_admin_pwd = current_cfg.get("admin_password", "0524")
+active_admin_pwd = str(current_cfg.get("admin_password", "0524")).strip()
+store_title = str(current_cfg.get("store_title") or selected_store).strip()
 
-if not st.session_state.get("authenticated", False):
-    st.write("")
-    _, c_mid, _ = st.columns([1.1, 1.4, 1.1])
-    with c_mid:
-        with st.container(border=True):
-            st.markdown("#### 🔒 대표자 / 관리자 전용")
-            st.caption("매장 환경설정 변경 및 다매장 관리를 위해 관리자 비밀번호를 입력하세요.")
-            pwd = st.text_input("관리자 비밀번호", type="password", placeholder="비밀번호 입력", label_visibility="collapsed")
-            if st.button("확인", type="primary", use_container_width=True):
-                if pwd == active_admin_pwd:
-                    st.session_state["authenticated"] = True
-                    st.rerun()
-                else:
-                    st.error("비밀번호가 일치하지 않습니다.")
+if not render_auth_gate(
+    store_title=store_title,
+    description="매장 환경설정 변경 및 다매장 관리를 위해 관리자 비밀번호를 입력하세요.",
+    admin_password=active_admin_pwd,
+    form_key=f"settings_auth_form_{selected_store}",
+):
     st.stop()
 
 st.caption(f"현재 선택된 [{selected_store}]의 설정은 구글 시트('환경설정' 탭)에 영구 저장되며, 모든 화면에 즉시 반영됩니다.")
