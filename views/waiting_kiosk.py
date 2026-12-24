@@ -23,24 +23,31 @@ from waiting_utils import (
     get_waiting_ticket_url,
     is_valid_mobile_digits,
     kst_today_str,
+    load_brand_logos_b64,
     load_waiting_today,
     make_qr_png_bytes,
     normalize_phone,
     register_waiting_entry,
 )
 
-apply_base_theme(max_width=1440)
+apply_base_theme(max_width=1600)
 st.markdown(
     """
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@500;600;700&display=swap" rel="stylesheet" />
     <style>
+        html, body, [data-testid="stAppViewContainer"], [data-testid="stApp"] {
+            background-color: #FAF8F4 !important;
+        }
         [data-testid="stSidebar"], [data-testid="collapsedControl"],
         header[data-testid="stHeader"], footer { display: none !important; }
         .block-container, div[data-testid="stMainBlockContainer"] {
-            padding-top: 0.55rem !important;
-            padding-bottom: 0.4rem !important;
-            padding-left: 0.7rem !important;
-            padding-right: 0.7rem !important;
-            max-width: 1440px !important;
+            padding-top: 6px !important;
+            padding-bottom: 6px !important;
+            padding-left: 8px !important;
+            padding-right: 8px !important;
+            max-width: 100% !important;
         }
     </style>
     """,
@@ -75,6 +82,7 @@ db_id = str(store_info.get("db_id") or MASTER_DB_ID).strip()
 qr_url = get_waiting_qr_url(store_name)
 qr_png = make_qr_png_bytes(qr_url)
 qr_b64 = base64.b64encode(qr_png).decode("ascii") if qr_png else ""
+logo_full_b64, logo_seal_b64 = load_brand_logos_b64()
 
 
 @st.fragment(run_every="15s")
@@ -103,13 +111,14 @@ def render_kiosk_fragment():
 
     result = mount_waiting_kiosk(
         store_title=store_title,
-        store_sub="숙성 한돈 참숯구이 전문점",
         active_cnt=active_cnt,
         est_min=est_min,
         waiting_open=waiting_open,
         close_msg=close_msg,
         qr_b64=qr_b64,
         qr_url=qr_url,
+        logo_full_b64=logo_full_b64,
+        logo_seal_b64=logo_seal_b64,
         receipt=last_receipt,
         key=f"waiting_kiosk_{store_name}",
     )
@@ -124,7 +133,7 @@ def render_kiosk_fragment():
             if is_valid_mobile_digits(digits):
                 tail4 = digits[-4:]
                 guest_label = f"{tail4}님"
-                party_sz = max(1, min(25, int(submitted.get("party_size") or 2)))
+                party_sz = max(2, min(25, int(submitted.get("party_size") or 2)))
                 baby_ch = bool(submitted.get("baby_chair"))
 
                 ticket, is_existing, teams_ahead, total_active = register_waiting_entry(

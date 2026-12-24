@@ -28,6 +28,7 @@ import io
 import json
 import re
 import uuid
+from pathlib import Path
 from urllib.parse import quote, urlencode
 
 import pandas as pd
@@ -444,6 +445,32 @@ def enqueue_waiting_sms(
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
+def load_brand_logos_b64() -> tuple[str, str]:
+    """공식 홈페이지(docs/img/)의 분당그릴 풀로고와 인장 로고를 최적화된 PNG base64로 반환합니다."""
+    base_dir = Path(__file__).resolve().parent / "docs" / "img"
+    full_p = base_dir / "logo-full.png"
+    seal_p = base_dir / "logo-seal.png"
+
+    def _encode_resized(p: Path, max_dim: int) -> str:
+        if not p.exists():
+            return ""
+        raw = p.read_bytes()
+        try:
+            from PIL import Image
+
+            with Image.open(io.BytesIO(raw)) as im:
+                im.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+                out = io.BytesIO()
+                im.save(out, format="PNG", optimize=True)
+                raw = out.getvalue()
+        except Exception:
+            pass
+        return base64.b64encode(raw).decode("ascii")
+
+    return _encode_resized(full_p, 260), _encode_resized(seal_p, 110)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
 def make_qr_png_bytes(url: str) -> bytes:
     """QR 코드 PNG 바이트를 생성합니다 (qrcode 우선, 미설치 시 외부 QR API 폴백)."""
     clean_url = str(url or BRAND_WAITING_URL).strip()
@@ -458,7 +485,7 @@ def make_qr_png_bytes(url: str) -> bytes:
         )
         qr.add_data(clean_url)
         qr.make(fit=True)
-        img = qr.make_image(fill_color="#0F172A", back_color="#FFFFFF")
+        img = qr.make_image(fill_color="#1C1A17", back_color="#FFFFFF")
         buf = io.BytesIO()
         img.save(buf, format="PNG")
         return buf.getvalue()

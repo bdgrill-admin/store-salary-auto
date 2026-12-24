@@ -1,14 +1,12 @@
 """
 ================================================================================
 [파일명] waiting_kiosk_component.py
-[역할] 매장 입구 10.1인치 가로모드 태블릿(아이뮤즈 G10 등) 전용 CCv2 터치 키오스크 컴포넌트
-[특징]
-  - Streamlit Custom Components v2 (st.components.v2.component) 순수 인라인 구현
-  - 모듈 임포트 시 단 1회만 등록되어 리런 시 재등록 충돌이 없습니다.
-  - 안드로이드 가상 키보드가 전혀 뜨지 않는 대형 3x4 숫자 키패드 (클라이언트 즉시 반응 0ms)
-  - 15초 백그라운드 대기팀수 갱신 중에도 손님이 입력 중인 번호가 절대 날아가지 않도록 WeakMap 상태 보존
-  - 접수 완료 시 대형 번호표 모달 표시 -> 4.5초 카운트다운 후 자동 초기화 (개인정보 노출 0%)
-  - 입력 중 35초 이상 방치 시에도 자동으로 입력값 초기화
+[역할] 분당그릴 공식 브랜드 아이덴티티(bdgrill.kr 한지 아이보리 · 먹색 · 낙관 인장)를 반영한
+       10.1인치 가로모드 입구 터치 키오스크 CCv2 컴포넌트
+[원칙]
+  - 방문 인원 최소 2명부터 선택 가능 (2명 · 3명 · 4명 · 5명 · 6명 이상 스테퍼)
+  - 이모지·과장된 그라데이션·유리효과 등 AI 생성 티를 모두 배제하고,
+    분당그릴 공식 로고(logo-full.png / logo-seal.png)와 에디토리얼 헤어라인 격자로 설계
 ================================================================================
 """
 
@@ -17,438 +15,579 @@ from __future__ import annotations
 import streamlit as st
 
 KIOSK_HTML = """
-<div id="kiosk-root" class="bk-wrap"></div>
+<div id="kiosk-root" class="bgk-shell"></div>
 """
 
 KIOSK_CSS = """
+:host {
+  --bg: #FAF8F4;
+  --bg-warm: #F2EEE6;
+  --surface: #FFFFFF;
+  --ink: #1C1A17;
+  --ink-soft: #4A453E;
+  --muted: #7A7369;
+  --placeholder: #C8C0B4;
+  --line: #E4DDD2;
+  --line-strong: #CFC5B6;
+  --seal: #A32920;
+  --seal-dark: #882018;
+  --serif: 'Noto Serif KR', Georgia, serif;
+  --sans: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+  display: block;
+  width: 100%;
+}
 :host, * {
   box-sizing: border-box;
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
-  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
-}
-.bk-wrap {
-  width: 100%;
-  min-height: 540px;
-  height: calc(100vh - 20px);
-  max-height: 760px;
-  display: grid;
-  grid-template-columns: 37% 63%;
-  border-radius: 20px;
-  overflow: hidden;
-  border: 1.5px solid #CBD5E1;
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
-  background: #FFFFFF;
-  position: relative;
+  font-family: var(--sans);
 }
 
-/* 좌측 브랜드 · 대기현황 · QR 패널 */
-.bk-left {
-  background: linear-gradient(160deg, #0F172A 0%, #1E293B 100%);
-  color: #FFFFFF;
-  padding: 22px 22px 18px 22px;
+.bgk-shell {
+  width: 100%;
+  height: calc(100vh - 14px);
+  min-height: 540px;
+  max-height: 780px;
+  display: grid;
+  grid-template-columns: 36% 64%;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  position: relative;
+  overflow: hidden;
+}
+
+/* ===== 좌측 브랜드 · 대기 현황 · QR 컬럼 ===== */
+.bgk-aside {
+  background: var(--bg-warm);
+  border-right: 1px solid var(--line-strong);
+  padding: 28px 28px 22px 28px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  border-right: 4px solid #D97706;
 }
-.bk-brand-sub {
-  font-size: 0.82rem;
+
+.bgk-brand-top {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.bgk-logo-full {
+  height: 118px;
+  width: auto;
+  object-fit: contain;
+  display: block;
+}
+.bgk-logo-fallback {
+  font-family: var(--serif);
+  font-size: 1.9rem;
   font-weight: 700;
-  color: #FCD34D;
-  letter-spacing: 0.1em;
-  margin-bottom: 4px;
-}
-.bk-brand-title {
-  font-size: 2.05rem;
-  font-weight: 900;
+  color: var(--ink);
   letter-spacing: -0.02em;
-  margin: 0;
-  line-height: 1.15;
 }
-.bk-status-box {
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 16px;
-  padding: 16px 16px;
-  margin: 12px 0;
+.bgk-tagline {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-strong);
+  width: 100%;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--ink-soft);
 }
-.bk-live-pill {
+
+/* 대기 현황 원장 스타일 */
+.bgk-ledger {
+  border-top: 1.5px solid var(--ink);
+  border-bottom: 1px solid var(--line-strong);
+  padding: 16px 0;
+  margin: 10px 0;
+}
+.bgk-ledger-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.bgk-ledger-k {
+  font-size: 0.73rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--seal);
+}
+.bgk-status-dot-wrap {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.8rem;
-  font-weight: 800;
-  color: #A7F3D0;
-  background: rgba(16, 185, 129, 0.2);
-  border: 1px solid rgba(52, 211, 153, 0.4);
-  padding: 3px 10px;
-  border-radius: 999px;
-  margin-bottom: 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-soft);
 }
-.bk-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: #34D399;
+.bgk-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--seal);
 }
-.bk-stats-grid {
+.bgk-ledger-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
 }
-.bk-stat-lbl {
+.bgk-ledger-cell {
+  padding-right: 14px;
+}
+.bgk-ledger-cell + .bgk-ledger-cell {
+  padding-right: 0;
+  padding-left: 16px;
+  border-left: 1px solid var(--line-strong);
+}
+.bgk-cell-label {
   font-size: 0.78rem;
-  color: #CBD5E1;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.bgk-cell-val {
+  font-family: var(--serif);
+  font-size: 2.05rem;
   font-weight: 700;
+  color: var(--ink);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
 }
-.bk-stat-val {
-  font-size: 1.75rem;
-  font-weight: 900;
-  color: #FFFFFF;
-  margin-top: 2px;
-  letter-spacing: -0.02em;
-}
-.bk-stat-val span {
-  font-size: 1rem;
-  color: #FCD34D;
-  margin-left: 2px;
+.bgk-cell-unit {
+  font-family: var(--sans);
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  margin-left: 3px;
 }
 
-.bk-qr-card {
-  background: rgba(255, 255, 255, 0.96);
-  color: #0F172A;
-  border-radius: 14px;
-  padding: 11px 13px;
+/* 하단 모바일 QR 안내 */
+.bgk-qr-box {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  padding: 12px 14px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
-.bk-qr-img {
-  width: 78px;
-  height: 78px;
-  border-radius: 8px;
-  flex-shrink: 0;
+.bgk-qr-img {
+  width: 72px;
+  height: 72px;
   display: block;
+  flex-shrink: 0;
 }
-.bk-qr-txt-title {
-  font-size: 0.88rem;
-  font-weight: 900;
-  color: #0F172A;
+.bgk-qr-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
   margin-bottom: 3px;
 }
-.bk-qr-txt-sub {
+.bgk-qr-desc {
   font-size: 0.74rem;
-  color: #475569;
-  line-height: 1.38;
-  font-weight: 600;
+  color: var(--muted);
+  line-height: 1.42;
 }
-.bk-qr-url {
+.bgk-qr-domain {
   font-size: 0.72rem;
-  font-weight: 800;
-  color: #B45309;
+  font-weight: 700;
+  color: var(--seal);
   margin-top: 3px;
+  letter-spacing: 0.02em;
 }
 
-/* 우측 터치 입력 패널 */
-.bk-right {
-  padding: 18px 24px 16px 24px;
+/* ===== 우측 입력 · 키패드 컬럼 ===== */
+.bgk-main {
+  background: var(--bg);
+  padding: 24px 34px 20px 34px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  background: #F8FAFC;
 }
-.bk-sec-row {
+
+.bgk-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.bgk-field-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+.bgk-field-hint {
+  font-size: 0.76rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* 인원 선택 바 (2명부터) */
+.bgk-party-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bgk-p-btn {
+  flex: 1;
+  height: 46px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  color: var(--ink-soft);
+  font-size: 0.96rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
+}
+.bgk-p-btn:active {
+  background: var(--bg-warm);
+}
+.bgk-p-btn.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+  font-weight: 700;
+}
+.bgk-stepper {
+  flex: 1.25;
+  height: 46px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  background: var(--surface);
+  border: 1.5px solid var(--ink);
+  border-radius: 3px;
+  padding: 0 4px;
 }
-.bk-sec-lbl {
+.bgk-step-btn {
+  width: 36px;
+  height: 36px;
+  border: none;
+  background: var(--bg-warm);
+  color: var(--ink);
+  font-size: 1.15rem;
+  font-weight: 600;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.bgk-step-btn:active {
+  background: var(--line-strong);
+}
+.bgk-step-val {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.bgk-chair-btn {
+  height: 46px;
+  padding: 0 14px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  color: var(--ink-soft);
   font-size: 0.86rem;
-  font-weight: 800;
-  color: #334155;
-}
-.bk-party-bar {
-  display: flex;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
   align-items: center;
-  gap: 7px;
-  margin-top: 6px;
-}
-.bk-p-btn {
-  flex: 1;
-  height: 46px;
-  border-radius: 11px;
-  border: 1.5px solid #CBD5E1;
-  background: #FFFFFF;
-  color: #1E293B;
-  font-size: 1rem;
-  font-weight: 800;
-  cursor: pointer;
-  transition: transform 0.05s ease, background 0.1s ease;
-}
-.bk-p-btn:active { transform: scale(0.96); }
-.bk-p-btn.active {
-  background: #0F172A;
-  color: #FFFFFF;
-  border-color: #0F172A;
-}
-.bk-baby-btn {
-  height: 46px;
-  padding: 0 13px;
-  border-radius: 11px;
-  border: 1.5px solid #CBD5E1;
-  background: #FFFFFF;
-  color: #475569;
-  font-size: 0.9rem;
-  font-weight: 800;
-  cursor: pointer;
+  gap: 6px;
   white-space: nowrap;
 }
-.bk-baby-btn.active {
-  background: #FEF3C7;
-  border-color: #D97706;
-  color: #92400E;
+.bgk-chair-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
 }
-.bk-stepper {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  background: #FFFFFF;
-  border: 1.5px solid #0F172A;
-  border-radius: 11px;
-  padding: 0 6px;
-  height: 46px;
+.bgk-chair-btn.on {
+  border-color: var(--seal);
+  color: var(--seal);
+  background: #FDF7F6;
+  font-weight: 700;
 }
-.bk-step-b {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  border: none;
-  background: #F1F5F9;
-  font-size: 1.15rem;
-  font-weight: 900;
-  cursor: pointer;
-}
-.bk-step-v {
-  min-width: 44px;
-  text-align: center;
-  font-weight: 900;
-  font-size: 1rem;
-  color: #0F172A;
+.bgk-chair-btn.on .bgk-chair-dot {
+  background: var(--seal);
+  border-color: var(--seal);
 }
 
-/* 휴대폰 번호 디스플레이 */
-.bk-phone-box {
-  background: #FFFFFF;
-  border: 2px solid #0F172A;
-  border-radius: 14px;
-  height: 60px;
-  padding: 0 18px;
+/* 전화번호 표시창 */
+.bgk-phone-wrap {
+  margin-top: 10px;
+}
+.bgk-phone-display {
+  height: 58px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-bottom: 2px solid var(--ink);
+  border-radius: 3px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  margin: 8px 0 6px 0;
-  box-shadow: inset 0 2px 4px rgba(15, 23, 42, 0.04);
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
 }
-.bk-phone-prefix {
-  font-size: 1.85rem;
-  font-weight: 900;
-  color: #0F172A;
-}
-.bk-phone-dash {
-  font-size: 1.5rem;
+.bgk-ph-pre {
+  font-size: 1.75rem;
   font-weight: 700;
-  color: #94A3B8;
+  color: var(--ink);
+  letter-spacing: 0.04em;
 }
-.bk-phone-seg {
-  font-size: 1.95rem;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  color: #0F172A;
-  min-width: 96px;
+.bgk-ph-sep {
+  width: 12px;
+  height: 1.5px;
+  background: var(--line-strong);
+  display: inline-block;
+}
+.bgk-ph-seg {
+  font-size: 1.85rem;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: 0.1em;
+  min-width: 92px;
   text-align: center;
 }
-.bk-phone-seg.empty {
-  color: #CBD5E1;
+.bgk-ph-seg.empty {
+  color: var(--placeholder);
+  font-weight: 500;
 }
-.bk-err-msg {
-  min-height: 18px;
-  font-size: 0.8rem;
-  font-weight: 800;
-  color: #DC2626;
-  text-align: center;
+.bgk-err-line {
+  min-height: 17px;
+  margin-top: 3px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--seal);
+  text-align: right;
 }
 
-/* 3x4 대형 키패드 */
-.bk-pad {
+/* 3x4 헤어라인 격자 숫자 키패드 */
+.bgk-keypad {
+  flex: 1;
+  max-height: 256px;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  flex: 1;
-  max-height: 270px;
-  margin: 2px 0 8px 0;
+  grid-template-rows: repeat(4, 1fr);
+  background: var(--line);
+  gap: 1px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  overflow: hidden;
+  margin: 2px 0 10px 0;
 }
-.bk-key {
-  border-radius: 13px;
-  border: 1.5px solid #CBD5E1;
-  background: #FFFFFF;
-  color: #0F172A;
-  font-size: 1.6rem;
-  font-weight: 900;
+.bgk-key {
+  background: var(--surface);
+  border: none;
+  color: var(--ink);
+  font-size: 1.52rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
-  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.04);
-  transition: transform 0.04s ease, background 0.08s ease;
-}
-.bk-key:active {
-  transform: scale(0.96);
-  background: #E2E8F0;
-}
-.bk-key-sub {
-  font-size: 0.98rem;
-  font-weight: 800;
-  background: #F1F5F9;
-  color: #475569;
-}
-
-/* 하단 동의 + 제출 버튼 */
-.bk-bottom {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-.bk-consent {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 11px;
-  border-radius: 10px;
-  background: #FFFFFF;
-  border: 1px solid #E2E8F0;
-  cursor: pointer;
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: #334155;
+  justify-content: center;
+  transition: background 0.06s ease;
 }
-.bk-chk {
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  border: 2px solid #94A3B8;
+.bgk-key:active {
+  background: var(--bg-warm);
+}
+.bgk-key-util {
+  background: #F6F3EC;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.bgk-key-util svg {
+  width: 22px;
+  height: 22px;
+  stroke: var(--ink-soft);
+}
+
+/* 하단 개인정보 동의 + 등록 버튼 */
+.bgk-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bgk-consent-bar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  padding: 4px 2px;
+}
+.bgk-box {
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--ink-soft);
+  border-radius: 2px;
+  background: var(--surface);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.82rem;
-  font-weight: 900;
-  color: #FFFFFF;
   flex-shrink: 0;
 }
-.bk-chk.on {
-  background: #059669;
-  border-color: #059669;
+.bgk-box.on {
+  background: var(--ink);
+  border-color: var(--ink);
 }
-.bk-submit {
+.bgk-box svg {
+  width: 12px;
+  height: 12px;
+  stroke: var(--bg);
+}
+.bgk-consent-txt {
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+.bgk-consent-txt b {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.bgk-submit-btn {
   height: 54px;
-  border-radius: 13px;
+  width: 100%;
   border: none;
-  background: #EA580C;
+  border-radius: 3px;
+  background: var(--seal);
   color: #FFFFFF;
-  font-size: 1.22rem;
-  font-weight: 900;
+  font-size: 1.08rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   cursor: pointer;
-  letter-spacing: -0.01em;
-  box-shadow: 0 4px 14px rgba(234, 88, 12, 0.28);
+  transition: background 0.12s ease;
 }
-.bk-submit:disabled {
-  background: #CBD5E1;
-  color: #64748B;
-  box-shadow: none;
+.bgk-submit-btn:active {
+  background: var(--seal-dark);
+}
+.bgk-submit-btn:disabled {
+  background: var(--line);
+  color: var(--muted);
   cursor: not-allowed;
 }
 
-/* 오버레이 모달 (동의 원터치 확인 / 접수 완료 / 마감) */
-.bk-overlay {
+/* ===== 모달 오버레이 (번호표 영수증 / 동의 확인 / 접수 마감) ===== */
+.bgk-modal-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(15, 23, 42, 0.82);
+  background: rgba(28, 26, 23, 0.72);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px;
-  z-index: 30;
+  z-index: 40;
 }
-.bk-modal {
-  background: #FFFFFF;
-  border-radius: 22px;
-  max-width: 500px;
+.bgk-slip {
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
   width: 100%;
-  padding: 28px 26px 24px 26px;
+  max-width: 460px;
+  padding: 30px 32px 26px 32px;
   text-align: center;
-  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
 }
-.bk-modal-badge {
-  display: inline-block;
-  padding: 5px 14px;
-  border-radius: 999px;
-  background: #ECFDF5;
-  color: #047857;
-  font-size: 0.92rem;
-  font-weight: 900;
+.bgk-slip-seal {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  margin: 0 auto 10px auto;
+  display: block;
 }
-.bk-modal-num {
-  font-size: 3.5rem;
-  font-weight: 900;
-  color: #0F172A;
-  margin: 10px 0 6px 0;
-  letter-spacing: -0.03em;
+.bgk-slip-kicker {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--seal);
+  text-transform: uppercase;
 }
-.bk-modal-info {
-  font-size: 1.12rem;
-  font-weight: 800;
-  color: #1E293B;
+.bgk-slip-rule {
+  border: none;
+  border-top: 1.5px solid var(--ink);
+  margin: 14px 0;
+}
+.bgk-slip-num {
+  font-family: var(--serif);
+  font-size: 3.3rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.1;
+  margin: 6px 0 8px 0;
+  font-variant-numeric: tabular-nums;
+}
+.bgk-slip-meta {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--ink);
   margin-bottom: 8px;
 }
-.bk-modal-sub {
-  font-size: 0.88rem;
-  color: #64748B;
-  line-height: 1.5;
+.bgk-slip-desc {
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  line-height: 1.58;
   margin-bottom: 18px;
 }
-.bk-bar-track {
+.bgk-timer-track {
   width: 100%;
-  height: 7px;
-  background: #E2E8F0;
-  border-radius: 999px;
+  height: 3px;
+  background: var(--line);
   overflow: hidden;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
-.bk-bar-fill {
+.bgk-timer-bar {
   height: 100%;
-  background: #059669;
   width: 100%;
+  background: var(--seal);
   transition: width 4.3s linear;
 }
-.bk-modal-btns {
+.bgk-slip-actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
 }
-.bk-m-btn {
+.bgk-slip-btn {
   flex: 1;
-  height: 50px;
-  border-radius: 12px;
-  border: none;
-  font-size: 1.05rem;
-  font-weight: 900;
+  height: 46px;
+  border-radius: 3px;
+  font-size: 0.96rem;
+  font-weight: 700;
   cursor: pointer;
 }
-.bk-m-primary { background: #059669; color: #FFFFFF; }
-.bk-m-cancel { background: #F1F5F9; color: #334155; }
+.bgk-slip-btn-ink {
+  background: var(--ink);
+  color: var(--bg);
+  border: 1px solid var(--ink);
+}
+.bgk-slip-btn-seal {
+  background: var(--seal);
+  color: #FFFFFF;
+  border: 1px solid var(--seal);
+}
+.bgk-slip-btn-ghost {
+  background: var(--surface);
+  color: var(--ink-soft);
+  border: 1px solid var(--line-strong);
+}
 """
 
 KIOSK_JS = """
 const INSTANCES = new WeakMap();
+
+const BACKSPACE_SVG = `
+<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"></path>
+  <line x1="18" y1="9" x2="12" y2="15"></line>
+  <line x1="12" y1="9" x2="18" y2="15"></line>
+</svg>`;
+
+const CHECK_SVG = `
+<svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <polyline points="20 6 9 17 4 12"></polyline>
+</svg>`;
 
 export default function (component) {
   const { data, parentElement, setTriggerValue } = component;
@@ -475,6 +614,7 @@ export default function (component) {
     INSTANCES.set(parentElement, st);
   }
   st.data = data || {};
+  if (st.party < 2) st.party = 2;
 
   function resetForm() {
     st.digits = "";
@@ -501,7 +641,6 @@ export default function (component) {
     }
   }
 
-  // Python에서 새 접수 완료 영수증(receipt)이 내려오면 4.5초 모달 오픈 + 입력폼 초기화
   const incomingReceipt = st.data.receipt;
   if (incomingReceipt && incomingReceipt.nonce && incomingReceipt.nonce !== st.lastReceiptNonce) {
     st.lastReceiptNonce = incomingReceipt.nonce;
@@ -531,7 +670,7 @@ export default function (component) {
     setTriggerValue("submitted", {
       phone: "010" + st.digits,
       tail4: st.digits.slice(4),
-      party_size: st.party,
+      party_size: Math.max(2, st.party),
       baby_chair: st.baby,
       ts: Date.now(),
     });
@@ -540,90 +679,115 @@ export default function (component) {
   function render() {
     const d = st.data;
     const storeTitle = d.store_title || "분당그릴";
-    const storeSub = d.store_sub || "숙성 한돈 참숯구이 전문점";
     const activeCnt = Number(d.active_cnt || 0);
     const estMin = Number(d.est_min || 12);
     const isOpen = d.waiting_open !== false;
-    const closeMsg = d.close_msg || "현재 현장 웨이팅 접수가 마감되었습니다. 매장 직원에게 문의해 주세요.";
+    const closeMsg = d.close_msg || "현재 현장 웨이팅 접수가 마감되었습니다. 입장 가능 여부는 매장 직원에게 문의해 주세요.";
     const qrB64 = d.qr_b64 || "";
-    const qrUrl = d.qr_url || "https://bdgrill.kr/waiting";
+    const qrUrl = (d.qr_url || "https://bdgrill.kr/waiting").replace(/^https?:\\/\\//, "");
+    const logoFullB64 = d.logo_full_b64 || "";
+    const logoSealB64 = d.logo_seal_b64 || "";
 
     const seg1 = st.digits.slice(0, 4);
     const seg2 = st.digits.slice(4, 8);
-    const disp1 = seg1 ? seg1.padEnd(4, "·") : "____";
-    const disp2 = seg2 ? seg2.padEnd(4, "·") : "____";
+    const disp1 = seg1 ? seg1.padEnd(4, " ") : "0000";
+    const disp2 = seg2 ? seg2.padEnd(4, " ") : "0000";
+
+    const logoHtml = logoFullB64
+      ? `<img class="bgk-logo-full" src="data:image/png;base64,${logoFullB64}" alt="${storeTitle}" />`
+      : `<div class="bgk-logo-fallback">${storeTitle}</div>`;
+
+    const sealHtml = logoSealB64
+      ? `<img class="bgk-slip-seal" src="data:image/png;base64,${logoSealB64}" alt="${storeTitle}" />`
+      : "";
 
     const qrImgHtml = qrB64
-      ? `<img class="bk-qr-img" src="data:image/png;base64,${qrB64}" alt="QR" />`
+      ? `<img class="bgk-qr-img" src="data:image/png;base64,${qrB64}" alt="QR" />`
       : "";
 
     let partyHtml = "";
-    [1, 2, 3, 4, 5].forEach((n) => {
-      const cls = (!st.customPartyMode && st.party === n) ? "bk-p-btn active" : "bk-p-btn";
+    [2, 3, 4, 5].forEach((n) => {
+      const cls = (!st.customPartyMode && st.party === n) ? "bgk-p-btn on" : "bgk-p-btn";
       partyHtml += `<button type="button" class="${cls}" data-party="${n}">${n}명</button>`;
     });
     if (!st.customPartyMode) {
-      partyHtml += `<button type="button" class="bk-p-btn" data-party="custom">6명+</button>`;
+      partyHtml += `<button type="button" class="bgk-p-btn" data-party="custom">6명 이상</button>`;
     } else {
       partyHtml += `
-        <div class="bk-stepper">
-          <button type="button" class="bk-step-b" data-step="-1">−</button>
-          <span class="bk-step-v">${st.party}명</span>
-          <button type="button" class="bk-step-b" data-step="1">+</button>
+        <div class="bgk-stepper">
+          <button type="button" class="bgk-step-btn" data-step="-1">−</button>
+          <span class="bgk-step-val">${st.party}명</span>
+          <button type="button" class="bgk-step-btn" data-step="1">+</button>
         </div>
       `;
     }
-    const babyCls = st.baby ? "bk-baby-btn active" : "bk-baby-btn";
-    partyHtml += `<button type="button" class="${babyCls}" data-action="toggle-baby">👶 아기의자</button>`;
+    const chairCls = st.baby ? "bgk-chair-btn on" : "bgk-chair-btn";
+    partyHtml += `
+      <button type="button" class="${chairCls}" data-action="toggle-baby">
+        <span class="bgk-chair-dot"></span>아기의자
+      </button>
+    `;
 
-    let overlayHtml = "";
+    const estHtml = activeCnt === 0
+      ? `<div class="bgk-cell-val" style="font-size:1.45rem;padding-top:6px;">곧 안내</div>`
+      : `<div class="bgk-cell-val">${estMin}<span class="bgk-cell-unit">분</span></div>`;
+
+    let modalHtml = "";
     if (!isOpen) {
-      overlayHtml = `
-        <div class="bk-overlay">
-          <div class="bk-modal">
-            <span class="bk-modal-badge" style="background:#FEF2F2;color:#B91C1C;">🔴 웨이팅 접수 마감</span>
-            <div style="font-size:1.55rem;font-weight:900;color:#0F172A;margin:16px 0 10px 0;">현재 현장 웨이팅이 마감되었습니다</div>
-            <div class="bk-modal-sub" style="margin-bottom:0;">${closeMsg}</div>
+      modalHtml = `
+        <div class="bgk-modal-backdrop">
+          <div class="bgk-slip">
+            ${sealHtml}
+            <div class="bgk-slip-kicker">WAITING CLOSED</div>
+            <hr class="bgk-slip-rule" />
+            <div style="font-family:var(--serif);font-size:1.5rem;font-weight:700;margin:10px 0;">
+              현장 웨이팅 접수가 마감되었습니다
+            </div>
+            <div class="bgk-slip-desc" style="margin-bottom:0;">${closeMsg}</div>
           </div>
         </div>
       `;
     } else if (st.receiptModal) {
       const r = st.receiptModal;
       const numStr = String(r.wait_num || 1).padStart(2, "0");
-      const badgeTxt = r.is_existing ? "이미 접수된 번호입니다" : "✅ 웨이팅 접수 완료";
+      const kicker = r.is_existing ? "ALREADY REGISTERED" : "WAITING TICKET";
       const aheadTxt = Number(r.teams_ahead || 0) === 0 ? "바로 다음 순서" : `내 앞 대기 ${r.teams_ahead}팀`;
-      overlayHtml = `
-        <div class="bk-overlay">
-          <div class="bk-modal">
-            <span class="bk-modal-badge">${badgeTxt}</span>
-            <div class="bk-modal-num">${numStr}번</div>
-            <div class="bk-modal-info">${r.name || ""} (${r.party_size || 2}명) · ${aheadTxt}</div>
-            <div class="bk-modal-sub">
-              휴대폰으로 실시간 대기표 문자를 보내드렸습니다.<br/>
-              입장 차례가 되면 문자로 즉시 호출해 드립니다!
+      modalHtml = `
+        <div class="bgk-modal-backdrop">
+          <div class="bgk-slip">
+            ${sealHtml}
+            <div class="bgk-slip-kicker">${kicker}</div>
+            <hr class="bgk-slip-rule" />
+            <div class="bgk-slip-num">${numStr}<span style="font-size:1.35rem;font-weight:600;margin-left:4px;">번</span></div>
+            <div class="bgk-slip-meta">${r.name || ""} · ${r.party_size || 2}명 · ${aheadTxt}</div>
+            <div class="bgk-slip-desc">
+              입력하신 번호로 접수 확인 문자를 발송했습니다.<br/>
+              입장 순서가 되면 문자로 다시 안내해 드립니다.
             </div>
-            <div class="bk-bar-track"><div class="bk-bar-fill" id="bk-progress"></div></div>
-            <div class="bk-modal-btns">
-              <button type="button" class="bk-m-btn bk-m-primary" data-action="close-receipt">확인 (처음으로)</button>
+            <div class="bgk-timer-track"><div class="bgk-timer-bar" id="bgk-bar"></div></div>
+            <div class="bgk-slip-actions">
+              <button type="button" class="bgk-slip-btn bgk-slip-btn-ink" data-action="close-receipt">확인</button>
             </div>
           </div>
         </div>
       `;
     } else if (st.askConsentModal) {
-      overlayHtml = `
-        <div class="bk-overlay">
-          <div class="bk-modal">
-            <span class="bk-modal-badge">개인정보 수집 · 이용 동의</span>
-            <div style="font-size:1.35rem;font-weight:900;color:#0F172A;margin:14px 0 8px 0;">
-              입장 호출 문자 발송에 동의하시겠습니까?
+      modalHtml = `
+        <div class="bgk-modal-backdrop">
+          <div class="bgk-slip">
+            ${sealHtml}
+            <div class="bgk-slip-kicker">PRIVACY CONSENT</div>
+            <hr class="bgk-slip-rule" />
+            <div style="font-family:var(--serif);font-size:1.32rem;font-weight:700;margin:8px 0 10px 0;">
+              웨이팅 호출 문자 수신 동의
             </div>
-            <div class="bk-modal-sub">
-              입력하신 휴대폰 번호(<b>010-${seg1}-${seg2}</b>)는 웨이팅 호출 안내 목적으로만 사용되며,
+            <div class="bgk-slip-desc">
+              입력하신 연락처(<b>010-${seg1}-${seg2}</b>)는 입장 안내 문자 발송에만 사용되며
               <b>당일 영업 종료 후 자동 파기</b>됩니다.
             </div>
-            <div class="bk-modal-btns">
-              <button type="button" class="bk-m-btn bk-m-cancel" data-action="cancel-consent">취소</button>
-              <button type="button" class="bk-m-btn bk-m-primary" data-action="confirm-consent">동의하고 바로 접수</button>
+            <div class="bgk-slip-actions">
+              <button type="button" class="bgk-slip-btn bgk-slip-btn-ghost" data-action="cancel-consent">취소</button>
+              <button type="button" class="bgk-slip-btn bgk-slip-btn-seal" data-action="confirm-consent">동의 후 등록하기</button>
             </div>
           </div>
         </div>
@@ -631,89 +795,95 @@ export default function (component) {
     }
 
     root.innerHTML = `
-      <div class="bk-left">
-        <div>
-          <div class="bk-brand-sub">${storeSub}</div>
-          <h1 class="bk-brand-title">${storeTitle}</h1>
-          <div class="bk-status-box">
-            <div class="bk-live-pill"><span class="bk-dot"></span>실시간 현장 웨이팅</div>
-            <div class="bk-stats-grid">
-              <div>
-                <div class="bk-stat-lbl">현재 대기 팀</div>
-                <div class="bk-stat-val">${activeCnt}<span>팀</span></div>
-              </div>
-              <div>
-                <div class="bk-stat-lbl">예상 대기시간</div>
-                <div class="bk-stat-val">${activeCnt === 0 ? "곧 안내" : `약 ${estMin}`}<span>${activeCnt === 0 ? "" : "분"}</span></div>
-              </div>
+      <aside class="bgk-aside">
+        <div class="bgk-brand-top">
+          ${logoHtml}
+          <div class="bgk-tagline">공식 한돈인증점 · 참숯 숙성구이 전문점</div>
+        </div>
+
+        <div class="bgk-ledger">
+          <div class="bgk-ledger-head">
+            <span class="bgk-ledger-k">WAITING STATUS</span>
+            <span class="bgk-status-dot-wrap"><span class="bgk-status-dot"></span>현장 접수 중</span>
+          </div>
+          <div class="bgk-ledger-grid">
+            <div class="bgk-ledger-cell">
+              <div class="bgk-cell-label">현재 대기</div>
+              <div class="bgk-cell-val">${activeCnt}<span class="bgk-cell-unit">팀</span></div>
+            </div>
+            <div class="bgk-ledger-cell">
+              <div class="bgk-cell-label">예상 대기시간</div>
+              ${estHtml}
             </div>
           </div>
         </div>
-        <div class="bk-qr-card">
+
+        <div class="bgk-qr-box">
           ${qrImgHtml}
           <div>
-            <div class="bk-qr-txt-title">📱 내 폰으로 QR 줄서기</div>
-            <div class="bk-qr-txt-sub">뒤에 계신 손님은 카메라로 스캔해<br/>기다리지 않고 바로 접수하세요</div>
-            <div class="bk-qr-url">${qrUrl.replace(/^https?:\\/\\//, "")}</div>
+            <div class="bgk-qr-title">모바일 QR 줄서기</div>
+            <div class="bgk-qr-desc">대기 손님이 많을 때 휴대폰 카메라로<br/>스캔하여 바로 등록하실 수 있습니다.</div>
+            <div class="bgk-qr-domain">${qrUrl}</div>
           </div>
         </div>
-      </div>
+      </aside>
 
-      <div class="bk-right">
+      <section class="bgk-main">
         <div>
-          <div class="bk-sec-row">
-            <span class="bk-sec-lbl">1. 방문 인원을 선택해 주세요</span>
-            <span style="font-size:0.76rem;color:#64748B;font-weight:700;">기본 2명 · 6명 이상은 [6명+] 터치</span>
+          <div class="bgk-field-head">
+            <span class="bgk-field-title">방문 인원</span>
+            <span class="bgk-field-hint">2인 이상부터 접수 가능합니다</span>
           </div>
-          <div class="bk-party-bar">${partyHtml}</div>
+          <div class="bgk-party-row">${partyHtml}</div>
+
+          <div class="bgk-phone-wrap">
+            <div class="bgk-field-head">
+              <span class="bgk-field-title">휴대폰 번호</span>
+              <span class="bgk-field-hint">입장 차례가 되면 문자로 호출해 드립니다</span>
+            </div>
+            <div class="bgk-phone-display">
+              <span class="bgk-ph-pre">010</span>
+              <span class="bgk-ph-sep"></span>
+              <span class="bgk-ph-seg ${seg1 ? "" : "empty"}">${disp1}</span>
+              <span class="bgk-ph-sep"></span>
+              <span class="bgk-ph-seg ${seg2 ? "" : "empty"}">${disp2}</span>
+            </div>
+            <div class="bgk-err-line">${st.errMsg}</div>
+          </div>
         </div>
 
-        <div>
-          <div class="bk-sec-row" style="margin-top:6px;">
-            <span class="bk-sec-lbl">2. 휴대폰 번호를 눌러주세요 (입장 호출 문자 발송)</span>
-            <span style="font-size:0.76rem;color:#64748B;font-weight:700;">이름 입력 불필요 (뒷번호 호칭)</span>
-          </div>
-          <div class="bk-phone-box">
-            <span class="bk-phone-prefix">010</span>
-            <span class="bk-phone-dash">-</span>
-            <span class="bk-phone-seg ${seg1 ? "" : "empty"}">${disp1}</span>
-            <span class="bk-phone-dash">-</span>
-            <span class="bk-phone-seg ${seg2 ? "" : "empty"}">${disp2}</span>
-          </div>
-          <div class="bk-err-msg">${st.errMsg}</div>
+        <div class="bgk-keypad">
+          <button type="button" class="bgk-key" data-digit="1">1</button>
+          <button type="button" class="bgk-key" data-digit="2">2</button>
+          <button type="button" class="bgk-key" data-digit="3">3</button>
+          <button type="button" class="bgk-key" data-digit="4">4</button>
+          <button type="button" class="bgk-key" data-digit="5">5</button>
+          <button type="button" class="bgk-key" data-digit="6">6</button>
+          <button type="button" class="bgk-key" data-digit="7">7</button>
+          <button type="button" class="bgk-key" data-digit="8">8</button>
+          <button type="button" class="bgk-key" data-digit="9">9</button>
+          <button type="button" class="bgk-key bgk-key-util" data-action="clear">초기화</button>
+          <button type="button" class="bgk-key" data-digit="0">0</button>
+          <button type="button" class="bgk-key bgk-key-util" data-action="back" aria-label="지우기">${BACKSPACE_SVG}</button>
         </div>
 
-        <div class="bk-pad">
-          <button type="button" class="bk-key" data-digit="1">1</button>
-          <button type="button" class="bk-key" data-digit="2">2</button>
-          <button type="button" class="bk-key" data-digit="3">3</button>
-          <button type="button" class="bk-key" data-digit="4">4</button>
-          <button type="button" class="bk-key" data-digit="5">5</button>
-          <button type="button" class="bk-key" data-digit="6">6</button>
-          <button type="button" class="bk-key" data-digit="7">7</button>
-          <button type="button" class="bk-key" data-digit="8">8</button>
-          <button type="button" class="bk-key" data-digit="9">9</button>
-          <button type="button" class="bk-key bk-key-sub" data-action="clear">초기화</button>
-          <button type="button" class="bk-key" data-digit="0">0</button>
-          <button type="button" class="bk-key bk-key-sub" data-action="back">⌫ 지움</button>
-        </div>
-
-        <div class="bk-bottom">
-          <div class="bk-consent" data-action="toggle-agree">
-            <span class="bk-chk ${st.agreed ? "on" : ""}">${st.agreed ? "✓" : ""}</span>
-            <span>[필수] 호출 문자 발송을 위한 연락처 수집 동의 (당일 영업 종료 후 자동 파기)</span>
+        <div class="bgk-footer">
+          <div class="bgk-consent-bar" data-action="toggle-agree">
+            <span class="bgk-box ${st.agreed ? "on" : ""}">${st.agreed ? CHECK_SVG : ""}</span>
+            <span class="bgk-consent-txt"><b>[필수]</b> 호출 문자 발송을 위한 연락처 수집·이용 동의 (당일 영업 종료 후 자동 파기)</span>
           </div>
-          <button type="button" class="bk-submit" data-action="submit" ${st.submitting || st.digits.length < 8 ? "disabled" : ""}>
-            ${st.submitting ? "웨이팅 접수 중..." : `${st.party}명 웨이팅 접수하기`}
+          <button type="button" class="bgk-submit-btn" data-action="submit" ${st.submitting || st.digits.length < 8 ? "disabled" : ""}>
+            ${st.submitting ? "웨이팅 등록 중..." : `웨이팅 등록하기 (${st.party}명)`}
           </button>
         </div>
-      </div>
-      ${overlayHtml}
+      </section>
+
+      ${modalHtml}
     `;
 
     if (st.receiptModal) {
       requestAnimationFrame(() => {
-        const bar = root.querySelector("#bk-progress");
+        const bar = root.querySelector("#bgk-bar");
         if (bar) bar.style.width = "0%";
       });
     }
@@ -722,8 +892,7 @@ export default function (component) {
   if (!st.boundClick) {
     st.boundClick = (e) => {
       const btn = e.target.closest("[data-digit], [data-party], [data-step], [data-action]");
-      if (!btn) return;
-      if (st.submitting) return;
+      if (!btn || st.submitting) return;
 
       const digit = btn.getAttribute("data-digit");
       const partyAttr = btn.getAttribute("data-party");
@@ -745,16 +914,16 @@ export default function (component) {
           if (st.party < 6) st.party = 6;
         } else {
           st.customPartyMode = false;
-          st.party = Number(partyAttr);
+          st.party = Math.max(2, Number(partyAttr));
         }
         bumpIdleTimer();
         render();
         return;
       }
       if (stepAttr !== null) {
-        const nextP = Math.max(1, Math.min(25, st.party + Number(stepAttr)));
+        const nextP = Math.max(2, Math.min(25, st.party + Number(stepAttr)));
         st.party = nextP;
-        if (nextP >= 1 && nextP <= 5) st.customPartyMode = false;
+        if (nextP <= 5) st.customPartyMode = false;
         bumpIdleTimer();
         render();
         return;
@@ -814,13 +983,14 @@ _KIOSK_COMPONENT = st.components.v2.component(
 def mount_waiting_kiosk(
     *,
     store_title: str,
-    store_sub: str,
     active_cnt: int,
     est_min: int,
     waiting_open: bool,
     close_msg: str,
     qr_b64: str,
     qr_url: str,
+    logo_full_b64: str = "",
+    logo_seal_b64: str = "",
     receipt: dict | None = None,
     key: str = "waiting_kiosk_main",
 ):
@@ -829,13 +999,14 @@ def mount_waiting_kiosk(
         key=key,
         data={
             "store_title": store_title,
-            "store_sub": store_sub,
             "active_cnt": active_cnt,
             "est_min": est_min,
             "waiting_open": waiting_open,
             "close_msg": close_msg,
             "qr_b64": qr_b64,
             "qr_url": qr_url,
+            "logo_full_b64": logo_full_b64,
+            "logo_seal_b64": logo_seal_b64,
             "receipt": receipt,
         },
         width="stretch",
