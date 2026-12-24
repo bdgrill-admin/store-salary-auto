@@ -1,0 +1,30 @@
+name: Keep Streamlit Awake
+
+on:
+  schedule:
+    # 5시간마다 실행 (Streamlit Cloud 12시간 비활성 슬립 한도 대비 충분한 여유)
+    - cron: "17 */5 * * *"
+  workflow_dispatch:
+
+jobs:
+  keep-awake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright Chromium
+        run: |
+          pip install --quiet playwright
+          playwright install --with-deps chromium
+
+      - name: Visit and wake Streamlit app
+        env:
+          STREAMLIT_APP_URL: "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4"
+        run: python .github/scripts/keep_awake.py
