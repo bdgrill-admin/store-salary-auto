@@ -17,7 +17,6 @@ from store_registry import (
     dispatch_telegram_alert,
 )
 from ui_styles import apply_base_theme, render_section_banner
-from waiting_utils import get_active_waiting_count
 
 STORES = load_all_stores()
 KST = datetime.timezone(datetime.timedelta(hours=9))
@@ -1206,57 +1205,23 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
 
 
 # ==============================================================================
-# 실시간 계좌입금 · 지역화폐 전광판 + 상단 퀵 액션 통합 바 (15초 부분 자동갱신)
+# 상단 상태 반응형 퀵 팝업 버튼 바 (보건증 · 매니저 확인)
 # ==============================================================================
-def _render_health_and_mgr_buttons(h_col, m_col, health_cnt: int, pending_att: int, cur_sel_date, cur_date_str: str):
-    with h_col:
-        if health_cnt > 0:
-            if st.button(f"▲ 보건증 {health_cnt}명", key="qbtn_health_alert", use_container_width=True):
-                open_health_dialog()
-        else:
-            if st.button("보건증", key="qbtn_health_idle", use_container_width=True):
-                open_health_dialog()
-    with m_col:
-        if pending_att > 0:
-            if st.button(f"● 승인대기 {pending_att}건", key="qbtn_mgr_alert", use_container_width=True):
-                open_manager_dialog(cur_sel_date, cur_date_str)
-        else:
-            if st.button("매니저", key="qbtn_mgr_idle", use_container_width=True):
-                open_manager_dialog(cur_sel_date, cur_date_str)
-
-
-def _render_active_waiting_strip(db_id: str, store_key: str):
-    """현장 웨이팅 대기 팀이 1팀 이상일 때만 출퇴근기록부 상단에 슬림 안내 바를 노출합니다."""
-    w_cnt = get_active_waiting_count(db_id)
-    if w_cnt <= 0:
-        return
-    with st.container(border=True):
-        wc1, wc2 = st.columns([3.8, 1.1], vertical_alignment="center")
-        with wc1:
-            st.markdown(
-                f'<div style="font-size:0.9rem;font-weight:800;color:#92400E;">'
-                f'⏳ 현재 현장 웨이팅 <span style="color:#D97706;">{w_cnt}팀</span> 대기·호출 중입니다.</div>',
-                unsafe_allow_html=True,
-            )
-        with wc2:
-            if st.button("웨이팅관리 열기 →", key=f"att_open_wait_{store_key}", type="primary", width="stretch"):
-                st.switch_page("views/waiting.py")
-
-
-# ==============================================================================
-# 상단 퀵 액션 바 (보건증 · 매니저 승인 + 현장 웨이팅 배지)
-# ==============================================================================
-with st.container(key="pay_ticker_slim"):
-    c_info, qb2, qb3 = st.columns([4.2, 0.9, 1.0], vertical_alignment="center")
-    with c_info:
-        st.markdown(
-            '<div class="pay-ticker-head">'
-            '<span class="pay-ticker-meta">실시간 계좌입금 · 지역화폐 확인은 <b>웨이팅관리(호출 보드)</b> 메뉴로 통합되었습니다.</span>'
-            '</div>',
-            unsafe_allow_html=True,
-        )
-    _render_health_and_mgr_buttons(qb2, qb3, len(health_alerts), pending_att_cnt, sel_date, date_str)
-_render_active_waiting_strip(store_cfg["db_id"], selected_store)
+qb1, qb2 = st.columns(2)
+with qb1:
+    if health_alerts:
+        if st.button(f"▲ 보건증 갱신 {len(health_alerts)}명 확인", key="qbtn_health_alert", width="stretch"):
+            open_health_dialog()
+    else:
+        if st.button("보건증 정상 (0명)", key="qbtn_health_idle", width="stretch"):
+            open_health_dialog()
+with qb2:
+    if pending_att_cnt > 0:
+        if st.button(f"● 매니저 승인 대기 {pending_att_cnt}건", key="qbtn_mgr_alert", width="stretch"):
+            open_manager_dialog(sel_date, date_str)
+    else:
+        if st.button("매니저 확인 (승인완료)", key="qbtn_mgr_idle", width="stretch"):
+            open_manager_dialog(sel_date, date_str)
 
 # 카드 영수증 용지 주문 필요 알림 배너 (주문 필요 시점에만 노출 · 대표님 입고완료 입력 시 자동 해제)
 if app_cfg.get("receipt_paper_enabled", "TRUE").upper() == "TRUE":
