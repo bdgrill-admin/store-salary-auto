@@ -330,7 +330,7 @@ with st.form("settings_main_form"):
                 max_chars=50,
             )
             in_show_pay_board = st.checkbox(
-                "출퇴근기록부 화면 상단에 '실시간 계좌입금 · 지역화폐 결제 확인' 패널 표시",
+                "웨이팅 호출 보드 화면 상단에 '실시간 계좌입금 · 지역화폐 결제 확인' 패널 표시",
                 value=(current_cfg.get("show_payment_board", "TRUE").upper() == "TRUE"),
             )
             in_pay_biz_only = st.checkbox(
