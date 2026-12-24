@@ -379,17 +379,22 @@ def _format_wait_notice_html(raw: str) -> str:
     return h
 
 
+def _md_html(raw_html: str) -> None:
+    """빈 줄 + 4칸 들여쓰기로 인한 CommonMark 코드블록 오인 방지."""
+    compact = "\n".join(line.strip() for line in raw_html.splitlines() if line.strip())
+    st.markdown(compact, unsafe_allow_html=True)
+
+
 def _render_compact_brand_header(use_full_logo: bool = False):
     s_esc = html.escape(store_title)
     if use_full_logo and logo_full_b64:
-        st.markdown(
+        _md_html(
             f"""
             <div class="bg-pub-head">
                 <img class="bg-pub-logo-full" src="data:image/png;base64,{logo_full_b64}" alt="{s_esc}" />
                 <div class="bg-pub-sub">공식 한돈인증점 · 참숯 숙성구이 전문점</div>
             </div>
-            """,
-            unsafe_allow_html=True,
+            """
         )
     else:
         seal_tag = (
@@ -397,17 +402,13 @@ def _render_compact_brand_header(use_full_logo: bool = False):
             if logo_seal_b64
             else ""
         )
-        st.markdown(
+        _md_html(
             f"""
             <div class="bg-pub-head">
-                <div class="bg-pub-brand-bar">
-                    {seal_tag}
-                    <span class="bg-pub-brand-nm">{s_esc}</span>
-                </div>
+                <div class="bg-pub-brand-bar">{seal_tag}<span class="bg-pub-brand-nm">{s_esc}</span></div>
                 <div class="bg-pub-sub">WAITING TICKET · 실시간 대기 안내</div>
             </div>
-            """,
-            unsafe_allow_html=True,
+            """
         )
 
 
@@ -646,7 +647,6 @@ with st.container(border=True):
         in_name = st.text_input("성함 (또는 호칭)", placeholder="예: 홍길동", max_chars=20)
         in_phone = st.text_input("휴대폰 번호 (입장 호출 문자 발송)", placeholder="010-1234-5678", max_chars=20)
         in_baby = st.checkbox("아기의자가 필요합니다", value=False)
-        in_memo = st.text_input("요청사항 (선택)", placeholder="예: 유모차 동반", max_chars=60)
         in_agree = st.checkbox(
             "[필수] 호출 문자 발송을 위한 연락처 수집·이용 동의 (당일 영업 종료 후 자동 파기)",
             value=False,
@@ -669,7 +669,7 @@ with st.container(border=True):
                     party_size=max(2, party_num),
                     phone=in_phone.strip(),
                     baby_chair=in_baby,
-                    memo=in_memo.strip(),
+                    memo="",
                     source="QR",
                 )
                 if not is_existing and waiting_sms_enabled:

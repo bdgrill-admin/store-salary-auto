@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import html
 from urllib.parse import unquote
 
 import streamlit as st
@@ -198,6 +199,12 @@ if IS_DEDICATED_TABLET:
     )
 
 
+def _md_html(raw_html: str) -> None:
+    """빈 줄 + 4칸 들여쓰기로 인해 CommonMark가 HTML을 코드블록으로 오인하는 버그를 원천 차단합니다."""
+    compact = "\n".join(line.strip() for line in raw_html.splitlines() if line.strip())
+    st.markdown(compact, unsafe_allow_html=True)
+
+
 def _play_tablet_chime(nonce: str):
     """외부 음원 없이 브라우저 내장 Web Audio API로 맑은 2음 벨소리(딩-동)를 울립니다."""
     components.html(
@@ -336,7 +343,7 @@ def render_live_waiting_board():
         else 0
     )
 
-    st.markdown(
+    _md_html(
         f"""
         <div class="wait-kpi-grid">
             <div class="wait-kpi" style="border-top:3px solid #2563EB;">
@@ -356,8 +363,7 @@ def render_live_waiting_board():
                 <div class="wait-kpi-val">{len(closed_df)}팀</div>
             </div>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
     # 호출중을 최상단에, 그 아래 대기중을 순서대로 표시
@@ -403,8 +409,10 @@ def render_live_waiting_board():
                 if is_called
                 else f'<span class="wait-status-wait">⏳ 대기 {waited_m}분째</span>'
             )
+            name_esc = html.escape(name)
             baby_html = '<span class="wait-baby">👶 아기의자</span>' if baby else ""
-            memo_html = f' · 메모: <b>{memo}</b>' if memo else ""
+            memo_html = f" · 메모: <b>{html.escape(memo)}</b>" if memo else ""
+            sms_html = f' · <span style="color:#64748B;">({html.escape(sms_st)})</span>' if sms_st else ""
             call_link_html = (
                 f' · <a href="tel:{digits_p}" style="color:#2563EB;text-decoration:none;font-weight:700;">📞 전화</a>'
                 if is_valid_mobile_digits(digits_p)
@@ -412,23 +420,20 @@ def render_live_waiting_board():
             )
 
             with st.container(border=True):
-                st.markdown(
+                _md_html(
                     f"""
                     <div class="wait-card-head">
                         <div>
                             <span class="{pill_cls}">#{num:02d}</span>
-                            <span class="wait-name">{name}</span>
-                            <span class="wait-party">{party}명</span>
-                            {baby_html}
+                            <span class="wait-name">{name_esc}</span>
+                            <span class="wait-party">{party}명</span>{baby_html}
                         </div>
                         <div>{st_badge}</div>
                     </div>
                     <div class="wait-meta">
-                        접수 {reg_t}{f' · 호출 {call_t}' if is_called and call_t else ''} · {masked_p}{call_link_html}{memo_html}
-                        {f' · <span style="color:#64748B;">({sms_st})</span>' if sms_st else ''}
+                        접수 {html.escape(reg_t)}{f' · 호출 {html.escape(call_t)}' if is_called and call_t else ''} · {html.escape(masked_p)}{call_link_html}{memo_html}{sms_html}
                     </div>
-                    """,
-                    unsafe_allow_html=True,
+                    """
                 )
 
                 if not is_called:
