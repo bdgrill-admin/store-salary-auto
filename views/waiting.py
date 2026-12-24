@@ -93,12 +93,14 @@ st.markdown(
             0%, 100% { opacity: 1; transform: scale(1); }
             50% { opacity: 0.35; transform: scale(0.82); }
         }
-        .st-key-pay_inline_panel {
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(.st-key-pay_inline_panel),
+        .st-key-pay_inline_panel div[data-testid="stVerticalBlockBorderWrapper"],
+        div[data-testid="stVerticalBlockBorderWrapper"].st-key-pay_inline_panel {
             background: #FFFFFF !important;
             border: 1.5px solid #CBD5E1 !important;
             border-radius: 11px !important;
-            padding: 0.58rem 0.88rem 0.68rem 0.88rem !important;
-            margin: 0.1rem 0 0.65rem 0 !important;
+            padding: 0.62rem 0.9rem 0.72rem 0.9rem !important;
+            margin: 0.1rem 0 0.55rem 0 !important;
             box-shadow: 0 1px 6px rgba(15, 23, 42, 0.04) !important;
         }
         .st-key-pay_inline_panel div[data-testid="stHorizontalBlock"] {
@@ -299,21 +301,33 @@ st.markdown(
             color: #64748B;
         }
 
-        /* 웨이팅 1줄형 행 카드 */
-        div[class*="st-key-wrow_"] {
+        /* 웨이팅 1줄형 행 카드 (st.container(border=True) 네이티브 래퍼 사용으로 하단 글자 잘림 원천 방지) */
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(div[class*="st-key-wrow_"]),
+        div[class*="st-key-wrow_"] div[data-testid="stVerticalBlockBorderWrapper"],
+        div[data-testid="stVerticalBlockBorderWrapper"][class*="st-key-wrow_"] {
             background: #FFFFFF !important;
             border: 1px solid #CBD5E1 !important;
             border-radius: 10px !important;
-            padding: 0.48rem 0.78rem !important;
-            margin-bottom: 0.38rem !important;
+            padding: 0.65rem 0.9rem !important;
+            margin-bottom: 0.42rem !important;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03) !important;
         }
-        div[class*="st-key-wrow_called_"] {
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(div[class*="st-key-wrow_called_"]),
+        div[class*="st-key-wrow_called_"] div[data-testid="stVerticalBlockBorderWrapper"],
+        div[data-testid="stVerticalBlockBorderWrapper"][class*="st-key-wrow_called_"] {
             background: #F0FDF4 !important;
             border: 1.5px solid #10B981 !important;
+        }
+        div[class*="st-key-wrow_"] div[data-testid="stElementContainer"] {
+            margin-bottom: 0 !important;
         }
         div[class*="st-key-wrow_"] div[data-testid="stHorizontalBlock"] {
             align-items: center !important;
             gap: 0.45rem !important;
+        }
+        div[class*="st-key-wrow_"] [data-testid="stMarkdownContainer"] {
+            margin-top: 0 !important;
+            margin-bottom: 0 !important;
         }
         div[class*="st-key-wrow_"] .stButton > button {
             min-height: 40px !important;
@@ -324,11 +338,14 @@ st.markdown(
             border-radius: 8px !important;
             white-space: nowrap !important;
         }
+        .w-info-wrap {
+            padding: 2px 0;
+        }
         .w-line-main {
             display: flex;
             align-items: center;
             flex-wrap: wrap;
-            gap: 6px;
+            gap: 7px;
             line-height: 1.3;
         }
         .wait-num-pill {
@@ -418,9 +435,10 @@ st.markdown(
             border-radius: 999px;
         }
         .w-line-sub {
-            font-size: 0.77rem;
+            font-size: 0.79rem;
             color: #64748B;
-            margin-top: 2px;
+            margin-top: 5px;
+            line-height: 1.4;
         }
         .wait-empty-slim {
             background: #FFFFFF;
@@ -751,7 +769,7 @@ def render_inline_payment_board():
         )
     )
 
-    with st.container(key="pay_inline_panel"):
+    with st.container(border=True, key="pay_inline_panel"):
         if p_cnt > 0:
             c_head, c_scope, c_ok = st.columns([3.52, 1.26, 0.72], vertical_alignment="center")
         else:
@@ -988,12 +1006,12 @@ def render_live_waiting_board():
             sms_html = f" · {html.escape(sms_st)}" if sms_st else ""
 
             row_key = f"wrow_called_{wid}" if is_called else f"wrow_{wid}"
-            with st.container(key=row_key):
+            with st.container(border=True, key=row_key):
                 c_info, c_b1, c_b2, c_b3 = st.columns([3.2, 1.05, 0.85, 0.65], vertical_alignment="center")
                 with c_info:
                     _md_html(
                         f"""
-                        <div>
+                        <div class="w-info-wrap">
                             <div class="w-line-main">
                                 <span class="{pill_cls}">#{num:02d}</span>
                                 <span class="wait-name">{name_esc}</span>
