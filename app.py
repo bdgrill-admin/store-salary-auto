@@ -49,6 +49,11 @@ elif "waiting_board" in st.query_params:
     pg = st.navigation([
         st.Page("views/waiting.py", title="웨이팅 호출 보드", default=True),
     ])
+elif "waiting_kiosk" in st.query_params:
+    # [입구 손님 태블릿 전용] 10.1인치 가로모드 터치 숫자패드 키오스크 (?waiting_kiosk=매장명)
+    pg = st.navigation([
+        st.Page("views/waiting_kiosk.py", title="분당그릴 웨이팅 키오스크", default=True),
+    ])
 else:
     # [매장/관리자 전용] 역할별 3개 그룹으로 사이드바 정리
     pg = st.navigation({

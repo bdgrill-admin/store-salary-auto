@@ -587,3 +587,11 @@ with st.expander("🖨️ 입구 QR 안내판 (A4 인쇄 · 코팅용)", expande
             width="stretch",
         )
         st.link_button("📱 손님용 QR 화면 미리 열어보기", url=qr_url, width="stretch")
+        st.link_button(
+            "🖥️ 입구 태블릿(가로모드 키오스크) 미리 열어보기",
+            url="https://bdgrill.kr/waiting-kiosk",
+            width="stretch",
+        )
+        st.caption(
+            "전용 접속 주소 요약 — ① 입구 손님 태블릿: `bdgrill.kr/waiting-kiosk` · ② 매장 호출 태블릿: `bdgrill.kr/waiting-board` · ③ 입구 QR 스캔: `bdgrill.kr/waiting`"
+        )

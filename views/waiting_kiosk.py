@@ -1,0 +1,164 @@
+"""
+================================================================================
+[파일명] views/waiting_kiosk.py
+[역할] 매장 입구 태블릿(아이뮤즈 G10 10.1인치 가로모드) 전용 웨이팅 터치 키오스크 페이지
+[접속 주소] https://bdgrill.kr/waiting-kiosk (?waiting_kiosk=분당그릴)
+================================================================================
+"""
+
+from __future__ import annotations
+
+import base64
+from urllib.parse import unquote
+
+import streamlit as st
+
+from store_registry import MASTER_DB_ID, load_all_stores, load_store_settings
+from ui_styles import apply_base_theme
+from waiting_kiosk_component import mount_waiting_kiosk
+from waiting_utils import (
+    ACTIVE_STATUSES,
+    enqueue_waiting_sms,
+    get_waiting_qr_url,
+    get_waiting_ticket_url,
+    is_valid_mobile_digits,
+    kst_today_str,
+    load_waiting_today,
+    make_qr_png_bytes,
+    normalize_phone,
+    register_waiting_entry,
+)
+
+apply_base_theme(max_width=1440)
+st.markdown(
+    """
+    <style>
+        [data-testid="stSidebar"], [data-testid="collapsedControl"],
+        header[data-testid="stHeader"], footer { display: none !important; }
+        .block-container, div[data-testid="stMainBlockContainer"] {
+            padding-top: 0.55rem !important;
+            padding-bottom: 0.4rem !important;
+            padding-left: 0.7rem !important;
+            padding-right: 0.7rem !important;
+            max-width: 1440px !important;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+def _resolve_kiosk_store() -> tuple[str, dict]:
+    raw_param = str(st.query_params.get("waiting_kiosk", "") or st.query_params.get("store", "")).strip()
+    all_stores_map = load_all_stores(include_inactive=True)
+    if raw_param and raw_param.lower() not in ("1", "true", "default"):
+        cand = raw_param
+        if cand not in all_stores_map:
+            decoded = unquote(raw_param).strip()
+            if decoded in all_stores_map:
+                cand = decoded
+        if cand in all_stores_map:
+            return cand, all_stores_map[cand]
+
+    for s_nm, s_inf in all_stores_map.items():
+        if s_inf.get("db_id") == MASTER_DB_ID:
+            return s_nm, s_inf
+    if all_stores_map:
+        first_nm = next(iter(all_stores_map))
+        return first_nm, all_stores_map[first_nm]
+    return "분당그릴", {"db_id": MASTER_DB_ID}
+
+
+store_name, store_info = _resolve_kiosk_store()
+db_id = str(store_info.get("db_id") or MASTER_DB_ID).strip()
+
+qr_url = get_waiting_qr_url(store_name)
+qr_png = make_qr_png_bytes(qr_url)
+qr_b64 = base64.b64encode(qr_png).decode("ascii") if qr_png else ""
+
+
+@st.fragment(run_every="15s")
+def render_kiosk_fragment():
+    app_cfg = load_store_settings(db_id, store_name)
+    store_title = str(app_cfg.get("store_title") or store_name).strip()
+    store_phone = str(app_cfg.get("store_phone") or "031-713-0342").strip()
+    from_phone = str(app_cfg.get("solapi_sender_phone") or "").strip()
+    waiting_open = str(app_cfg.get("waiting_open", "TRUE")).strip().upper() != "FALSE"
+    waiting_sms_enabled = str(app_cfg.get("waiting_sms_enabled", "TRUE")).strip().upper() != "FALSE"
+    avg_min_per_team = max(5, min(60, int(float(app_cfg.get("waiting_avg_min_per_team") or 12))))
+    close_msg = str(
+        app_cfg.get("waiting_close_msg")
+        or f"현재 현장 웨이팅 접수가 마감되었습니다. 입장 가능 여부는 매장 직원에게 문의해 주세요. ({store_phone})"
+    ).strip()
+
+    today_str = kst_today_str()
+    try:
+        df_today = load_waiting_today(db_id, today_str)
+        active_cnt = int(df_today["상태"].isin(ACTIVE_STATUSES).sum()) if not df_today.empty else 0
+    except Exception:
+        active_cnt = 0
+
+    est_min = (active_cnt + 1) * avg_min_per_team
+    last_receipt = st.session_state.get("_kiosk_last_receipt")
+
+    result = mount_waiting_kiosk(
+        store_title=store_title,
+        store_sub="숙성 한돈 참숯구이 전문점",
+        active_cnt=active_cnt,
+        est_min=est_min,
+        waiting_open=waiting_open,
+        close_msg=close_msg,
+        qr_b64=qr_b64,
+        qr_url=qr_url,
+        receipt=last_receipt,
+        key=f"waiting_kiosk_{store_name}",
+    )
+
+    submitted = getattr(result, "submitted", None)
+    if isinstance(submitted, dict) and submitted.get("phone"):
+        sub_ts = str(submitted.get("ts") or "")
+        if sub_ts and sub_ts != st.session_state.get("_kiosk_last_ts"):
+            st.session_state["_kiosk_last_ts"] = sub_ts
+            raw_phone = str(submitted.get("phone") or "").strip()
+            digits, _ = normalize_phone(raw_phone)
+            if is_valid_mobile_digits(digits):
+                tail4 = digits[-4:]
+                guest_label = f"{tail4}님"
+                party_sz = max(1, min(25, int(submitted.get("party_size") or 2)))
+                baby_ch = bool(submitted.get("baby_chair"))
+
+                ticket, is_existing, teams_ahead, total_active = register_waiting_entry(
+                    db_id=db_id,
+                    name=guest_label,
+                    party_size=party_sz,
+                    phone=digits,
+                    baby_chair=baby_ch,
+                    memo="",
+                    source="키오스크",
+                )
+                if not is_existing and waiting_sms_enabled:
+                    t_url = get_waiting_ticket_url(store_name, ticket["대기ID"], app_cfg)
+                    enqueue_waiting_sms(
+                        db_id=db_id,
+                        store_name=store_title,
+                        event_type="registered",
+                        ticket=ticket,
+                        teams_ahead=teams_ahead,
+                        total_active=total_active,
+                        store_phone=store_phone,
+                        from_phone=from_phone,
+                        ticket_url=t_url,
+                        notify_order_room=True,
+                    )
+                st.session_state["_kiosk_last_receipt"] = {
+                    "nonce": sub_ts,
+                    "wait_num": int(ticket["대기번호"]),
+                    "name": str(ticket["성함"]),
+                    "party_size": int(ticket["인원수"]),
+                    "teams_ahead": int(teams_ahead),
+                    "is_existing": bool(is_existing),
+                }
+                st.rerun()
+
+
+render_kiosk_fragment()
