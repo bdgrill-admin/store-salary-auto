@@ -97,15 +97,40 @@ st.markdown(
             background: #FFFFFF !important;
             border: 1.5px solid #CBD5E1 !important;
             border-radius: 11px !important;
-            padding: 0.65rem 0.9rem 0.72rem 0.9rem !important;
+            padding: 0.58rem 0.88rem 0.68rem 0.88rem !important;
             margin: 0.1rem 0 0.65rem 0 !important;
             box-shadow: 0 1px 6px rgba(15, 23, 42, 0.04) !important;
         }
+        .st-key-pay_inline_panel div[data-testid="stHorizontalBlock"] {
+            align-items: center !important;
+            gap: 0.42rem !important;
+        }
+        .st-key-pay_inline_panel div[data-testid="column"],
+        .st-key-pay_inline_panel div[data-testid="stColumn"] {
+            display: flex !important;
+            align-items: center !important;
+        }
+        .st-key-pay_inline_panel div[data-testid="column"] > div,
+        .st-key-pay_inline_panel div[data-testid="stColumn"] > div {
+            width: 100% !important;
+        }
+        .st-key-pay_inline_panel [data-testid="stMarkdownContainer"] {
+            margin-top: 0 !important;
+            margin-bottom: 0 !important;
+        }
+        .st-key-pay_inline_panel [data-testid="stButtonGroup"] button {
+            min-height: 32px !important;
+            height: 32px !important;
+            padding: 0 0.48rem !important;
+            font-size: 0.79rem !important;
+            font-weight: 700 !important;
+            white-space: nowrap !important;
+        }
         .st-key-pay_inline_panel .stButton > button {
-            min-height: 34px !important;
-            height: 34px !important;
-            padding: 0 0.65rem !important;
-            font-size: 0.82rem !important;
+            min-height: 32px !important;
+            height: 32px !important;
+            padding: 0 0.58rem !important;
+            font-size: 0.81rem !important;
             font-weight: 800 !important;
             border-radius: 8px !important;
             white-space: nowrap !important;
@@ -132,24 +157,25 @@ st.markdown(
             display: flex;
             align-items: center;
             flex-wrap: wrap;
-            gap: 6px 8px;
-            min-height: 34px;
-            line-height: 1.25;
+            gap: 5px 6px;
+            min-height: 32px;
+            line-height: 1.2;
         }
         .pay-bar-title {
-            font-size: 0.95rem;
+            font-size: 0.92rem;
             font-weight: 800;
             color: #0F172A;
-            letter-spacing: -0.01em;
+            letter-spacing: -0.015em;
+            white-space: nowrap;
             margin-right: 2px;
         }
         .pay-pill {
             display: inline-flex;
             align-items: center;
-            gap: 4px;
-            font-size: 0.78rem;
+            gap: 3px;
+            font-size: 0.76rem;
             font-weight: 800;
-            padding: 2px 8px;
+            padding: 2px 7px;
             border-radius: 999px;
             white-space: nowrap;
         }
@@ -159,38 +185,53 @@ st.markdown(
         .pay-pill-alert { background: #FEF2F2; color: #DC2626; border: 1px solid #FCA5A5; }
         .pay-pill-ok { background: #F8FAFC; color: #64748B; border: 1px solid #E2E8F0; font-weight: 700; }
 
-        /* 입금 내역 컴팩트 테이블 */
+        /* 입금 내역 컴팩트 테이블 (Streamlit 기본 table 마진·이중 테두리 완전 제거) */
         .pay-tbl-wrap {
             max-height: 205px;
             overflow-y: auto;
-            border: 1px solid #E2E8F0;
-            border-radius: 8px;
-            margin-top: 0.35rem;
+            border: 1px solid #CBD5E1 !important;
+            border-radius: 8px !important;
+            margin-top: 0.38rem !important;
+            margin-bottom: 0 !important;
         }
+        .st-key-pay_inline_panel [data-testid="stMarkdownContainer"] table.pay-tbl,
         .pay-tbl {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 0.86rem;
+            width: 100% !important;
+            margin: 0 !important;
+            border: none !important;
+            border-collapse: collapse !important;
+            font-size: 0.86rem !important;
         }
+        .st-key-pay_inline_panel [data-testid="stMarkdownContainer"] table.pay-tbl th,
         .pay-tbl th {
             position: sticky;
             top: 0;
-            background: #F8FAFC;
-            color: #475569;
-            font-size: 0.76rem;
-            font-weight: 800;
+            background: #F8FAFC !important;
+            color: #475569 !important;
+            font-size: 0.76rem !important;
+            font-weight: 800 !important;
             text-align: left;
-            padding: 6px 10px;
-            border-bottom: 1px solid #E2E8F0;
+            padding: 6px 11px !important;
+            border-top: none !important;
+            border-left: none !important;
+            border-right: none !important;
+            border-bottom: 1px solid #E2E8F0 !important;
             z-index: 1;
         }
+        .st-key-pay_inline_panel [data-testid="stMarkdownContainer"] table.pay-tbl td,
         .pay-tbl td {
-            padding: 6px 10px;
-            border-bottom: 1px solid #E2E8F0;
+            padding: 6px 11px !important;
+            border-top: none !important;
+            border-left: none !important;
+            border-right: none !important;
+            border-bottom: 1px solid #E2E8F0 !important;
             vertical-align: middle;
             white-space: nowrap;
         }
-        .pay-tbl tr:last-child td { border-bottom: none; }
+        .st-key-pay_inline_panel [data-testid="stMarkdownContainer"] table.pay-tbl tbody tr:last-child td,
+        .pay-tbl tbody tr:last-child td {
+            border-bottom: none !important;
+        }
         .pay-row-bank { background: #F8FBFF; }
         .pay-row-chak { background: #F4FDF9; }
         .pay-row-cancel { background: #FEF2F2; }
@@ -547,7 +588,7 @@ _is_open_now = str(_pre_cfg.get("waiting_open", "TRUE")).strip().upper() != "FAL
 with st.container(key="wait_top_hdr"):
     hc1, hc2, hc3, hc4, hc5 = st.columns([1.95, 0.82, 0.98, 0.82, 0.68], vertical_alignment="center")
     with hc1:
-        st.markdown('<div class="app-title" style="white-space:nowrap;">▪&nbsp;&nbsp;웨이팅 호출 보드</div>', unsafe_allow_html=True)
+        st.markdown('<div class="app-title" style="white-space:nowrap;">▪&nbsp;&nbsp;입금 · 웨이팅 보드</div>', unsafe_allow_html=True)
     with hc2:
         selected_store = st.selectbox(
             "매장 선택",
@@ -556,7 +597,7 @@ with st.container(key="wait_top_hdr"):
             key="wait_store_sel",
         )
     with hc3:
-        toggle_lbl = "🟢 접수중 (마감)" if _is_open_now else "🔴 마감됨 (열기)"
+        toggle_lbl = "🟢 웨이팅 접수중" if _is_open_now else "🔴 웨이팅 마감됨"
         if st.button(toggle_lbl, width="stretch", key="wait_toggle_open"):
             target_db = STORES[selected_store]["db_id"]
             new_val = "FALSE" if _is_open_now else "TRUE"
@@ -648,6 +689,9 @@ def render_inline_payment_board():
     st.session_state.setdefault(pay_end_key, today_dt)
 
     scope_val = st.session_state.get(pay_scope_key, "오늘") or "오늘"
+    if scope_val == "날짜선택":
+        scope_val = "기간"
+        st.session_state[pay_scope_key] = "기간"
     if scope_val == "오늘":
         s_filter_dt, e_filter_dt = today_dt, today_dt
     elif scope_val == "어제":
@@ -709,9 +753,9 @@ def render_inline_payment_board():
 
     with st.container(key="pay_inline_panel"):
         if p_cnt > 0:
-            c_head, c_scope, c_ok = st.columns([2.85, 1.55, 0.95], vertical_alignment="center")
+            c_head, c_scope, c_ok = st.columns([3.52, 1.26, 0.72], vertical_alignment="center")
         else:
-            c_head, c_scope = st.columns([3.3, 1.7], vertical_alignment="center")
+            c_head, c_scope = st.columns([3.72, 1.28], vertical_alignment="center")
             c_ok = None
 
         with c_head:
@@ -719,7 +763,7 @@ def render_inline_payment_board():
                 f"""
                 <div class="pay-bar-head" title="12초 자동갱신 · {now_hm_s}">
                     <span class="pay-live-dot"></span>
-                    <span class="pay-bar-title">실시간 계좌입금 · 지역화폐 내역</span>
+                    <span class="pay-bar-title">실시간 입금 · 지역화폐</span>
                     <span class="pay-pill pay-pill-bank">🏦 입금 {bank_cnt}건 · {bank_sum:,}원</span>
                     <span class="pay-pill pay-pill-chak">🎫 지역화폐 {chak_cnt}건 · {chak_net:,}원{cancel_txt}</span>
                     <span class="pay-pill pay-pill-net">합계 {net_sum:,}원</span>
@@ -730,7 +774,7 @@ def render_inline_payment_board():
         with c_scope:
             st.segmented_control(
                 "조회 기간",
-                options=["오늘", "어제", "7일", "이번달", "날짜선택"],
+                options=["오늘", "어제", "7일", "이번달", "기간"],
                 key=pay_scope_key,
                 label_visibility="collapsed",
                 width="stretch",
@@ -748,7 +792,7 @@ def render_inline_payment_board():
                         load_payment_log_only.clear(db_id)
                     st.rerun(scope="fragment")
 
-        if scope_val == "날짜선택":
+        if scope_val == "기간":
             dc1, dc2, dc3 = st.columns([1.2, 1.2, 2.4], vertical_alignment="center")
             with dc1:
                 st.date_input("시작일", max_value=today_dt, key=pay_start_key, label_visibility="collapsed")
