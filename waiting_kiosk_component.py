@@ -146,10 +146,10 @@ KIOSK_CSS = """
   background: var(--surface);
   border: 1px solid #C8BEB0;
   border-top: 3px solid var(--ink);
-  padding: 16px 18px 14px 18px;
+  padding: 14px 16px 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 9px;
   box-shadow: 0 4px 14px rgba(28, 26, 23, 0.05);
 }
 .bgk-ledger-head {
@@ -157,11 +157,11 @@ KIOSK_CSS = """
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 10px;
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--line);
 }
 .bgk-ledger-k {
-  font-size: 0.98rem;
+  font-size: 0.96rem;
   font-weight: 800;
   letter-spacing: -0.01em;
   color: var(--ink);
@@ -170,12 +170,12 @@ KIOSK_CSS = """
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
   color: var(--seal);
   background: #FDF3F2;
   border: 1px solid #E8C5C1;
-  padding: 4px 10px;
+  padding: 3px 9px;
   border-radius: 999px;
 }
 .bgk-status-dot {
@@ -187,25 +187,25 @@ KIOSK_CSS = """
 .bgk-count-hero {
   background: #FAF7F2;
   border: 1px solid #E2D9CB;
-  padding: 14px 16px;
+  padding: 10px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 .bgk-cell-label {
-  font-size: 1.04rem;
+  font-size: 0.98rem;
   font-weight: 800;
   color: var(--ink);
 }
 .bgk-cell-sub {
-  font-size: 0.77rem;
+  font-size: 0.74rem;
   font-weight: 600;
   color: var(--muted);
-  margin-top: 3px;
+  margin-top: 2px;
 }
 .bgk-cell-val {
   font-family: var(--serif);
-  font-size: 3.15rem;
+  font-size: 2.55rem;
   font-weight: 700;
   color: var(--seal);
   line-height: 1;
@@ -216,32 +216,129 @@ KIOSK_CSS = """
 }
 .bgk-cell-unit {
   font-family: var(--sans);
-  font-size: 1.14rem;
+  font-size: 1.05rem;
   font-weight: 800;
   color: var(--ink);
-  margin-left: 4px;
+  margin-left: 3px;
 }
-.bgk-wait-notice-box {
+
+/* 실시간 대기자 명단 (마스킹) */
+.bgk-queue-box {
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--line);
+  background: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.bgk-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  background: #F4EFE7;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--ink-soft);
+}
+.bgk-queue-list {
   flex: 1;
   display: flex;
   flex-direction: column;
+  justify-content: flex-start;
+  overflow: hidden;
+}
+.bgk-q-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 12px;
+  border-bottom: 1px solid #EFEAE2;
+  font-size: 0.85rem;
+}
+.bgk-q-row:last-child {
+  border-bottom: none;
+}
+.bgk-q-row.called {
+  background: #FDF5F4;
+}
+.bgk-q-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bgk-q-num {
+  font-family: var(--serif);
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+  background: #EFEAE0;
+  padding: 1px 7px;
+  border-radius: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.bgk-q-row.called .bgk-q-num {
+  background: var(--seal);
+  color: #FFFFFF;
+}
+.bgk-q-name {
+  font-weight: 800;
+  color: var(--ink);
+}
+.bgk-q-party {
+  font-size: 0.79rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.bgk-q-st {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.bgk-q-st.called {
+  color: var(--seal);
+  font-weight: 800;
+}
+.bgk-q-more {
+  padding: 5px 12px;
+  text-align: center;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  background: #FAF8F4;
+  border-top: 1px dashed var(--line-strong);
+}
+.bgk-q-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
   justify-content: center;
+  padding: 14px 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: center;
+}
+
+.bgk-wait-notice-box {
   background: #FAF8F4;
   border: 1px solid #E4DDD2;
   border-left: 4px solid var(--seal);
-  padding: 14px 16px;
+  padding: 9px 12px;
 }
 .bgk-wait-notice-title {
-  font-size: 0.86rem;
+  font-size: 0.8rem;
   font-weight: 800;
   color: var(--seal);
-  margin-bottom: 6px;
+  margin-bottom: 3px;
   letter-spacing: -0.01em;
 }
 .bgk-wait-notice {
-  font-size: 0.93rem;
+  font-size: 0.82rem;
   color: var(--ink);
-  line-height: 1.64;
+  line-height: 1.52;
   font-weight: 500;
 }
 .bgk-wait-notice strong {
@@ -250,9 +347,9 @@ KIOSK_CSS = """
   background: linear-gradient(transparent 62%, #F3DFDC 62%);
 }
 .bgk-card-foot {
-  padding-top: 9px;
+  padding-top: 7px;
   border-top: 1px dashed var(--line-strong);
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 600;
   color: var(--muted);
   text-align: center;
@@ -794,6 +891,34 @@ export default function (component) {
       ? `<img class="bgk-qr-img" src="data:image/png;base64,${qrB64}" alt="QR" />`
       : "";
 
+    const qItems = Array.isArray(d.queue_items) ? d.queue_items : [];
+    const extraCnt = Number(d.extra_cnt || 0);
+    let queueHtml = "";
+    if (qItems.length === 0) {
+      queueHtml = `<div class="bgk-q-empty">현재 대기 중인 팀이 없습니다</div>`;
+    } else {
+      let rows = "";
+      qItems.forEach((it) => {
+        const isCalled = Boolean(it.called);
+        const numTxt = "#" + String(it.num || 1).padStart(2, "0");
+        const nmTxt = escapeHtml(it.name || "손님");
+        const pTxt = Number(it.party || 2) + "명";
+        const stTxt = isCalled ? "입장 호출 중" : "대기 중";
+        rows += `
+          <div class="bgk-q-row ${isCalled ? "called" : ""}">
+            <div class="bgk-q-left">
+              <span class="bgk-q-num">${numTxt}</span>
+              <span class="bgk-q-name">${nmTxt}</span>
+              <span class="bgk-q-party">${pTxt}</span>
+            </div>
+            <span class="bgk-q-st ${isCalled ? "called" : ""}">${stTxt}</span>
+          </div>
+        `;
+      });
+      const moreBar = extraCnt > 0 ? `<div class="bgk-q-more">외 ${extraCnt}팀 대기 중</div>` : "";
+      queueHtml = `<div class="bgk-queue-list">${rows}</div>${moreBar}`;
+    }
+
     let partyHtml = "";
     [2, 3, 4, 5].forEach((n) => {
       const cls = (!st.customPartyMode && st.party === n) ? "bgk-p-btn on" : "bgk-p-btn";
@@ -907,6 +1032,13 @@ export default function (component) {
               <div class="bgk-cell-sub">${countSubTxt}</div>
             </div>
             <div class="bgk-cell-val ${activeCnt === 0 ? "zero" : ""}">${activeCnt}<span class="bgk-cell-unit">팀</span></div>
+          </div>
+          <div class="bgk-queue-box">
+            <div class="bgk-queue-head">
+              <span>실시간 대기 순서</span>
+              <span>호출 순서대로 입장</span>
+            </div>
+            ${queueHtml}
           </div>
           <div class="bgk-wait-notice-box">
             <div class="bgk-wait-notice-title">대기시간 안내</div>
@@ -1076,6 +1208,8 @@ def mount_waiting_kiosk(
     close_msg: str,
     qr_b64: str,
     qr_url: str,
+    queue_items: list[dict] | None = None,
+    extra_cnt: int = 0,
     wait_notice: str = "",
     logo_full_b64: str = "",
     logo_seal_b64: str = "",
@@ -1088,6 +1222,8 @@ def mount_waiting_kiosk(
         data={
             "store_title": store_title,
             "active_cnt": active_cnt,
+            "queue_items": queue_items or [],
+            "extra_cnt": int(extra_cnt or 0),
             "wait_notice": wait_notice,
             "waiting_open": waiting_open,
             "close_msg": close_msg,

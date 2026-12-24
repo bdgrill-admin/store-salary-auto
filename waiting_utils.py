@@ -113,6 +113,23 @@ def mask_phone(raw: str) -> str:
     return s
 
 
+def mask_guest_name_for_public(raw_name: str) -> str:
+    """입구 키오스크 공용 대기 명단 표시용 성함 마스킹 (뒷번호 4자리는 그대로, 실명은 홍*동님)."""
+    s = str(raw_name or "").strip()
+    if not s:
+        return "손님"
+    core = s[:-1].strip() if s.endswith("님") and len(s) > 1 else s
+    if not core:
+        return "손님"
+    if core.isdigit():
+        return f"{core}님"
+    if len(core) == 1:
+        return f"{core}*님"
+    if len(core) == 2:
+        return f"{core[0]}*님"
+    return f"{core[0]}{'*' * (len(core) - 2)}{core[-1]}님"
+
+
 def elapsed_minutes_since(date_str: str, hms_str: str, now_dt: datetime.datetime | None = None) -> int:
     """오늘 등록/호출 시각으로부터 경과한 분을 계산합니다."""
     if not date_str or not hms_str:

@@ -536,23 +536,6 @@ def load_payment_log_only(db_key: str) -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
-def mark_payments_confirmed(db_key: str, sheet_rows: list):
-    """입금확인로그 탭의 선택된 행들의 확인여부를 '확인완료'로 일괄 변경합니다."""
-    if not sheet_rows:
-        return
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_key)
-    ws = ss.worksheet("입금확인로그")
-    headers = [c.strip() for c in ws.row_values(1)]
-    status_idx = headers.index("확인여부") if "확인여부" in headers else 5
-    col_letter = chr(ord("A") + status_idx)
-    batch_payload = [
-        {"range": f"{col_letter}{int(r_num)}", "values": [["확인완료"]]}
-        for r_num in sheet_rows
-    ]
-    ws.batch_update(batch_payload, value_input_option="RAW")
-
-
 def _prepare_payment_log_df(raw_df: pd.DataFrame) -> pd.DataFrame:
     if raw_df is None or raw_df.empty or "수신일시" not in raw_df.columns:
         return pd.DataFrame()
@@ -732,13 +715,6 @@ def render_inline_payment_board():
     else:
         view_pay_df = pd.DataFrame()
 
-    view_pending_rows = []
-    if not view_pay_df.empty and "확인여부" in view_pay_df.columns and "_sheet_row" in view_pay_df.columns:
-        view_pending_rows = view_pay_df[view_pay_df["확인여부"].astype(str).str.strip() != "확인완료"]["_sheet_row"].tolist()
-    elif not view_pay_df.empty and "_sheet_row" in view_pay_df.columns:
-        view_pending_rows = view_pay_df["_sheet_row"].tolist()
-    p_cnt = len(view_pending_rows)
-
     gubun_s = (
         view_pay_df.get("구분", pd.Series([""] * len(view_pay_df))).apply(_fmt_pay_gubun)
         if not view_pay_df.empty
@@ -759,22 +735,9 @@ def render_inline_payment_board():
     net_sum = bank_sum + chak_sum - cancel_sum
 
     cancel_txt = f" (취소 {cancel_cnt})" if cancel_cnt > 0 else ""
-    status_pill = (
-        f'<span class="pay-pill pay-pill-alert">● 미확인 {p_cnt}건</span>'
-        if p_cnt > 0
-        else (
-            '<span class="pay-pill pay-pill-ok">✓ 확인완료</span>'
-            if not view_pay_df.empty
-            else f'<span class="pay-pill pay-pill-ok">{now_hm_s} 기준</span>'
-        )
-    )
 
     with st.container(border=True, key="pay_inline_panel"):
-        if p_cnt > 0:
-            c_head, c_scope, c_ok = st.columns([3.52, 1.26, 0.72], vertical_alignment="center")
-        else:
-            c_head, c_scope = st.columns([3.72, 1.28], vertical_alignment="center")
-            c_ok = None
+        c_head, c_scope = st.columns([3.68, 1.32], vertical_alignment="center")
 
         with c_head:
             _md_html(
@@ -785,7 +748,7 @@ def render_inline_payment_board():
                     <span class="pay-pill pay-pill-bank">🏦 입금 {bank_cnt}건 · {bank_sum:,}원</span>
                     <span class="pay-pill pay-pill-chak">🎫 지역화폐 {chak_cnt}건 · {chak_net:,}원{cancel_txt}</span>
                     <span class="pay-pill pay-pill-net">합계 {net_sum:,}원</span>
-                    {status_pill}
+                    <span class="pay-pill pay-pill-ok">{now_hm_s} 기준</span>
                 </div>
                 """
             )
@@ -797,18 +760,6 @@ def render_inline_payment_board():
                 label_visibility="collapsed",
                 width="stretch",
             )
-        if c_ok is not None:
-            with c_ok:
-                if st.button(
-                    f"✓ {p_cnt}건 확인",
-                    key=f"wait_pay_confirm_btn_{selected_store}",
-                    type="primary",
-                    width="stretch",
-                ):
-                    with st.spinner("확인 처리 중..."):
-                        mark_payments_confirmed(db_id, view_pending_rows)
-                        load_payment_log_only.clear(db_id)
-                    st.rerun(scope="fragment")
 
         if scope_val == "기간":
             dc1, dc2, dc3 = st.columns([1.2, 1.2, 2.4], vertical_alignment="center")
@@ -833,7 +784,6 @@ def render_inline_payment_board():
         for idx, row in view_pay_df.iterrows():
             gubun = gubun_s.iloc[idx]
             amt_v = int(row.get("_amt_int", 0))
-            is_done = str(row.get("확인여부", "")).strip() == "확인완료"
             dt_v = row.get("_dt_sort", pd.NaT)
             if pd.notna(dt_v):
                 dt_txt = dt_v.strftime("%m/%d %H:%M:%S") if show_date_part else dt_v.strftime("%H:%M:%S")
@@ -860,20 +810,12 @@ def render_inline_payment_board():
                 tag_html = '<span class="pay-tag pay-tag-bank">🏦 계좌입금</span>'
                 amt_html = f'<span style="color:#1E3A8A;font-weight:900;">{amt_v:,}원</span>'
 
-            new_cls = "" if is_done else " pay-row-new"
-            st_html = (
-                '<span style="color:#64748B;font-size:0.78rem;">✓ 확인</span>'
-                if is_done
-                else '<span style="color:#DC2626;font-size:0.78rem;font-weight:800;">● 미확인</span>'
-            )
-
             tr_list.append(
-                f'<tr class="{row_cls}{new_cls}">'
+                f'<tr class="{row_cls}">'
                 f'<td style="color:#475569;font-variant-numeric:tabular-nums;">{html.escape(dt_txt)}</td>'
                 f'<td>{tag_html}</td>'
                 f'<td style="color:#0F172A;font-weight:700;">{html.escape(payer_raw)}</td>'
                 f'<td style="text-align:right;font-size:0.95rem;font-variant-numeric:tabular-nums;">{amt_html}</td>'
-                f'<td style="text-align:center;">{st_html}</td>'
                 f'</tr>'
             )
 
@@ -883,11 +825,10 @@ def render_inline_payment_board():
                 <table class="pay-tbl">
                     <thead>
                         <tr>
-                            <th style="width:18%;">수신시각</th>
-                            <th style="width:20%;">구분</th>
-                            <th style="width:30%;">입금자 / 상세</th>
-                            <th style="width:18%;text-align:right;">금액</th>
-                            <th style="width:14%;text-align:center;">상태</th>
+                            <th style="width:22%;">수신시각</th>
+                            <th style="width:24%;">구분</th>
+                            <th style="width:34%;">입금자 / 상세</th>
+                            <th style="width:20%;text-align:right;">금액</th>
                         </tr>
                     </thead>
                     <tbody>{"".join(tr_list)}</tbody>

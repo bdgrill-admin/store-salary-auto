@@ -19,6 +19,7 @@ from waiting_kiosk_component import mount_waiting_kiosk
 from waiting_utils import (
     ACTIVE_STATUSES,
     DEFAULT_WAIT_TIME_NOTICE,
+    STATUS_CALLED,
     enqueue_waiting_sms,
     get_waiting_qr_url,
     get_waiting_ticket_url,
@@ -27,6 +28,7 @@ from waiting_utils import (
     load_brand_logos_b64,
     load_waiting_today,
     make_qr_png_bytes,
+    mask_guest_name_for_public,
     normalize_phone,
     register_waiting_entry,
 )
@@ -119,9 +121,28 @@ def render_kiosk_fragment():
     ).strip()
 
     today_str = kst_today_str()
+    queue_items: list[dict] = []
+    extra_cnt = 0
     try:
         df_today = load_waiting_today(db_id, today_str)
-        active_cnt = int(df_today["상태"].isin(ACTIVE_STATUSES).sum()) if not df_today.empty else 0
+        if not df_today.empty:
+            act_df = df_today[df_today["상태"].isin(ACTIVE_STATUSES)].copy()
+            act_df["_ord"] = act_df["상태"].apply(lambda s: 0 if s == STATUS_CALLED else 1)
+            act_df = act_df.sort_values(["_ord", "대기번호"]).reset_index(drop=True)
+            active_cnt = len(act_df)
+            max_show = 4
+            for _, r in act_df.head(max_show).iterrows():
+                queue_items.append(
+                    {
+                        "num": int(r.get("대기번호", 0) or 0),
+                        "name": mask_guest_name_for_public(str(r.get("성함", ""))),
+                        "party": int(r.get("인원수", 2) or 2),
+                        "called": str(r.get("상태", "")) == STATUS_CALLED,
+                    }
+                )
+            extra_cnt = max(0, active_cnt - max_show)
+        else:
+            active_cnt = 0
     except Exception:
         active_cnt = 0
 
@@ -130,6 +151,8 @@ def render_kiosk_fragment():
     result = mount_waiting_kiosk(
         store_title=store_title,
         active_cnt=active_cnt,
+        queue_items=queue_items,
+        extra_cnt=extra_cnt,
         wait_notice=wait_notice,
         waiting_open=waiting_open,
         close_msg=close_msg,

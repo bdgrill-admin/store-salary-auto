@@ -2,8 +2,10 @@ name: Keep Streamlit Awake
 
 on:
   schedule:
-    # 5시간마다 실행 (Streamlit Cloud 12시간 비활성 슬립 한도 대비 충분한 여유)
-    - cron: "17 */5 * * *"
+    # 심야(22:01~09:44 KST) 완전 휴식 · 주간+영업시간(09:45, 13:45, 17:45, 22:00 KST)에만 가동
+    # 22:00 마감 점검 -> 익일 09:45 점검 간격이 11시간 45분으로 12시간 슬립 한도 내 상시 유지
+    - cron: "45 0,4,8 * * *"
+    - cron: "0 13 * * *"
   workflow_dispatch:
 
 jobs:
