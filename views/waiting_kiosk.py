@@ -18,6 +18,7 @@ from ui_styles import apply_base_theme
 from waiting_kiosk_component import mount_waiting_kiosk
 from waiting_utils import (
     ACTIVE_STATUSES,
+    DEFAULT_WAIT_TIME_NOTICE,
     enqueue_waiting_sms,
     get_waiting_qr_url,
     get_waiting_ticket_url,
@@ -93,7 +94,7 @@ def render_kiosk_fragment():
     from_phone = str(app_cfg.get("solapi_sender_phone") or "").strip()
     waiting_open = str(app_cfg.get("waiting_open", "TRUE")).strip().upper() != "FALSE"
     waiting_sms_enabled = str(app_cfg.get("waiting_sms_enabled", "TRUE")).strip().upper() != "FALSE"
-    avg_min_per_team = max(5, min(60, int(float(app_cfg.get("waiting_avg_min_per_team") or 12))))
+    wait_notice = str(app_cfg.get("waiting_time_notice") or DEFAULT_WAIT_TIME_NOTICE).strip()
     close_msg = str(
         app_cfg.get("waiting_close_msg")
         or f"현재 현장 웨이팅 접수가 마감되었습니다. 입장 가능 여부는 매장 직원에게 문의해 주세요. ({store_phone})"
@@ -106,13 +107,12 @@ def render_kiosk_fragment():
     except Exception:
         active_cnt = 0
 
-    est_min = (active_cnt + 1) * avg_min_per_team
     last_receipt = st.session_state.get("_kiosk_last_receipt")
 
     result = mount_waiting_kiosk(
         store_title=store_title,
         active_cnt=active_cnt,
-        est_min=est_min,
+        wait_notice=wait_notice,
         waiting_open=waiting_open,
         close_msg=close_msg,
         qr_b64=qr_b64,
@@ -157,7 +157,7 @@ def render_kiosk_fragment():
                         store_phone=store_phone,
                         from_phone=from_phone,
                         ticket_url=t_url,
-                        notify_order_room=True,
+                        notify_ops_room=True,
                     )
                 st.session_state["_kiosk_last_receipt"] = {
                     "nonce": sub_ts,

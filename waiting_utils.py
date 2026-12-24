@@ -68,6 +68,12 @@ ACTIVE_STATUSES = (STATUS_WAITING, STATUS_CALLED)
 BRAND_WAITING_URL = "https://bdgrill.kr/waiting"
 APP_BASE_URL = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/"
 
+DEFAULT_WAIT_TIME_NOTICE = (
+    "식사 중인 손님을 재촉하지 않고 정성껏 상을 준비해 드리고 있어 "
+    "정확한 예상 대기시간은 안내드리지 못하고 있습니다. "
+    "자리가 마련되는 대로 가장 먼저 문자로 모시겠습니다."
+)
+
 
 def kst_now() -> datetime.datetime:
     return datetime.datetime.now(KST)
@@ -375,11 +381,13 @@ def enqueue_waiting_sms(
     from_phone: str = "",
     ticket_url: str = "",
     notify_order_room: bool = False,
+    notify_ops_room: bool = False,
 ) -> tuple[bool, str]:
     """
     집 미니PC 관제 허브(봇_명령큐: SEND_WAITING_SMS)를 통해 솔라피 문자를 발송 요청합니다.
     event_type: 'registered' | 'called' | 'recalled'
     """
+    should_notify_ops = bool(notify_ops_room or notify_order_room)
     digits, _ = normalize_phone(ticket.get("연락처", ""))
     num = int(ticket.get("대기번호", 0) or 0)
     name = str(ticket.get("성함", "") or "손님").strip()
@@ -409,7 +417,7 @@ def enqueue_waiting_sms(
         )
         subj = f"[{store_name}] 웨이팅 {num}번 입장 호출"
 
-    if not is_valid_mobile_digits(digits) and not notify_order_room:
+    if not is_valid_mobile_digits(digits) and not should_notify_ops:
         return False, "유효한 휴대폰 번호 없음"
 
     payload = {
@@ -426,7 +434,7 @@ def enqueue_waiting_sms(
         "from_phone": str(from_phone or "").strip(),
         "subject": subj,
         "sms_text": sms_text,
-        "notify_order_room": bool(notify_order_room),
+        "notify_ops_room": should_notify_ops,
         "total_active": int(total_active or 0),
     }
 
@@ -509,14 +517,23 @@ def build_a4_qr_poster_html(
     store_title: str,
     qr_url: str,
     store_phone: str = "031-713-0342",
-    subtitle: str = "숙성 한돈 참숯구이 전문점",
+    subtitle: str = "공식 한돈인증점 · 참숯 숙성구이 전문점",
     qr_png_bytes: bytes = b"",
+    wait_notice: str = DEFAULT_WAIT_TIME_NOTICE,
 ) -> str:
-    """매장 입구 코팅/스탠드용 A4 인쇄 HTML 안내판을 생성합니다."""
+    """매장 입구 코팅/스탠드용 A4 인쇄 HTML 안내판 (bdgrill.kr 한지 에디토리얼 톤 + 공식 로고)."""
     s_title = html.escape(store_title or "분당그릴")
     s_sub = html.escape(subtitle or "")
-    s_url = html.escape(qr_url or BRAND_WAITING_URL)
+    s_url = html.escape((qr_url or BRAND_WAITING_URL).replace("https://", "").replace("http://", ""))
     s_phone = html.escape(store_phone or "")
+    s_notice = html.escape((wait_notice or DEFAULT_WAIT_TIME_NOTICE).strip())
+
+    logo_full_b64, _ = load_brand_logos_b64()
+    logo_tag = (
+        f'<img src="data:image/png;base64,{logo_full_b64}" alt="{s_title}" class="brand-logo" />'
+        if logo_full_b64
+        else f'<h1 class="brand-title">{s_title}</h1>'
+    )
 
     if qr_png_bytes:
         b64 = base64.b64encode(qr_png_bytes).decode("ascii")
@@ -533,7 +550,8 @@ def build_a4_qr_poster_html(
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>{s_title} 입구 웨이팅 QR 안내판 (A4 인쇄용)</title>
+<title>{s_title} 입구 웨이팅 QR 안내판 (A4)</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@500;600;700&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
 <style>
   @page {{ size: A4 portrait; margin: 0; }}
@@ -541,178 +559,179 @@ def build_a4_qr_poster_html(
   body {{
     margin: 0;
     padding: 0;
-    background: #E2E8F0;
+    background: #E4DDD2;
     font-family: 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', sans-serif;
-    color: #0F172A;
+    color: #1C1A17;
     word-break: keep-all;
   }}
   .print-bar {{
     position: sticky;
     top: 0;
     z-index: 20;
-    background: #0F172A;
-    color: #FFFFFF;
-    padding: 12px 20px;
+    background: #1C1A17;
+    color: #FAF8F4;
+    padding: 12px 22px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    font-size: 14px;
   }}
   .print-btn {{
-    background: #EA580C;
+    background: #A32920;
     color: #FFFFFF;
     border: none;
-    border-radius: 8px;
+    border-radius: 3px;
     padding: 10px 20px;
-    font-size: 15px;
-    font-weight: 800;
+    font-size: 14px;
+    font-weight: 700;
     cursor: pointer;
   }}
   .sheet {{
     width: 210mm;
     min-height: 297mm;
     margin: 16px auto;
-    background: #FFFFFF;
-    padding: 18mm 16mm 16mm 16mm;
+    background: #FAF8F4;
+    padding: 20mm 18mm 18mm 18mm;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: space-between;
-    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
-    border: 1px solid #CBD5E1;
+    border: 1px solid #CFC5B6;
   }}
-  .header-box {{
+  .top-head {{
     width: 100%;
-    background: linear-gradient(135deg, #111827 0%, #1F2937 100%);
-    color: #FFFFFF;
-    border-radius: 18px;
-    padding: 24px 28px;
     text-align: center;
-    border-bottom: 5px solid #D97706;
+    padding-bottom: 16px;
+    border-bottom: 1.5px solid #1C1A17;
   }}
-  .brand-sub {{
-    font-size: 15px;
-    letter-spacing: 0.12em;
-    color: #FCD34D;
-    font-weight: 700;
-    margin-bottom: 6px;
+  .brand-logo {{
+    height: 36mm;
+    width: auto;
+    margin: 0 auto 8px auto;
+    display: block;
   }}
   .brand-title {{
-    font-size: 40px;
-    font-weight: 900;
-    letter-spacing: -0.02em;
-    margin: 0;
+    font-family: 'Noto Serif KR', serif;
+    font-size: 36px;
+    font-weight: 700;
+    margin: 0 0 6px 0;
+  }}
+  .brand-sub {{
+    font-size: 13px;
+    letter-spacing: 0.14em;
+    color: #7A7369;
+    font-weight: 600;
   }}
   .headline {{
-    margin-top: 22px;
     text-align: center;
+    margin-top: 14px;
+  }}
+  .eyebrow {{
+    font-size: 12px;
+    letter-spacing: 0.18em;
+    color: #A32920;
+    font-weight: 700;
+    margin-bottom: 8px;
   }}
   .headline h2 {{
-    font-size: 32px;
-    font-weight: 900;
+    font-family: 'Noto Serif KR', serif;
+    font-size: 30px;
+    font-weight: 700;
     margin: 0 0 8px 0;
-    color: #0F172A;
+    color: #1C1A17;
     letter-spacing: -0.02em;
   }}
   .headline p {{
-    font-size: 17px;
-    color: #475569;
+    font-size: 15.5px;
+    color: #4A453E;
     margin: 0;
-    font-weight: 600;
+    font-weight: 500;
   }}
   .qr-card {{
-    margin: 22px 0;
+    margin: 16px 0;
     padding: 22px 26px 18px 26px;
-    border: 3px solid #0F172A;
-    border-radius: 22px;
+    border: 1.5px solid #1C1A17;
     background: #FFFFFF;
     text-align: center;
-    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
   }}
   .qr-img {{
-    width: 78mm;
-    height: 78mm;
+    width: 74mm;
+    height: 74mm;
     display: block;
     margin: 0 auto;
   }}
   .qr-url {{
     margin-top: 12px;
-    font-size: 16px;
-    font-weight: 800;
-    color: #1E293B;
-    letter-spacing: -0.01em;
+    font-size: 15px;
+    font-weight: 700;
+    color: #A32920;
+    letter-spacing: 0.02em;
   }}
   .steps {{
     width: 100%;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 12px;
-    margin-top: 6px;
+    border-top: 1.5px solid #1C1A17;
+    border-bottom: 1px solid #CFC5B6;
+    background: #F2EEE6;
   }}
   .step {{
-    background: #F8FAFC;
-    border: 1.5px solid #E2E8F0;
-    border-radius: 14px;
-    padding: 16px 12px;
+    padding: 16px 14px;
     text-align: center;
+    border-right: 1px solid #CFC5B6;
   }}
+  .step:last-child {{ border-right: none; }}
   .step-num {{
-    display: inline-block;
-    width: 30px;
-    height: 30px;
-    line-height: 30px;
-    border-radius: 999px;
-    background: #0F172A;
-    color: #FFFFFF;
-    font-weight: 800;
-    font-size: 15px;
-    margin-bottom: 8px;
+    font-family: 'Noto Serif KR', serif;
+    font-size: 13px;
+    color: #A32920;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    margin-bottom: 6px;
   }}
   .step-title {{
-    font-size: 17px;
-    font-weight: 800;
-    color: #0F172A;
+    font-family: 'Noto Serif KR', serif;
+    font-size: 16.5px;
+    font-weight: 700;
+    color: #1C1A17;
     margin-bottom: 4px;
   }}
   .step-desc {{
-    font-size: 13.5px;
-    color: #475569;
-    line-height: 1.4;
+    font-size: 13px;
+    color: #4A453E;
+    line-height: 1.45;
   }}
   .footer-note {{
     width: 100%;
-    margin-top: 18px;
-    padding: 14px 18px;
-    border-radius: 12px;
-    background: #FFFBEB;
-    border: 1px solid #FDE68A;
+    padding-top: 12px;
     text-align: center;
-    font-size: 13.5px;
-    color: #78350F;
-    line-height: 1.55;
-    font-weight: 600;
+    font-size: 12.8px;
+    color: #4A453E;
+    line-height: 1.65;
   }}
   @media print {{
-    body {{ background: #FFFFFF; }}
+    body {{ background: #FAF8F4; }}
     .no-print {{ display: none !important; }}
-    .sheet {{ margin: 0; border: none; box-shadow: none; width: 210mm; height: 297mm; }}
+    .sheet {{ margin: 0; border: none; width: 210mm; height: 297mm; }}
   }}
 </style>
 </head>
 <body>
   <div class="print-bar no-print">
-    <div><strong>{s_title} 입구 웨이팅 QR 안내판</strong> · 인쇄 설정에서 <b>배경 그래픽 체크</b> 후 A4로 출력해 코팅하시면 깔끔합니다.</div>
-    <button class="print-btn" onclick="window.print()">🖨️ A4 바로 인쇄</button>
+    <div><strong>{s_title} 입구 웨이팅 QR 안내판</strong> · 인쇄 설정에서 <b>배경 그래픽 체크</b> 후 A4로 출력하세요.</div>
+    <button class="print-btn" onclick="window.print()">A4 인쇄하기</button>
   </div>
   <div class="sheet">
-    <div class="header-box">
+    <div class="top-head">
+      {logo_tag}
       <div class="brand-sub">{s_sub}</div>
-      <h1 class="brand-title">{s_title}</h1>
     </div>
 
     <div class="headline">
-      <h2>📱 QR 스캔으로 간편 웨이팅</h2>
-      <p>앱 설치 없이 휴대폰 카메라로 비추면 바로 대기 등록됩니다</p>
+      <div class="eyebrow">MOBILE WAITING</div>
+      <h2>모바일 웨이팅 등록 안내</h2>
+      <p>별도 앱 설치 없이 휴대폰 카메라로 QR 코드를 비춰주세요</p>
     </div>
 
     <div class="qr-card">
@@ -722,26 +741,25 @@ def build_a4_qr_poster_html(
 
     <div class="steps">
       <div class="step">
-        <div class="step-num">1</div>
+        <div class="step-num">STEP 01</div>
         <div class="step-title">QR 코드 스캔</div>
-        <div class="step-desc">휴대폰 기본 카메라로<br/>위 QR을 비춰주세요</div>
+        <div class="step-desc">휴대폰 기본 카메라로<br/>위 코드를 비춰주세요</div>
       </div>
       <div class="step">
-        <div class="step-num">2</div>
-        <div class="step-title">인원 · 번호 입력</div>
-        <div class="step-desc">인원수와 휴대폰 번호만<br/>입력하면 접수 완료</div>
+        <div class="step-num">STEP 02</div>
+        <div class="step-title">인원 · 연락처 입력</div>
+        <div class="step-desc">2인 이상 방문 인원과<br/>연락처를 입력해 주세요</div>
       </div>
       <div class="step">
-        <div class="step-num">3</div>
-        <div class="step-title">문자 받고 입장</div>
-        <div class="step-desc">차례가 되면 문자로<br/>바로 호출해 드립니다</div>
+        <div class="step-num">STEP 03</div>
+        <div class="step-title">호출 문자 수신</div>
+        <div class="step-desc">자리가 준비되는 즉시<br/>문자로 모시겠습니다</div>
       </div>
     </div>
 
     <div class="footer-note">
-      • 호출 문자 수신 후 <b>5분 이내</b> 미입장 시 다음 순서로 넘어갈 수 있습니다.<br/>
-      • QR 등록이 어려우신 분은 매장 직원에게 말씀해 주세요. (문의: {s_phone})<br/>
-      • 입력하신 연락처는 웨이팅 호출 안내에만 사용되며 <b>당일 영업 종료 후 자동 파기</b>됩니다.
+      {s_notice}<br/>
+      호출 문자 수신 후 <b>5분 이내</b> 미입장 시 다음 순서로 넘어갈 수 있습니다. (문의 {s_phone} · 연락처 당일 자동 파기)
     </div>
   </div>
 </body>

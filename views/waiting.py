@@ -26,6 +26,7 @@ from store_registry import (
 from ui_styles import apply_base_theme
 from waiting_utils import (
     ACTIVE_STATUSES,
+    DEFAULT_WAIT_TIME_NOTICE,
     STATUS_CALLED,
     STATUS_CANCELLED,
     STATUS_NOSHOW,
@@ -535,7 +536,7 @@ with st.expander("➕ 현장 수기 등록 (QR 사용이 어려운 손님 대리
                     memo=m_memo.strip(),
                     source="수기",
                 )
-                if not is_existing and is_valid_mobile_digits(digits) and waiting_sms_enabled:
+                if not is_existing and waiting_sms_enabled:
                     t_url = get_waiting_ticket_url(selected_store, ticket["대기ID"], app_cfg)
                     enqueue_waiting_sms(
                         db_id=db_id,
@@ -547,7 +548,7 @@ with st.expander("➕ 현장 수기 등록 (QR 사용이 어려운 손님 대리
                         store_phone=store_phone,
                         from_phone=from_phone,
                         ticket_url=t_url,
-                        notify_order_room=False,
+                        notify_ops_room=True,
                     )
                 st.session_state["wait_flash_msg"] = (
                     f"이미 대기 중인 번호입니다 (#{int(ticket['대기번호']):02d} {ticket['성함']})."
@@ -577,6 +578,7 @@ with st.expander("🖨️ 입구 QR 안내판 (A4 인쇄 · 코팅용)", expande
             qr_url=qr_url,
             store_phone=store_phone,
             qr_png_bytes=qr_png,
+            wait_notice=str(app_cfg.get("waiting_time_notice") or DEFAULT_WAIT_TIME_NOTICE).strip(),
         )
         st.download_button(
             "🖨️ 입구 QR 안내판 (A4 인쇄용 HTML 다운로드)",

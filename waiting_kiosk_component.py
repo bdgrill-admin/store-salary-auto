@@ -131,17 +131,19 @@ KIOSK_CSS = """
   border-radius: 50%;
   background: var(--seal);
 }
-.bgk-ledger-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.bgk-ledger-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--line);
 }
-.bgk-ledger-cell {
-  padding-right: 14px;
-}
-.bgk-ledger-cell + .bgk-ledger-cell {
-  padding-right: 0;
-  padding-left: 16px;
-  border-left: 1px solid var(--line-strong);
+.bgk-wait-notice {
+  margin-top: 10px;
+  font-size: 0.76rem;
+  color: var(--ink-soft);
+  line-height: 1.55;
+  font-weight: 500;
 }
 .bgk-cell-label {
   font-size: 0.78rem;
@@ -680,7 +682,7 @@ export default function (component) {
     const d = st.data;
     const storeTitle = d.store_title || "분당그릴";
     const activeCnt = Number(d.active_cnt || 0);
-    const estMin = Number(d.est_min || 12);
+    const waitNotice = d.wait_notice || "식사 중인 손님을 재촉하지 않고 정성껏 상을 준비해 드리고 있어 정확한 예상 대기시간은 안내드리지 못하고 있습니다. 자리가 마련되는 대로 가장 먼저 문자로 모시겠습니다.";
     const isOpen = d.waiting_open !== false;
     const closeMsg = d.close_msg || "현재 현장 웨이팅 접수가 마감되었습니다. 입장 가능 여부는 매장 직원에게 문의해 주세요.";
     const qrB64 = d.qr_b64 || "";
@@ -727,10 +729,6 @@ export default function (component) {
         <span class="bgk-chair-dot"></span>아기의자
       </button>
     `;
-
-    const estHtml = activeCnt === 0
-      ? `<div class="bgk-cell-val" style="font-size:1.45rem;padding-top:6px;">곧 안내</div>`
-      : `<div class="bgk-cell-val">${estMin}<span class="bgk-cell-unit">분</span></div>`;
 
     let modalHtml = "";
     if (!isOpen) {
@@ -806,16 +804,11 @@ export default function (component) {
             <span class="bgk-ledger-k">WAITING STATUS</span>
             <span class="bgk-status-dot-wrap"><span class="bgk-status-dot"></span>현장 접수 중</span>
           </div>
-          <div class="bgk-ledger-grid">
-            <div class="bgk-ledger-cell">
-              <div class="bgk-cell-label">현재 대기</div>
-              <div class="bgk-cell-val">${activeCnt}<span class="bgk-cell-unit">팀</span></div>
-            </div>
-            <div class="bgk-ledger-cell">
-              <div class="bgk-cell-label">예상 대기시간</div>
-              ${estHtml}
-            </div>
+          <div class="bgk-ledger-row">
+            <span class="bgk-cell-label" style="margin-bottom:0;font-size:0.86rem;">현재 대기 팀</span>
+            <div class="bgk-cell-val">${activeCnt}<span class="bgk-cell-unit">팀</span></div>
           </div>
+          <div class="bgk-wait-notice">${waitNotice}</div>
         </div>
 
         <div class="bgk-qr-box">
@@ -984,11 +977,11 @@ def mount_waiting_kiosk(
     *,
     store_title: str,
     active_cnt: int,
-    est_min: int,
     waiting_open: bool,
     close_msg: str,
     qr_b64: str,
     qr_url: str,
+    wait_notice: str = "",
     logo_full_b64: str = "",
     logo_seal_b64: str = "",
     receipt: dict | None = None,
@@ -1000,7 +993,7 @@ def mount_waiting_kiosk(
         data={
             "store_title": store_title,
             "active_cnt": active_cnt,
-            "est_min": est_min,
+            "wait_notice": wait_notice,
             "waiting_open": waiting_open,
             "close_msg": close_msg,
             "qr_b64": qr_b64,
