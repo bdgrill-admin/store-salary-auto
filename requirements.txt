@@ -10,3 +10,4 @@ reportlab
 Pillow
 google-api-python-client
 pypdf
+qrcode

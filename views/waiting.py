@@ -1,0 +1,500 @@
+"""
+================================================================================
+[파일명] views/waiting.py
+[역할] 매장 카운터/홀 현장용 실시간 QR 웨이팅 관리 보드
+[주요 기능]
+  1. 10초 자동 갱신 대기 목록 (호출중 우선 강조 + 대기 경과 시간 실시간 표기)
+  2. 원터치 [📢 입장 호출] -> 집 미니PC 경유 솔라피 자동 문자 발송
+  3. 원터치 [✅ 입장 완료] / [📢 재호출] / [❌ 노쇼·취소]
+  4. 웨이팅 접수중/마감 원클릭 토글 + QR 어려운 어르신용 5초 현장 수기 등록
+  5. 매장 입구 코팅용 A4 QR 안내판 즉시 미리보기 & HTML 다운로드 (Ctrl+P 바로 인쇄)
+================================================================================
+"""
+
+from __future__ import annotations
+
+import streamlit as st
+
+from store_registry import (
+    load_all_stores,
+    load_store_settings,
+    update_store_setting_keys,
+)
+from ui_styles import apply_base_theme
+from waiting_utils import (
+    ACTIVE_STATUSES,
+    STATUS_CALLED,
+    STATUS_CANCELLED,
+    STATUS_NOSHOW,
+    STATUS_SEATED,
+    STATUS_WAITING,
+    build_a4_qr_poster_html,
+    elapsed_minutes_since,
+    enqueue_waiting_sms,
+    get_waiting_qr_url,
+    get_waiting_ticket_url,
+    is_valid_mobile_digits,
+    kst_now,
+    kst_today_str,
+    load_waiting_today,
+    make_qr_png_bytes,
+    mask_phone,
+    normalize_phone,
+    register_waiting_entry,
+    update_waiting_status,
+)
+
+apply_base_theme(max_width=1280)
+st.markdown(
+    """
+    <style>
+        .block-container, div[data-testid="stMainBlockContainer"] {
+            padding-top: 1.5rem !important;
+            padding-bottom: 2.2rem !important;
+        }
+        div[class*="st-key-wait_top_hdr"] div[data-testid="stHorizontalBlock"] {
+            align-items: center !important;
+            gap: 0.55rem !important;
+        }
+        div[class*="st-key-wait_top_hdr"] div[data-testid="column"],
+        div[class*="st-key-wait_top_hdr"] div[data-testid="stColumn"] {
+            display: flex !important;
+            align-items: center !important;
+        }
+        div[class*="st-key-wait_top_hdr"] div[data-testid="column"] > div,
+        div[class*="st-key-wait_top_hdr"] div[data-testid="stColumn"] > div {
+            width: 100% !important;
+        }
+        div[class*="st-key-wait_top_hdr"] [data-testid="stMarkdownContainer"] {
+            margin-top: 0 !important;
+            margin-bottom: 0 !important;
+        }
+        div[class*="st-key-wait_top_hdr"] div[data-baseweb="select"] > div {
+            min-height: 38px !important;
+            height: 38px !important;
+        }
+        div[class*="st-key-wait_top_hdr"] .stButton > button {
+            min-height: 38px !important;
+            height: 38px !important;
+            padding-top: 0 !important;
+            padding-bottom: 0 !important;
+            white-space: nowrap !important;
+        }
+        .wait-kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 8px;
+            margin: 0.35rem 0 0.75rem 0;
+        }
+        @media (max-width: 720px) {
+            .wait-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        .wait-kpi {
+            background: #FFFFFF;
+            border: 1px solid #E2E8F0;
+            border-radius: 10px;
+            padding: 0.58rem 0.85rem;
+        }
+        .wait-kpi-lbl { font-size: 0.76rem; font-weight: 700; color: #64748B; }
+        .wait-kpi-val { font-size: 1.22rem; font-weight: 900; color: #0F172A; margin-top: 2px; }
+        .wait-card-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 0.25rem;
+        }
+        .wait-num-pill {
+            display: inline-block;
+            padding: 0.2rem 0.65rem;
+            border-radius: 999px;
+            font-size: 0.88rem;
+            font-weight: 900;
+            background: #0F172A;
+            color: #FFFFFF;
+            margin-right: 6px;
+        }
+        .wait-num-pill-called {
+            background: #059669;
+        }
+        .wait-name {
+            font-size: 1.08rem;
+            font-weight: 800;
+            color: #0F172A;
+        }
+        .wait-party {
+            display: inline-block;
+            margin-left: 6px;
+            padding: 0.14rem 0.55rem;
+            border-radius: 6px;
+            background: #EFF6FF;
+            color: #1D4ED8;
+            font-size: 0.84rem;
+            font-weight: 800;
+        }
+        .wait-baby {
+            display: inline-block;
+            margin-left: 4px;
+            padding: 0.14rem 0.5rem;
+            border-radius: 6px;
+            background: #FEF3C7;
+            color: #92400E;
+            font-size: 0.78rem;
+            font-weight: 800;
+        }
+        .wait-meta {
+            font-size: 0.82rem;
+            color: #475569;
+            margin-top: 2px;
+        }
+        .wait-status-called {
+            font-size: 0.8rem;
+            font-weight: 800;
+            color: #047857;
+            background: #D1FAE5;
+            padding: 0.18rem 0.6rem;
+            border-radius: 999px;
+        }
+        .wait-status-wait {
+            font-size: 0.8rem;
+            font-weight: 800;
+            color: #1D4ED8;
+            background: #DBEAFE;
+            padding: 0.18rem 0.6rem;
+            border-radius: 999px;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+STORES = load_all_stores()
+store_names = list(STORES.keys())
+st.session_state.setdefault("wait_store_sel", store_names[0])
+if st.session_state["wait_store_sel"] not in STORES:
+    st.session_state["wait_store_sel"] = store_names[0]
+
+_pre_store = st.session_state["wait_store_sel"]
+_pre_cfg = load_store_settings(STORES[_pre_store]["db_id"], _pre_store)
+_is_open_now = str(_pre_cfg.get("waiting_open", "TRUE")).strip().upper() != "FALSE"
+
+with st.container(key="wait_top_hdr"):
+    hc1, hc2, hc3, hc4 = st.columns([2.2, 0.9, 0.95, 0.7], vertical_alignment="center")
+    with hc1:
+        st.markdown('<div class="app-title" style="white-space:nowrap;">▪&nbsp;&nbsp;웨이팅관리</div>', unsafe_allow_html=True)
+    with hc2:
+        selected_store = st.selectbox(
+            "매장 선택",
+            options=store_names,
+            label_visibility="collapsed",
+            key="wait_store_sel",
+        )
+    with hc3:
+        toggle_lbl = "🟢 접수중 (마감하기)" if _is_open_now else "🔴 마감됨 (다시 열기)"
+        if st.button(toggle_lbl, width="stretch", key="wait_toggle_open"):
+            target_db = STORES[selected_store]["db_id"]
+            new_val = "FALSE" if _is_open_now else "TRUE"
+            update_store_setting_keys(target_db, {"waiting_open": new_val}, store_name=selected_store)
+            st.toast(
+                "웨이팅 접수를 열었습니다." if new_val == "TRUE" else "웨이팅 접수를 마감했습니다.",
+                icon=":material/check_circle:",
+            )
+            st.rerun()
+    with hc4:
+        if st.button("새로고침", icon=":material/refresh:", width="stretch", key="wait_refresh_btn"):
+            load_waiting_today.clear()
+            load_store_settings.clear()
+            st.rerun()
+
+store_cfg = STORES[selected_store]
+db_id = store_cfg["db_id"]
+app_cfg = load_store_settings(db_id, selected_store)
+store_title = str(app_cfg.get("store_title") or selected_store).strip()
+store_phone = str(app_cfg.get("store_phone") or "031-713-0342").strip()
+from_phone = str(app_cfg.get("solapi_sender_phone") or "").strip()
+waiting_sms_enabled = str(app_cfg.get("waiting_sms_enabled", "TRUE")).strip().upper() != "FALSE"
+qr_url = get_waiting_qr_url(selected_store, app_cfg)
+
+flash_msg = st.session_state.pop("wait_flash_msg", None)
+if flash_msg:
+    st.toast(flash_msg, icon=":material/check_circle:")
+
+
+@st.fragment(run_every="10s")
+def render_live_waiting_board():
+    today_str = kst_today_str()
+    now_dt = kst_now()
+    try:
+        df_today = load_waiting_today(db_id, today_str)
+    except Exception as e:
+        st.error(f"웨이팅 시트 로드 오류: {e}")
+        return
+
+    waiting_df = df_today[df_today["상태"] == STATUS_WAITING] if not df_today.empty else df_today
+    called_df = df_today[df_today["상태"] == STATUS_CALLED] if not df_today.empty else df_today
+    seated_df = df_today[df_today["상태"] == STATUS_SEATED] if not df_today.empty else df_today
+    closed_df = (
+        df_today[df_today["상태"].isin((STATUS_NOSHOW, STATUS_CANCELLED))]
+        if not df_today.empty
+        else df_today
+    )
+
+    active_people = (
+        int(df_today[df_today["상태"].isin(ACTIVE_STATUSES)]["인원수"].sum())
+        if not df_today.empty
+        else 0
+    )
+
+    st.markdown(
+        f"""
+        <div class="wait-kpi-grid">
+            <div class="wait-kpi" style="border-top:3px solid #2563EB;">
+                <div class="wait-kpi-lbl">대기 중</div>
+                <div class="wait-kpi-val">{len(waiting_df)}팀 <span style="font-size:0.82rem;color:#64748B;font-weight:700;">(활성 총 {active_people}명)</span></div>
+            </div>
+            <div class="wait-kpi" style="border-top:3px solid #059669;">
+                <div class="wait-kpi-lbl">입장 호출 중</div>
+                <div class="wait-kpi-val">{len(called_df)}팀</div>
+            </div>
+            <div class="wait-kpi" style="border-top:3px solid #0F172A;">
+                <div class="wait-kpi-lbl">오늘 입장 완료</div>
+                <div class="wait-kpi-val">{len(seated_df)}팀</div>
+            </div>
+            <div class="wait-kpi" style="border-top:3px solid #94A3B8;">
+                <div class="wait-kpi-lbl">취소 · 노쇼</div>
+                <div class="wait-kpi-val">{len(closed_df)}팀</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # 호출중을 최상단에, 그 아래 대기중을 순서대로 표시
+    if not df_today.empty:
+        active_list = df_today[df_today["상태"].isin(ACTIVE_STATUSES)].copy()
+        active_list["_ord"] = active_list["상태"].apply(lambda s: 0 if s == STATUS_CALLED else 1)
+        active_list = active_list.sort_values(["_ord", "대기번호"]).reset_index(drop=True)
+    else:
+        active_list = df_today
+
+    if active_list.empty:
+        with st.container(border=True):
+            st.markdown(
+                f'<div style="text-align:center;padding:1.4rem 0.5rem;color:#64748B;">'
+                f'<div style="font-size:1.05rem;font-weight:800;color:#334155;">현재 대기 중인 손님이 없습니다</div>'
+                f'<div style="font-size:0.82rem;margin-top:4px;">손님이 입구 QR({qr_url})로 등록하면 10초 내 이 화면에 자동으로 표시됩니다. (기준 {now_dt.strftime("%H:%M:%S")})</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+    else:
+        for _, row in active_list.iterrows():
+            wid = str(row["대기ID"])
+            num = int(row["대기번호"])
+            name = str(row["성함"])
+            party = int(row["인원수"])
+            baby = str(row["유아의자"]).upper() == "Y"
+            raw_phone = str(row["연락처"])
+            masked_p = mask_phone(raw_phone)
+            digits_p, _ = normalize_phone(raw_phone)
+            status = str(row["상태"])
+            reg_t = str(row["등록시각"])[:5]
+            call_t = str(row["호출시각"])[:5]
+            memo = str(row["비고"]).strip()
+            sms_st = str(row["문자상태"]).strip()
+
+            waited_m = elapsed_minutes_since(today_str, str(row["등록시각"]), now_dt)
+            called_m = elapsed_minutes_since(today_str, str(row["호출시각"]), now_dt) if status == STATUS_CALLED else 0
+
+            is_called = status == STATUS_CALLED
+            pill_cls = "wait-num-pill wait-num-pill-called" if is_called else "wait-num-pill"
+            st_badge = (
+                f'<span class="wait-status-called">📢 호출중 ({called_m}분 경과)</span>'
+                if is_called
+                else f'<span class="wait-status-wait">⏳ 대기 {waited_m}분째</span>'
+            )
+            baby_html = '<span class="wait-baby">👶 아기의자</span>' if baby else ""
+            memo_html = f' · 메모: <b>{memo}</b>' if memo else ""
+            call_link_html = (
+                f' · <a href="tel:{digits_p}" style="color:#2563EB;text-decoration:none;font-weight:700;">📞 전화</a>'
+                if is_valid_mobile_digits(digits_p)
+                else ""
+            )
+
+            with st.container(border=True):
+                st.markdown(
+                    f"""
+                    <div class="wait-card-head">
+                        <div>
+                            <span class="{pill_cls}">#{num:02d}</span>
+                            <span class="wait-name">{name}</span>
+                            <span class="wait-party">{party}명</span>
+                            {baby_html}
+                        </div>
+                        <div>{st_badge}</div>
+                    </div>
+                    <div class="wait-meta">
+                        접수 {reg_t}{f' · 호출 {call_t}' if is_called and call_t else ''} · {masked_p}{call_link_html}{memo_html}
+                        {f' · <span style="color:#64748B;">({sms_st})</span>' if sms_st else ''}
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+                if not is_called:
+                    b1, b2, b3 = st.columns([1.4, 1.0, 0.8])
+                    with b1:
+                        if st.button("📢 입장 호출 (문자)", type="primary", width="stretch", key=f"w_call_{wid}"):
+                            t_row = update_waiting_status(
+                                db_id, wid, STATUS_CALLED, sms_note="입장호출 문자 요청" if waiting_sms_enabled else "호출됨"
+                            )
+                            if t_row and waiting_sms_enabled:
+                                enqueue_waiting_sms(
+                                    db_id=db_id,
+                                    store_name=store_title,
+                                    event_type="called",
+                                    ticket=t_row,
+                                    store_phone=store_phone,
+                                    from_phone=from_phone,
+                                )
+                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name}님 입장 호출 문자를 발송 요청했습니다."
+                            st.rerun()
+                    with b2:
+                        if st.button("✅ 바로 입장", width="stretch", key=f"w_seat_direct_{wid}"):
+                            update_waiting_status(db_id, wid, STATUS_SEATED)
+                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name}님 입장 완료 처리했습니다."
+                            st.rerun()
+                    with b3:
+                        if st.button("❌ 취소", width="stretch", key=f"w_cancel_{wid}"):
+                            update_waiting_status(db_id, wid, STATUS_CANCELLED)
+                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name}님 대기를 취소했습니다."
+                            st.rerun()
+                else:
+                    b1, b2, b3 = st.columns([1.4, 1.0, 0.8])
+                    with b1:
+                        if st.button("✅ 입장 완료", type="primary", width="stretch", key=f"w_seat_{wid}"):
+                            update_waiting_status(db_id, wid, STATUS_SEATED)
+                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name}님 입장 완료!"
+                            st.rerun()
+                    with b2:
+                        if st.button("📢 재호출 문자", width="stretch", key=f"w_recall_{wid}"):
+                            t_row = update_waiting_status(db_id, wid, STATUS_CALLED, sms_note="재호출 문자 요청")
+                            if t_row and waiting_sms_enabled:
+                                enqueue_waiting_sms(
+                                    db_id=db_id,
+                                    store_name=store_title,
+                                    event_type="recalled",
+                                    ticket=t_row,
+                                    store_phone=store_phone,
+                                    from_phone=from_phone,
+                                )
+                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name}님 재호출 문자를 요청했습니다."
+                            st.rerun()
+                    with b3:
+                        if st.button("❌ 노쇼", width="stretch", key=f"w_noshow_{wid}"):
+                            update_waiting_status(db_id, wid, STATUS_NOSHOW)
+                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name}님 노쇼 처리했습니다."
+                            st.rerun()
+
+    # 오늘 완료·취소 내역
+    done_df = df_today[~df_today["상태"].isin(ACTIVE_STATUSES)] if not df_today.empty else df_today
+    if not done_df.empty:
+        with st.expander(f"📋 오늘 처리 완료 · 취소 내역 ({len(done_df)}건)", expanded=False):
+            disp = done_df[["대기번호", "등록시각", "성함", "인원수", "상태", "호출시각", "완료시각", "비고"]].copy()
+            disp["등록시각"] = disp["등록시각"].str[:5]
+            disp["호출시각"] = disp["호출시각"].str[:5]
+            disp["완료시각"] = disp["완료시각"].str[:5]
+            st.dataframe(disp, width="stretch", hide_index=True)
+
+
+render_live_waiting_board()
+
+st.write("")
+
+# ==============================================================================
+# 현장 수기 대리 등록 (QR 사용이 어려운 어르신·워크인 손님용)
+# ==============================================================================
+with st.expander("➕ 현장 수기 등록 (QR 사용이 어려운 손님 대리 접수)", expanded=False):
+    with st.form("staff_manual_waiting_form", clear_on_submit=True):
+        mc1, mc2, mc3, mc4 = st.columns([1.2, 0.8, 1.4, 0.8])
+        with mc1:
+            m_name = st.text_input("성함", placeholder="예: 김철수", max_chars=20)
+        with mc2:
+            m_party = st.number_input("인원", min_value=1, max_value=30, value=2, step=1)
+        with mc3:
+            m_phone = st.text_input("휴대폰 번호 (선택·문자발송용)", placeholder="010-1234-5678", max_chars=20)
+        with mc4:
+            st.write("")
+            m_baby = st.checkbox("아기의자", value=False)
+        m_memo = st.text_input("메모 (선택)", placeholder="예: 매장 앞 대기중", max_chars=60)
+        m_sub = st.form_submit_button("현장 대기 추가", type="primary", width="stretch")
+
+    if m_sub:
+        if not m_name.strip():
+            st.error("성함을 입력해 주세요.")
+        else:
+            digits, _ = normalize_phone(m_phone)
+            if m_phone.strip() and not is_valid_mobile_digits(digits):
+                st.error("휴대폰 번호 형식이 올바르지 않습니다. (번호가 없으면 비워두고 등록 가능)")
+            else:
+                ticket, is_existing, ahead, total_act = register_waiting_entry(
+                    db_id=db_id,
+                    name=m_name.strip(),
+                    party_size=int(m_party),
+                    phone=m_phone.strip(),
+                    baby_chair=m_baby,
+                    memo=m_memo.strip(),
+                    source="수기",
+                )
+                if not is_existing and is_valid_mobile_digits(digits) and waiting_sms_enabled:
+                    t_url = get_waiting_ticket_url(selected_store, ticket["대기ID"], app_cfg)
+                    enqueue_waiting_sms(
+                        db_id=db_id,
+                        store_name=store_title,
+                        event_type="registered",
+                        ticket=ticket,
+                        teams_ahead=ahead,
+                        total_active=total_act,
+                        store_phone=store_phone,
+                        from_phone=from_phone,
+                        ticket_url=t_url,
+                        notify_order_room=False,
+                    )
+                st.session_state["wait_flash_msg"] = (
+                    f"이미 대기 중인 번호입니다 (#{int(ticket['대기번호']):02d} {ticket['성함']})."
+                    if is_existing
+                    else f"#{int(ticket['대기번호']):02d} {ticket['성함']}님 ({m_party}명) 등록 완료!"
+                )
+                st.rerun()
+
+# ==============================================================================
+# 매장 입구 QR 안내판 (미리보기 · A4 인쇄 HTML 다운로드)
+# ==============================================================================
+with st.expander("🖨️ 입구 QR 안내판 (A4 인쇄 · 코팅용)", expanded=False):
+    qr_png = make_qr_png_bytes(qr_url)
+    qc1, qc2 = st.columns([1.0, 2.0], vertical_alignment="center")
+    with qc1:
+        if qr_png:
+            st.image(qr_png, caption=qr_url, width=210)
+        else:
+            st.info(f"QR 링크: {qr_url}")
+    with qc2:
+        st.markdown(f"**입구 QR 연결 주소**: `{qr_url}`")
+        st.caption(
+            "아래 버튼을 눌러 A4 인쇄용 HTML 파일을 내려받은 뒤, 크롬에서 열어 [A4 바로 인쇄] 버튼으로 출력해 코팅하시면 매장 입구 안내판으로 바로 쓰실 수 있습니다."
+        )
+        poster_html = build_a4_qr_poster_html(
+            store_title=store_title,
+            qr_url=qr_url,
+            store_phone=store_phone,
+            qr_png_bytes=qr_png,
+        )
+        st.download_button(
+            "🖨️ 입구 QR 안내판 (A4 인쇄용 HTML 다운로드)",
+            data=poster_html.encode("utf-8"),
+            file_name=f"{store_title}_입구_웨이팅_QR안내판_A4.html",
+            mime="text/html",
+            type="primary",
+            width="stretch",
+        )
+        st.link_button("📱 손님용 QR 화면 미리 열어보기", url=qr_url, width="stretch")

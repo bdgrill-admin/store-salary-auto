@@ -37,11 +37,18 @@ elif "schedule" in st.query_params:
     pg = st.navigation([
         st.Page("views/schedule_submit.py", title="▪\u00A0\u00A0주간스케줄신청", default=True),
     ])
+elif "waiting" in st.query_params:
+    # [손님 전용] 매장 입구 QR 코드(?waiting=매장명)로 접속한 경우
+    # -> 매장 내부 메뉴는 원천 차단하고 모바일 웨이팅 접수·실시간 대기표 화면만 단독 실행
+    pg = st.navigation([
+        st.Page("views/waiting_public.py", title="분당그릴 웨이팅", default=True),
+    ])
 else:
     # [매장/관리자 전용] 역할별 3개 그룹으로 사이드바 정리
     pg = st.navigation({
         "매장 운영": [
             st.Page("views/attendance.py", title="출퇴근기록부", icon=":material/fact_check:", default=True),
+            st.Page("views/waiting.py", title="웨이팅관리", icon=":material/groups:"),
             st.Page("views/schedule.py", title="주간스케줄", icon=":material/calendar_month:"),
             st.Page("views/staff.py", title="직원관리", icon=":material/badge:"),
             st.Page("views/manual.py", title="매니저매뉴얼", icon=":material/menu_book:"),

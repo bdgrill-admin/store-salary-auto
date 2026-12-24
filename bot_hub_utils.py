@@ -88,6 +88,7 @@ COMMAND_LABELS = {
     "SYNC_CONFIG": "봇 설정(ON/OFF) 즉시 반영",
     "PING": "미니 PC 생존 · 버전 점검",
     "SEND_VENDOR_SMS": "거래처 입금확인 · 거래원장 요청 문자 발송",
+    "SEND_WAITING_SMS": "웨이팅 접수 · 입장 호출 문자 발송",
     "CHECK_LEDGER_EMAIL": "거래원장 이메일 즉시 수집 · 대조",
 }
 
@@ -692,7 +693,7 @@ def enqueue_bot_command(
         r_params = row[4].strip() if len(row) > 4 else ""
         r_status = row[6].strip() if len(row) > 6 else ""
         if r_target == target_bot_id and r_cmd == command_type and r_status == "대기":
-            if command_type == "SEND_VENDOR_SMS" and r_params != norm_params:
+            if command_type in ("SEND_VENDOR_SMS", "SEND_WAITING_SMS") and r_params != norm_params:
                 continue
             return r_id, True
 

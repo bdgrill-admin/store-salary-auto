@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>분당그릴 웨이팅 접수</title>
+  <link rel="icon" type="image/png" href="../img/favicon.png" />
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0F172A;
+      color: #F8FAFC;
+      font-family: -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+      text-align: center;
+      padding: 24px;
+    }
+    .card {
+      max-width: 360px;
+      width: 100%;
+      background: #1E293B;
+      border-radius: 16px;
+      padding: 28px 22px;
+      border: 1px solid #334155;
+    }
+    h1 { font-size: 1.35rem; margin: 0 0 8px 0; }
+    p { font-size: 0.9rem; color: #CBD5E1; margin: 0 0 18px 0; line-height: 1.5; }
+    a.btn {
+      display: inline-block;
+      background: #D97706;
+      color: #FFFFFF;
+      text-decoration: none;
+      font-weight: 800;
+      padding: 12px 22px;
+      border-radius: 10px;
+    }
+  </style>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var store = params.get("store") || "분당그릴";
+      var ticket = params.get("ticket") || "";
+      var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting=" + encodeURIComponent(store);
+      if (ticket) {
+        target += "&ticket=" + encodeURIComponent(ticket);
+      }
+      window.location.replace(target);
+    })();
+  </script>
+</head>
+<body>
+  <div class="card">
+    <h1>분당그릴 웨이팅</h1>
+    <p>웨이팅 접수 화면으로 이동하고 있습니다...<br/>자동으로 열리지 않으면 아래 버튼을 눌러주세요.</p>
+    <a class="btn" id="fallbackLink" href="https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4">웨이팅 화면 열기</a>
+  </div>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var store = params.get("store") || "분당그릴";
+      var ticket = params.get("ticket") || "";
+      var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting=" + encodeURIComponent(store);
+      if (ticket) target += "&ticket=" + encodeURIComponent(ticket);
+      var a = document.getElementById("fallbackLink");
+      if (a) a.href = target;
+    })();
+  </script>
+</body>
+</html>

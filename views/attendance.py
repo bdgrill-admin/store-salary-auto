@@ -17,6 +17,7 @@ from store_registry import (
     dispatch_telegram_alert,
 )
 from ui_styles import apply_base_theme, render_section_banner
+from waiting_utils import get_active_waiting_count
 
 STORES = load_all_stores()
 KST = datetime.timezone(datetime.timedelta(hours=9))
@@ -1595,6 +1596,24 @@ def _render_health_and_mgr_buttons(h_col, m_col, health_cnt: int, pending_att: i
                 open_manager_dialog(cur_sel_date, cur_date_str)
 
 
+def _render_active_waiting_strip(db_id: str, store_key: str):
+    """현장 웨이팅 대기 팀이 1팀 이상일 때만 출퇴근기록부 상단에 슬림 안내 바를 노출합니다."""
+    w_cnt = get_active_waiting_count(db_id)
+    if w_cnt <= 0:
+        return
+    with st.container(border=True):
+        wc1, wc2 = st.columns([3.8, 1.1], vertical_alignment="center")
+        with wc1:
+            st.markdown(
+                f'<div style="font-size:0.9rem;font-weight:800;color:#92400E;">'
+                f'⏳ 현재 현장 웨이팅 <span style="color:#D97706;">{w_cnt}팀</span> 대기·호출 중입니다.</div>',
+                unsafe_allow_html=True,
+            )
+        with wc2:
+            if st.button("웨이팅관리 열기 →", key=f"att_open_wait_{store_key}", type="primary", width="stretch"):
+                st.switch_page("views/waiting.py")
+
+
 @st.fragment(run_every="15s")
 def render_live_payment_ticker(
     db_id: str,
@@ -1624,6 +1643,7 @@ def render_live_payment_ticker(
                     unsafe_allow_html=True,
                 )
             _render_health_and_mgr_buttons(c_h, c_m, health_cnt, pending_att, cur_sel_date, cur_date_str)
+        _render_active_waiting_strip(db_id, store_key)
         return
 
     all_df = _prepare_payment_log_df(raw_df)
@@ -1658,6 +1678,7 @@ def render_live_payment_ticker(
                     st.session_state[f"dlg_pay_date_{store_key}"] = tdy
                     open_payment_dialog()
             _render_health_and_mgr_buttons(c_h, c_m, health_cnt, pending_att, cur_sel_date, cur_date_str)
+        _render_active_waiting_strip(db_id, store_key)
         return
 
     # 실제 입금·지역화폐가 들어온 경우에만 전광판 카드가 선명하게 펼쳐짐
@@ -1784,6 +1805,7 @@ def render_live_payment_ticker(
             f'<div class="pay-ticker-grid">{"".join(cards_html)}</div>{more_html}',
             unsafe_allow_html=True,
         )
+    _render_active_waiting_strip(db_id, store_key)
 
 
 # ==============================================================================

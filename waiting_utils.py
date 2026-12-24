@@ -1,0 +1,721 @@
+"""
+================================================================================
+[파일명] waiting_utils.py
+[역할] 분당그릴(다매장 확장 지원) 현장 QR 웨이팅 데이터 · 솔라피 호출 연동 · A4 QR 안내판 생성 모듈
+[구글 시트 구조 (매장 통합근태DB 내 '웨이팅현황' 탭)]
+  A: 대기ID      (W20261224-01-A1B2)
+  B: 날짜        (YYYY-MM-DD, KST)
+  C: 대기번호    (당일 1번부터 자동 초기화)
+  D: 등록시각    (HH:MM:SS)
+  E: 성함
+  F: 인원수      (정수)
+  G: 유아의자    (Y / N)
+  H: 연락처      (010-XXXX-XXXX -> 익일 자동 '(파기완료)' 처리)
+  I: 상태        (대기중 / 호출중 / 입장완료 / 노쇼 / 취소됨)
+  J: 호출시각    (HH:MM:SS)
+  K: 완료시각    (HH:MM:SS)
+  L: 비고
+  M: 문자상태
+================================================================================
+"""
+
+from __future__ import annotations
+
+import base64
+import datetime
+import html
+import io
+import json
+import re
+import uuid
+from urllib.parse import quote, urlencode
+
+import pandas as pd
+import requests
+import streamlit as st
+
+from bot_hub_utils import AGENT_BOT_ID, enqueue_bot_command
+from store_registry import get_gspread_client
+
+KST = datetime.timezone(datetime.timedelta(hours=9))
+
+TAB_WAITING = "웨이팅현황"
+WAITING_HEADERS = [
+    "대기ID",
+    "날짜",
+    "대기번호",
+    "등록시각",
+    "성함",
+    "인원수",
+    "유아의자",
+    "연락처",
+    "상태",
+    "호출시각",
+    "완료시각",
+    "비고",
+    "문자상태",
+]
+
+STATUS_WAITING = "대기중"
+STATUS_CALLED = "호출중"
+STATUS_SEATED = "입장완료"
+STATUS_NOSHOW = "노쇼"
+STATUS_CANCELLED = "취소됨"
+
+ACTIVE_STATUSES = (STATUS_WAITING, STATUS_CALLED)
+
+BRAND_WAITING_URL = "https://bdgrill.kr/waiting"
+APP_BASE_URL = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/"
+
+
+def kst_now() -> datetime.datetime:
+    return datetime.datetime.now(KST)
+
+
+def kst_today_str() -> str:
+    return kst_now().strftime("%Y-%m-%d")
+
+
+def normalize_phone(raw: str) -> tuple[str, str]:
+    """입력 전화번호에서 숫자만 추출해 (digits, formatted)를 반환합니다."""
+    digits = re.sub(r"\D", "", str(raw or ""))
+    if len(digits) == 11 and digits.startswith("01"):
+        return digits, f"{digits[:3]}-{digits[3:7]}-{digits[7:]}"
+    if len(digits) == 10 and digits.startswith("01"):
+        return digits, f"{digits[:3]}-{digits[3:6]}-{digits[6:]}"
+    if len(digits) == 8 and not digits.startswith("0"):
+        full = "010" + digits
+        return full, f"{full[:3]}-{full[3:7]}-{full[7:]}"
+    return digits, str(raw or "").strip()
+
+
+def is_valid_mobile_digits(digits: str) -> bool:
+    return len(digits) in (10, 11) and digits.startswith("01")
+
+
+def mask_phone(raw: str) -> str:
+    """화면/로그 표기용 전화번호 마스킹 (010-****-5678)."""
+    s = str(raw or "").strip()
+    if not s or "파기" in s:
+        return s or "-"
+    digits, _ = normalize_phone(s)
+    if len(digits) == 11:
+        return f"{digits[:3]}-****-{digits[7:]}"
+    if len(digits) == 10:
+        return f"{digits[:3]}-***-{digits[6:]}"
+    return s
+
+
+def elapsed_minutes_since(date_str: str, hms_str: str, now_dt: datetime.datetime | None = None) -> int:
+    """오늘 등록/호출 시각으로부터 경과한 분을 계산합니다."""
+    if not date_str or not hms_str:
+        return 0
+    now_ref = now_dt or kst_now()
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            dt = datetime.datetime.strptime(f"{date_str.strip()} {hms_str.strip()}", fmt).replace(tzinfo=KST)
+            return max(0, int((now_ref - dt).total_seconds() // 60))
+        except Exception:
+            continue
+    return 0
+
+
+def get_waiting_qr_url(store_name: str, app_cfg: dict | None = None) -> str:
+    """입구 QR 안내판에 인쇄할 브랜드 단축 URL을 반환합니다."""
+    custom = str((app_cfg or {}).get("waiting_qr_url", "") or "").strip()
+    if custom:
+        return custom
+    sname = str(store_name or "분당그릴").strip()
+    if sname == "분당그릴":
+        return BRAND_WAITING_URL
+    return f"{BRAND_WAITING_URL}?{urlencode({'store': sname})}"
+
+
+def get_waiting_ticket_url(store_name: str, wait_id: str, app_cfg: dict | None = None) -> str:
+    """손님 문자로 보낼 실시간 대기표 확인 URL을 반환합니다."""
+    base = get_waiting_qr_url(store_name, app_cfg)
+    sep = "&" if "?" in base else "?"
+    return f"{base}{sep}{urlencode({'ticket': wait_id})}"
+
+
+def _ensure_waiting_ws(ss):
+    existing = {ws.title.strip(): ws for ws in ss.worksheets()}
+    if TAB_WAITING in existing:
+        ws = existing[TAB_WAITING]
+        first_row = ws.row_values(1)
+        if not first_row or first_row[0].strip() != WAITING_HEADERS[0]:
+            ws.update(range_name="A1:M1", values=[WAITING_HEADERS], value_input_option="RAW")
+        return ws
+    ws = ss.add_worksheet(title=TAB_WAITING, rows=1000, cols=len(WAITING_HEADERS))
+    ws.update(range_name="A1:M1", values=[WAITING_HEADERS], value_input_option="RAW")
+    return ws
+
+
+def _rows_to_df(raw_vals: list[list[str]]) -> pd.DataFrame:
+    if not raw_vals or len(raw_vals) <= 1:
+        df = pd.DataFrame(columns=WAITING_HEADERS + ["_sheet_row"])
+        return df
+    data_rows = []
+    for idx, row in enumerate(raw_vals[1:], start=2):
+        padded = list(row[: len(WAITING_HEADERS)]) + [""] * max(0, len(WAITING_HEADERS) - len(row))
+        if not any(str(c).strip() for c in padded):
+            continue
+        rec = {col: str(padded[i]).strip() for i, col in enumerate(WAITING_HEADERS)}
+        rec["_sheet_row"] = idx
+        data_rows.append(rec)
+    if not data_rows:
+        return pd.DataFrame(columns=WAITING_HEADERS + ["_sheet_row"])
+    df = pd.DataFrame(data_rows)
+    df["대기번호"] = pd.to_numeric(df["대기번호"], errors="coerce").fillna(0).astype(int)
+    df["인원수"] = pd.to_numeric(df["인원수"], errors="coerce").fillna(1).astype(int)
+    return df
+
+
+def auto_purge_old_waiting_phones(db_id: str, today_str: str | None = None, _ws=None, _raw_vals=None) -> int:
+    """전일 이전 웨이팅 기록의 고객 연락처를 '(파기완료)'로 자동 마스킹합니다."""
+    if not db_id:
+        return 0
+    tdy = today_str or kst_today_str()
+    cache_flag = f"_wait_purged_{db_id}_{tdy}"
+    if st.session_state.get(cache_flag):
+        return 0
+
+    try:
+        ws = _ws
+        if ws is None:
+            gc = get_gspread_client()
+            ss = gc.open_by_key(db_id)
+            ws = _ensure_waiting_ws(ss)
+        raw_vals = _raw_vals if _raw_vals is not None else ws.get("A:M")
+        updates = []
+        for idx, row in enumerate(raw_vals[1:], start=2):
+            r_date = str(row[1]).strip() if len(row) > 1 else ""
+            r_phone = str(row[7]).strip() if len(row) > 7 else ""
+            if r_date and r_date < tdy and r_phone and any(ch.isdigit() for ch in r_phone):
+                updates.append({"range": f"H{idx}", "values": [["(파기완료)"]]})
+        if updates:
+            ws.batch_update(updates, value_input_option="RAW")
+        st.session_state[cache_flag] = True
+        return len(updates)
+    except Exception:
+        return 0
+
+
+@st.cache_data(ttl=6, show_spinner=False)
+def load_waiting_today(db_id: str, today_str: str | None = None) -> pd.DataFrame:
+    """오늘 날짜의 웨이팅 목록을 로드합니다 (전일 연락처 자동 파기 동반)."""
+    if not db_id:
+        return pd.DataFrame(columns=WAITING_HEADERS + ["_sheet_row"])
+    tdy = today_str or kst_today_str()
+    gc = get_gspread_client()
+    ss = gc.open_by_key(db_id)
+    ws = _ensure_waiting_ws(ss)
+    raw_vals = ws.get("A:M")
+    auto_purge_old_waiting_phones(db_id, today_str=tdy, _ws=ws, _raw_vals=raw_vals)
+    df = _rows_to_df(raw_vals)
+    if df.empty:
+        return df
+    sub = df[df["날짜"] == tdy].sort_values(["대기번호", "_sheet_row"]).reset_index(drop=True)
+    return sub
+
+
+def get_active_waiting_count(db_id: str) -> int:
+    """출퇴근기록부 배지용: 오늘 활성(대기중+호출중) 팀 수를 반환합니다."""
+    if not db_id:
+        return 0
+    try:
+        df = load_waiting_today(db_id, kst_today_str())
+        if df.empty:
+            return 0
+        return int(df["상태"].isin(ACTIVE_STATUSES).sum())
+    except Exception:
+        return 0
+
+
+def compute_ticket_position(df_today: pd.DataFrame, wait_id: str) -> tuple[dict | None, int, int]:
+    """
+    특정 대기ID의 (티켓 dict, 내 앞 대기 팀 수, 현재 전체 활성 팀 수)를 반환합니다.
+    """
+    if df_today.empty or not wait_id:
+        return None, 0, 0
+    active_df = df_today[df_today["상태"].isin(ACTIVE_STATUSES)]
+    total_active = len(active_df)
+    matched = df_today[df_today["대기ID"] == str(wait_id).strip()]
+    if matched.empty:
+        return None, 0, total_active
+    ticket = matched.iloc[-1].to_dict()
+    my_num = int(ticket.get("대기번호", 0) or 0)
+    if ticket.get("상태") in ACTIVE_STATUSES:
+        ahead = int((active_df["대기번호"] < my_num).sum())
+    else:
+        ahead = 0
+    return ticket, ahead, total_active
+
+
+def register_waiting_entry(
+    db_id: str,
+    name: str,
+    party_size: int,
+    phone: str,
+    baby_chair: bool = False,
+    memo: str = "",
+    source: str = "QR",
+) -> tuple[dict, bool, int, int]:
+    """
+    신규 웨이팅을 등록합니다.
+    - 같은 연락처로 이미 활성(대기중/호출중) 대기표가 있으면 중복 등록 대신 기존 대기표를 반환합니다.
+    반환: (ticket_dict, is_existing, teams_ahead, total_active)
+    """
+    now_dt = kst_now()
+    today_str = now_dt.strftime("%Y-%m-%d")
+    hms_str = now_dt.strftime("%H:%M:%S")
+    digits, formatted_phone = normalize_phone(phone)
+    clean_name = str(name or "").strip()[:20]
+    clean_party = max(1, min(30, int(party_size or 1)))
+    clean_memo = str(memo or "").strip()[:80]
+    if source == "수기" and "[현장]" not in clean_memo:
+        clean_memo = f"[현장] {clean_memo}".strip()
+
+    gc = get_gspread_client()
+    ss = gc.open_by_key(db_id)
+    ws = _ensure_waiting_ws(ss)
+    raw_vals = ws.get("A:M")
+    df_all = _rows_to_df(raw_vals)
+    df_today = df_all[df_all["날짜"] == today_str].copy() if not df_all.empty else pd.DataFrame(columns=WAITING_HEADERS)
+
+    # 동일 번호 중복 활성 대기 차단 -> 기존 대기표로 바로 안내
+    if digits and not df_today.empty:
+        active_today = df_today[df_today["상태"].isin(ACTIVE_STATUSES)]
+        for _, r in active_today.iterrows():
+            r_digits, _ = normalize_phone(r.get("연락처", ""))
+            if r_digits and r_digits == digits:
+                existing_ticket = r.to_dict()
+                ahead = int((active_today["대기번호"] < int(existing_ticket["대기번호"])).sum())
+                return existing_ticket, True, ahead, len(active_today)
+
+    next_num = (int(df_today["대기번호"].max()) + 1) if not df_today.empty else 1
+    wait_id = f"W{now_dt.strftime('%y%m%d')}-{next_num:02d}-{uuid.uuid4().hex[:4].upper()}"
+    row_vals = [
+        wait_id,
+        today_str,
+        next_num,
+        hms_str,
+        clean_name,
+        clean_party,
+        "Y" if baby_chair else "N",
+        formatted_phone,
+        STATUS_WAITING,
+        "",
+        "",
+        clean_memo,
+        "접수문자 대기" if digits else "번호없음",
+    ]
+    ws.append_row(row_vals, value_input_option="RAW")
+    load_waiting_today.clear()
+
+    active_before = int(df_today["상태"].isin(ACTIVE_STATUSES).sum()) if not df_today.empty else 0
+    ticket = {col: row_vals[i] for i, col in enumerate(WAITING_HEADERS)}
+    return ticket, False, active_before, active_before + 1
+
+
+def update_waiting_status(
+    db_id: str,
+    wait_id: str,
+    new_status: str,
+    sms_note: str = "",
+) -> dict | None:
+    """대기ID로 정확한 시트 행을 찾아 상태·시각·문자상태를 갱신합니다."""
+    if not db_id or not wait_id:
+        return None
+    now_hms = kst_now().strftime("%H:%M:%S")
+    gc = get_gspread_client()
+    ss = gc.open_by_key(db_id)
+    ws = _ensure_waiting_ws(ss)
+    raw_vals = ws.get("A:M")
+
+    target_row_num = None
+    target_row = None
+    for idx, row in enumerate(raw_vals[1:], start=2):
+        rid = str(row[0]).strip() if len(row) > 0 else ""
+        if rid == str(wait_id).strip():
+            target_row_num = idx
+            padded = list(row[: len(WAITING_HEADERS)]) + [""] * max(0, len(WAITING_HEADERS) - len(row))
+            target_row = {col: str(padded[i]).strip() for i, col in enumerate(WAITING_HEADERS)}
+            break
+
+    if target_row_num is None or target_row is None:
+        return None
+
+    updates = [{"range": f"I{target_row_num}", "values": [[new_status]]}]
+    if new_status == STATUS_CALLED:
+        updates.append({"range": f"J{target_row_num}", "values": [[now_hms]]})
+        target_row["호출시각"] = now_hms
+    elif new_status in (STATUS_SEATED, STATUS_NOSHOW, STATUS_CANCELLED):
+        updates.append({"range": f"K{target_row_num}", "values": [[now_hms]]})
+        target_row["완료시각"] = now_hms
+    if sms_note:
+        updates.append({"range": f"M{target_row_num}", "values": [[sms_note]]})
+        target_row["문자상태"] = sms_note
+
+    ws.batch_update(updates, value_input_option="RAW")
+    target_row["상태"] = new_status
+    load_waiting_today.clear()
+    return target_row
+
+
+def enqueue_waiting_sms(
+    db_id: str,
+    store_name: str,
+    event_type: str,
+    ticket: dict,
+    teams_ahead: int = 0,
+    total_active: int = 0,
+    store_phone: str = "031-713-0342",
+    from_phone: str = "",
+    ticket_url: str = "",
+    notify_order_room: bool = False,
+) -> tuple[bool, str]:
+    """
+    집 미니PC 관제 허브(봇_명령큐: SEND_WAITING_SMS)를 통해 솔라피 문자를 발송 요청합니다.
+    event_type: 'registered' | 'called' | 'recalled'
+    """
+    digits, _ = normalize_phone(ticket.get("연락처", ""))
+    num = int(ticket.get("대기번호", 0) or 0)
+    name = str(ticket.get("성함", "") or "손님").strip()
+    party = int(ticket.get("인원수", 1) or 1)
+    baby = str(ticket.get("유아의자", "N")).strip().upper() == "Y"
+    memo = str(ticket.get("비고", "") or "").strip()
+
+    if event_type == "registered":
+        ahead_txt = "바로 다음 순서" if teams_ahead == 0 else f"앞 대기 {teams_ahead}팀"
+        link_line = f"\n실시간 순서 확인: {ticket_url}" if ticket_url else ""
+        sms_text = (
+            f"[{store_name}] 웨이팅 {num}번 접수 완료!\n"
+            f"{name}님 ({party}명) · {ahead_txt}\n"
+            f"차례가 되면 문자로 안내드립니다.{link_line}"
+        )
+        subj = f"[{store_name}] 웨이팅 {num}번 접수 안내"
+    elif event_type == "recalled":
+        sms_text = (
+            f"[{store_name}] 웨이팅 {num}번({name}님) 입장 재호출!\n"
+            f"곧 다음 순서로 넘어갈 예정입니다. 지금 바로 카운터로 와주세요. ({store_phone})"
+        )
+        subj = f"[{store_name}] 웨이팅 {num}번 재호출"
+    else:
+        sms_text = (
+            f"[{store_name}] 웨이팅 {num}번({name}님) 지금 입장 차례입니다!\n"
+            f"5분 내 매장 카운터로 와주세요. ({store_phone})"
+        )
+        subj = f"[{store_name}] 웨이팅 {num}번 입장 호출"
+
+    if not is_valid_mobile_digits(digits) and not notify_order_room:
+        return False, "유효한 휴대폰 번호 없음"
+
+    payload = {
+        "store_name": store_name,
+        "event_type": event_type,
+        "wait_id": str(ticket.get("대기ID", "")),
+        "wait_num": num,
+        "name": name,
+        "party_size": party,
+        "baby_chair": baby,
+        "memo": memo,
+        "to_phone": digits if is_valid_mobile_digits(digits) else "",
+        "from_phone": str(from_phone or "").strip(),
+        "subject": subj,
+        "sms_text": sms_text,
+        "notify_order_room": bool(notify_order_room),
+        "total_active": int(total_active or 0),
+    }
+
+    try:
+        cmd_id, _ = enqueue_bot_command(
+            db_id=db_id,
+            target_bot_id=AGENT_BOT_ID,
+            command_type="SEND_WAITING_SMS",
+            params=json.dumps(payload, ensure_ascii=False),
+            requester=f"웨이팅({event_type})",
+            write_log=True,
+        )
+        return True, cmd_id
+    except Exception as e:
+        return False, str(e)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def make_qr_png_bytes(url: str) -> bytes:
+    """QR 코드 PNG 바이트를 생성합니다 (qrcode 우선, 미설치 시 외부 QR API 폴백)."""
+    clean_url = str(url or BRAND_WAITING_URL).strip()
+    try:
+        import qrcode
+
+        qr = qrcode.QRCode(
+            version=None,
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=12,
+            border=3,
+        )
+        qr.add_data(clean_url)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="#0F172A", back_color="#FFFFFF")
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception:
+        pass
+
+    try:
+        api_url = (
+            "https://api.qrserver.com/v1/create-qr-code/"
+            f"?size=480x480&margin=16&ecc=M&format=png&data={quote(clean_url, safe='')}"
+        )
+        r = requests.get(api_url, timeout=8)
+        if r.status_code == 200 and r.content:
+            return r.content
+    except Exception:
+        pass
+    return b""
+
+
+def build_a4_qr_poster_html(
+    store_title: str,
+    qr_url: str,
+    store_phone: str = "031-713-0342",
+    subtitle: str = "숙성 한돈 참숯구이 전문점",
+    qr_png_bytes: bytes = b"",
+) -> str:
+    """매장 입구 코팅/스탠드용 A4 인쇄 HTML 안내판을 생성합니다."""
+    s_title = html.escape(store_title or "분당그릴")
+    s_sub = html.escape(subtitle or "")
+    s_url = html.escape(qr_url or BRAND_WAITING_URL)
+    s_phone = html.escape(store_phone or "")
+
+    if qr_png_bytes:
+        b64 = base64.b64encode(qr_png_bytes).decode("ascii")
+        qr_img_tag = f'<img src="data:image/png;base64,{b64}" alt="웨이팅 QR 코드" class="qr-img" />'
+    else:
+        fallback_src = (
+            "https://api.qrserver.com/v1/create-qr-code/"
+            f"?size=480x480&margin=16&ecc=M&format=png&data={quote(qr_url, safe='')}"
+        )
+        qr_img_tag = f'<img src="{fallback_src}" alt="웨이팅 QR 코드" class="qr-img" />'
+
+    return f"""<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>{s_title} 입구 웨이팅 QR 안내판 (A4 인쇄용)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+<style>
+  @page {{ size: A4 portrait; margin: 0; }}
+  * {{ box-sizing: border-box; }}
+  body {{
+    margin: 0;
+    padding: 0;
+    background: #E2E8F0;
+    font-family: 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', sans-serif;
+    color: #0F172A;
+    word-break: keep-all;
+  }}
+  .print-bar {{
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: #0F172A;
+    color: #FFFFFF;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }}
+  .print-btn {{
+    background: #EA580C;
+    color: #FFFFFF;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-size: 15px;
+    font-weight: 800;
+    cursor: pointer;
+  }}
+  .sheet {{
+    width: 210mm;
+    min-height: 297mm;
+    margin: 16px auto;
+    background: #FFFFFF;
+    padding: 18mm 16mm 16mm 16mm;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+    border: 1px solid #CBD5E1;
+  }}
+  .header-box {{
+    width: 100%;
+    background: linear-gradient(135deg, #111827 0%, #1F2937 100%);
+    color: #FFFFFF;
+    border-radius: 18px;
+    padding: 24px 28px;
+    text-align: center;
+    border-bottom: 5px solid #D97706;
+  }}
+  .brand-sub {{
+    font-size: 15px;
+    letter-spacing: 0.12em;
+    color: #FCD34D;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }}
+  .brand-title {{
+    font-size: 40px;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    margin: 0;
+  }}
+  .headline {{
+    margin-top: 22px;
+    text-align: center;
+  }}
+  .headline h2 {{
+    font-size: 32px;
+    font-weight: 900;
+    margin: 0 0 8px 0;
+    color: #0F172A;
+    letter-spacing: -0.02em;
+  }}
+  .headline p {{
+    font-size: 17px;
+    color: #475569;
+    margin: 0;
+    font-weight: 600;
+  }}
+  .qr-card {{
+    margin: 22px 0;
+    padding: 22px 26px 18px 26px;
+    border: 3px solid #0F172A;
+    border-radius: 22px;
+    background: #FFFFFF;
+    text-align: center;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  }}
+  .qr-img {{
+    width: 78mm;
+    height: 78mm;
+    display: block;
+    margin: 0 auto;
+  }}
+  .qr-url {{
+    margin-top: 12px;
+    font-size: 16px;
+    font-weight: 800;
+    color: #1E293B;
+    letter-spacing: -0.01em;
+  }}
+  .steps {{
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-top: 6px;
+  }}
+  .step {{
+    background: #F8FAFC;
+    border: 1.5px solid #E2E8F0;
+    border-radius: 14px;
+    padding: 16px 12px;
+    text-align: center;
+  }}
+  .step-num {{
+    display: inline-block;
+    width: 30px;
+    height: 30px;
+    line-height: 30px;
+    border-radius: 999px;
+    background: #0F172A;
+    color: #FFFFFF;
+    font-weight: 800;
+    font-size: 15px;
+    margin-bottom: 8px;
+  }}
+  .step-title {{
+    font-size: 17px;
+    font-weight: 800;
+    color: #0F172A;
+    margin-bottom: 4px;
+  }}
+  .step-desc {{
+    font-size: 13.5px;
+    color: #475569;
+    line-height: 1.4;
+  }}
+  .footer-note {{
+    width: 100%;
+    margin-top: 18px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    background: #FFFBEB;
+    border: 1px solid #FDE68A;
+    text-align: center;
+    font-size: 13.5px;
+    color: #78350F;
+    line-height: 1.55;
+    font-weight: 600;
+  }}
+  @media print {{
+    body {{ background: #FFFFFF; }}
+    .no-print {{ display: none !important; }}
+    .sheet {{ margin: 0; border: none; box-shadow: none; width: 210mm; height: 297mm; }}
+  }}
+</style>
+</head>
+<body>
+  <div class="print-bar no-print">
+    <div><strong>{s_title} 입구 웨이팅 QR 안내판</strong> · 인쇄 설정에서 <b>배경 그래픽 체크</b> 후 A4로 출력해 코팅하시면 깔끔합니다.</div>
+    <button class="print-btn" onclick="window.print()">🖨️ A4 바로 인쇄</button>
+  </div>
+  <div class="sheet">
+    <div class="header-box">
+      <div class="brand-sub">{s_sub}</div>
+      <h1 class="brand-title">{s_title}</h1>
+    </div>
+
+    <div class="headline">
+      <h2>📱 QR 스캔으로 간편 웨이팅</h2>
+      <p>앱 설치 없이 휴대폰 카메라로 비추면 바로 대기 등록됩니다</p>
+    </div>
+
+    <div class="qr-card">
+      {qr_img_tag}
+      <div class="qr-url">{s_url}</div>
+    </div>
+
+    <div class="steps">
+      <div class="step">
+        <div class="step-num">1</div>
+        <div class="step-title">QR 코드 스캔</div>
+        <div class="step-desc">휴대폰 기본 카메라로<br/>위 QR을 비춰주세요</div>
+      </div>
+      <div class="step">
+        <div class="step-num">2</div>
+        <div class="step-title">인원 · 번호 입력</div>
+        <div class="step-desc">인원수와 휴대폰 번호만<br/>입력하면 접수 완료</div>
+      </div>
+      <div class="step">
+        <div class="step-num">3</div>
+        <div class="step-title">문자 받고 입장</div>
+        <div class="step-desc">차례가 되면 문자로<br/>바로 호출해 드립니다</div>
+      </div>
+    </div>
+
+    <div class="footer-note">
+      • 호출 문자 수신 후 <b>5분 이내</b> 미입장 시 다음 순서로 넘어갈 수 있습니다.<br/>
+      • QR 등록이 어려우신 분은 매장 직원에게 말씀해 주세요. (문의: {s_phone})<br/>
+      • 입력하신 연락처는 웨이팅 호출 안내에만 사용되며 <b>당일 영업 종료 후 자동 파기</b>됩니다.
+    </div>
+  </div>
+</body>
+</html>
+"""
