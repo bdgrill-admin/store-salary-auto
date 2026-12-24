@@ -93,9 +93,7 @@ st.markdown(
             0%, 100% { opacity: 1; transform: scale(1); }
             50% { opacity: 0.35; transform: scale(0.82); }
         }
-        div[data-testid="stVerticalBlockBorderWrapper"]:has(.st-key-pay_inline_panel),
-        .st-key-pay_inline_panel div[data-testid="stVerticalBlockBorderWrapper"],
-        div[data-testid="stVerticalBlockBorderWrapper"].st-key-pay_inline_panel {
+        .st-key-pay_inline_panel {
             background: #FFFFFF !important;
             border: 1.5px solid #CBD5E1 !important;
             border-radius: 11px !important;
@@ -301,22 +299,31 @@ st.markdown(
             color: #64748B;
         }
 
-        /* 웨이팅 1줄형 행 카드 (st.container(border=True) 네이티브 래퍼 사용으로 하단 글자 잘림 원천 방지) */
-        div[data-testid="stVerticalBlockBorderWrapper"]:has(div[class*="st-key-wrow_"]),
-        div[class*="st-key-wrow_"] div[data-testid="stVerticalBlockBorderWrapper"],
-        div[data-testid="stVerticalBlockBorderWrapper"][class*="st-key-wrow_"] {
-            background: #FFFFFF !important;
-            border: 1px solid #CBD5E1 !important;
-            border-radius: 10px !important;
-            padding: 0.65rem 0.9rem !important;
-            margin-bottom: 0.42rem !important;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03) !important;
+        /* 웨이팅 1줄형 행 카드 — 상태별 전체 배경색 고대비 구분 (파랑: 대기중 / 초록: 호출중 / 진노랑·주황: 호출 5분 초과) */
+        div[class*="st-key-wrow_wait_"],
+        div[class*="st-key-wrow_called_"],
+        div[class*="st-key-wrow_overdue_"] {
+            border-radius: 11px !important;
+            padding: 0.68rem 0.92rem !important;
+            margin-bottom: 0.46rem !important;
         }
-        div[data-testid="stVerticalBlockBorderWrapper"]:has(div[class*="st-key-wrow_called_"]),
-        div[class*="st-key-wrow_called_"] div[data-testid="stVerticalBlockBorderWrapper"],
-        div[data-testid="stVerticalBlockBorderWrapper"][class*="st-key-wrow_called_"] {
-            background: #F0FDF4 !important;
-            border: 1.5px solid #10B981 !important;
+        div[class*="st-key-wrow_wait_"] {
+            background: #DBEAFE !important;
+            border: 2px solid #3B82F6 !important;
+            border-left: 7px solid #1D4ED8 !important;
+            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.12) !important;
+        }
+        div[class*="st-key-wrow_called_"] {
+            background: #A7F3D0 !important;
+            border: 2px solid #059669 !important;
+            border-left: 7px solid #047857 !important;
+            box-shadow: 0 3px 10px rgba(5, 150, 105, 0.18) !important;
+        }
+        div[class*="st-key-wrow_overdue_"] {
+            background: #FDE68A !important;
+            border: 2px solid #D97706 !important;
+            border-left: 7px solid #DC2626 !important;
+            box-shadow: 0 3px 10px rgba(217, 119, 6, 0.22) !important;
         }
         div[class*="st-key-wrow_"] div[data-testid="stElementContainer"] {
             margin-bottom: 0 !important;
@@ -338,6 +345,15 @@ st.markdown(
             border-radius: 8px !important;
             white-space: nowrap !important;
         }
+        div[class*="st-key-wrow_"] .stButton > button[kind="secondary"] {
+            background-color: #FFFFFF !important;
+            border: 1.5px solid #64748B !important;
+            color: #0F172A !important;
+        }
+        div[class*="st-key-wrow_"] .stButton > button[kind="secondary"]:hover {
+            background-color: #F8FAFC !important;
+            border-color: #0F172A !important;
+        }
         .w-info-wrap {
             padding: 2px 0;
         }
@@ -350,37 +366,42 @@ st.markdown(
         }
         .wait-num-pill {
             display: inline-block;
-            padding: 0.18rem 0.58rem;
+            padding: 0.2rem 0.62rem;
             border-radius: 999px;
-            font-size: 0.88rem;
+            font-size: 0.9rem;
             font-weight: 900;
-            background: #0F172A;
+            background: #1D4ED8;
             color: #FFFFFF;
         }
         .wait-num-pill-called {
-            background: #059669;
+            background: #047857;
+        }
+        .wait-num-pill-overdue {
+            background: #DC2626;
         }
         .wait-name {
-            font-size: 1.06rem;
-            font-weight: 800;
+            font-size: 1.08rem;
+            font-weight: 900;
             color: #0F172A;
         }
         .wait-party {
             display: inline-block;
-            padding: 0.14rem 0.5rem;
+            padding: 0.15rem 0.52rem;
             border-radius: 6px;
-            background: #EFF6FF;
-            color: #1D4ED8;
-            font-size: 0.84rem;
+            background: #FFFFFF;
+            border: 1px solid #94A3B8;
+            color: #0F172A;
+            font-size: 0.85rem;
             font-weight: 800;
         }
         .wait-baby {
             display: inline-block;
-            padding: 0.14rem 0.48rem;
+            padding: 0.15rem 0.5rem;
             border-radius: 6px;
-            background: #FEF3C7;
+            background: #FFFFFF;
+            border: 1px solid #D97706;
             color: #92400E;
-            font-size: 0.78rem;
+            font-size: 0.79rem;
             font-weight: 800;
         }
         /* 전체 전화번호 대형 고시인성 배지 */
@@ -388,55 +409,69 @@ st.markdown(
             display: inline-flex;
             align-items: center;
             gap: 5px;
-            padding: 0.18rem 0.7rem;
-            border-radius: 7px;
-            background: #F1F5F9;
-            border: 1.5px solid #94A3B8;
+            padding: 0.2rem 0.74rem;
+            border-radius: 8px;
+            background: #FFFFFF;
+            border: 2px solid #3B82F6;
             color: #0F172A !important;
-            font-size: 1.18rem;
+            font-size: 1.2rem;
             font-weight: 900;
             letter-spacing: 0.02em;
             font-variant-numeric: tabular-nums;
             text-decoration: none !important;
         }
         .wait-phone-hero:hover {
-            background: #E2E8F0;
-            border-color: #475569;
+            background: #F8FAFC;
+            border-color: #1D4ED8;
         }
         .wait-phone-hero-called {
-            background: #FEF3C7;
-            border: 2px solid #F59E0B;
-            color: #92400E !important;
+            background: #FFFFFF;
+            border: 2px solid #059669;
+            color: #064E3B !important;
+        }
+        .wait-phone-hero-overdue {
+            background: #FFFFFF;
+            border: 2.5px solid #DC2626;
+            color: #991B1B !important;
         }
         .wait-phone-empty {
             display: inline-block;
             padding: 0.14rem 0.5rem;
             border-radius: 6px;
-            background: #F8FAFC;
-            border: 1px solid #CBD5E1;
-            color: #64748B;
+            background: #FFFFFF;
+            border: 1px solid #94A3B8;
+            color: #475569;
             font-size: 0.84rem;
             font-weight: 700;
         }
         .wait-status-called {
-            font-size: 0.78rem;
-            font-weight: 800;
-            color: #047857;
-            background: #D1FAE5;
-            padding: 0.15rem 0.55rem;
+            font-size: 0.8rem;
+            font-weight: 900;
+            color: #FFFFFF;
+            background: #047857;
+            padding: 0.18rem 0.62rem;
+            border-radius: 999px;
+        }
+        .wait-status-overdue {
+            font-size: 0.8rem;
+            font-weight: 900;
+            color: #FFFFFF;
+            background: #DC2626;
+            padding: 0.18rem 0.62rem;
             border-radius: 999px;
         }
         .wait-status-wait {
-            font-size: 0.78rem;
-            font-weight: 800;
-            color: #1D4ED8;
-            background: #DBEAFE;
-            padding: 0.15rem 0.55rem;
+            font-size: 0.8rem;
+            font-weight: 900;
+            color: #FFFFFF;
+            background: #1D4ED8;
+            padding: 0.18rem 0.62rem;
             border-radius: 999px;
         }
         .w-line-sub {
-            font-size: 0.79rem;
-            color: #64748B;
+            font-size: 0.8rem;
+            color: #1E293B;
+            font-weight: 600;
             margin-top: 5px;
             line-height: 1.4;
         }
@@ -876,11 +911,10 @@ def render_live_waiting_board():
             _play_tablet_chime(f"{now_dt.timestamp()}_{len(newly_arrived)}")
             st.toast(f"🆕 새 웨이팅 {len(newly_arrived)}팀이 접수되었습니다!", icon=":material/notifications_active:")
 
-    active_people = (
-        int(df_today[df_today["상태"].isin(ACTIVE_STATUSES)]["인원수"].sum())
-        if not df_today.empty
-        else 0
-    )
+    waiting_people = int(waiting_df["인원수"].sum()) if not waiting_df.empty else 0
+    called_people = int(called_df["인원수"].sum()) if not called_df.empty else 0
+    wait_pill_txt = f"대기 {len(waiting_df)}팀 ({waiting_people}명)" if len(waiting_df) > 0 else "대기 0팀"
+    call_pill_txt = f"호출중 {len(called_df)}팀 ({called_people}명)" if len(called_df) > 0 else "호출중 0팀"
 
     # 4개 대형 박스 대신 1줄 슬림 요약 바
     _md_html(
@@ -888,8 +922,8 @@ def render_live_waiting_board():
         <div class="wait-sec-bar">
             <div class="wait-sec-left">
                 <span class="wait-sec-title">실시간 웨이팅 리스트</span>
-                <span class="wait-cnt-pill wait-cnt-active">대기 {len(waiting_df)}팀 ({active_people}명)</span>
-                <span class="wait-cnt-pill wait-cnt-called">호출중 {len(called_df)}팀</span>
+                <span class="wait-cnt-pill wait-cnt-active">{wait_pill_txt}</span>
+                <span class="wait-cnt-pill wait-cnt-called">{call_pill_txt}</span>
                 <span class="wait-cnt-sub">· 완료 {len(seated_df)}팀 · 취소/노쇼 {len(closed_df)}팀</span>
             </div>
             <div class="wait-cnt-sub">10초 자동갱신 · {now_dt.strftime("%H:%M:%S")}</div>
@@ -928,13 +962,22 @@ def render_live_waiting_board():
             called_m = elapsed_minutes_since(today_str, str(row["호출시각"]), now_dt) if status == STATUS_CALLED else 0
 
             is_called = status == STATUS_CALLED
-            pill_cls = "wait-num-pill wait-num-pill-called" if is_called else "wait-num-pill"
-            phone_cls = "wait-phone-hero wait-phone-hero-called" if is_called else "wait-phone-hero"
-            st_badge = (
-                f'<span class="wait-status-called">📢 호출 {called_m}분째</span>'
-                if is_called
-                else f'<span class="wait-status-wait">⏳ {waited_m}분째</span>'
-            )
+            is_overdue = is_called and called_m >= 5
+            if is_overdue:
+                pill_cls = "wait-num-pill wait-num-pill-overdue"
+                phone_cls = "wait-phone-hero wait-phone-hero-overdue"
+                st_badge = f'<span class="wait-status-overdue">🚨 호출 {called_m}분째 · 전화요망</span>'
+                row_key = f"wrow_overdue_{wid}"
+            elif is_called:
+                pill_cls = "wait-num-pill wait-num-pill-called"
+                phone_cls = "wait-phone-hero wait-phone-hero-called"
+                st_badge = f'<span class="wait-status-called">📢 호출중 ({called_m}분째)</span>'
+                row_key = f"wrow_called_{wid}"
+            else:
+                pill_cls = "wait-num-pill"
+                phone_cls = "wait-phone-hero"
+                st_badge = f'<span class="wait-status-wait">⏳ 대기 {waited_m}분째</span>'
+                row_key = f"wrow_wait_{wid}"
 
             name_esc = html.escape(name)
             baby_html = '<span class="wait-baby">👶 아기의자</span>' if baby else ""
@@ -946,7 +989,6 @@ def render_live_waiting_board():
             memo_html = f" · 메모: <b>{html.escape(memo)}</b>" if memo else ""
             sms_html = f" · {html.escape(sms_st)}" if sms_st else ""
 
-            row_key = f"wrow_called_{wid}" if is_called else f"wrow_{wid}"
             with st.container(border=True, key=row_key):
                 c_info, c_b1, c_b2, c_b3 = st.columns([3.2, 1.05, 0.85, 0.65], vertical_alignment="center")
                 with c_info:
