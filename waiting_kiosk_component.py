@@ -46,11 +46,12 @@ KIOSK_CSS = """
 
 .bgk-shell {
   width: 100%;
-  height: calc(100vh - 14px);
-  min-height: 540px;
-  max-height: 780px;
+  height: calc(100vh - 12px);
+  height: calc(100dvh - 12px);
+  min-height: 445px;
+  max-height: 860px;
   display: grid;
-  grid-template-columns: 36% 64%;
+  grid-template-columns: 37% 63%;
   background: var(--bg);
   color: var(--ink);
   border: 1px solid var(--line-strong);
@@ -58,40 +59,81 @@ KIOSK_CSS = """
   overflow: hidden;
 }
 
-/* ===== 좌측 브랜드 · 대기 현황 · QR 컬럼 ===== */
+/* ===== 좌측 브랜드+QR 헤더 · 실시간 대기 현황 카드 ===== */
 .bgk-aside {
   background: #EFEAE0;
   border-right: 1px solid var(--line-strong);
-  padding: 20px 24px 18px 24px;
+  padding: 16px 22px 18px 22px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+  min-height: 0;
 }
 
 .bgk-brand-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 12px;
+  gap: 10px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--line-strong);
 }
 .bgk-logo-full {
-  height: 86px;
+  height: 78px;
   width: auto;
   object-fit: contain;
   display: block;
+  flex-shrink: 0;
 }
 .bgk-logo-fallback {
   font-family: var(--serif);
-  font-size: 1.85rem;
+  font-size: 1.75rem;
   font-weight: 700;
   color: var(--ink);
   letter-spacing: -0.02em;
 }
-.bgk-tagline {
-  margin-top: 6px;
+.bgk-top-qr {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  padding: 6px 8px 6px 11px;
+}
+.bgk-top-qr-txt {
+  text-align: right;
+  line-height: 1.32;
+}
+.bgk-qr-title {
   font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+.bgk-qr-desc {
+  font-size: 0.72rem;
+  color: var(--ink-soft);
+  font-weight: 600;
+  margin-top: 1px;
+}
+.bgk-qr-domain {
+  font-size: 0.69rem;
+  font-weight: 800;
+  color: var(--seal);
+  margin-top: 2px;
+  letter-spacing: 0.01em;
+}
+.bgk-qr-img {
+  width: 60px;
+  height: 60px;
+  display: block;
+  flex-shrink: 0;
+  background: #FFFFFF;
+  padding: 2px;
+  border: 1px solid var(--line);
+}
+.bgk-tagline {
+  margin-top: 7px;
+  font-size: 0.79rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--ink-soft);
@@ -100,13 +142,13 @@ KIOSK_CSS = """
 /* 대기 현황 메인 카드 (고시인성 화이트 카드) */
 .bgk-status-card {
   flex: 1;
+  min-height: 0;
   background: var(--surface);
   border: 1px solid #C8BEB0;
   border-top: 3px solid var(--ink);
-  padding: 18px 20px;
+  padding: 16px 18px 14px 18px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   gap: 12px;
   box-shadow: 0 4px 14px rgba(28, 26, 23, 0.05);
 }
@@ -115,9 +157,11 @@ KIOSK_CSS = """
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
 }
 .bgk-ledger-k {
-  font-size: 0.96rem;
+  font-size: 0.98rem;
   font-weight: 800;
   letter-spacing: -0.01em;
   color: var(--ink);
@@ -143,25 +187,25 @@ KIOSK_CSS = """
 .bgk-count-hero {
   background: #FAF7F2;
   border: 1px solid #E2D9CB;
-  padding: 12px 16px;
+  padding: 14px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 .bgk-cell-label {
-  font-size: 1.02rem;
+  font-size: 1.04rem;
   font-weight: 800;
   color: var(--ink);
 }
 .bgk-cell-sub {
-  font-size: 0.76rem;
+  font-size: 0.77rem;
   font-weight: 600;
   color: var(--muted);
-  margin-top: 2px;
+  margin-top: 3px;
 }
 .bgk-cell-val {
   font-family: var(--serif);
-  font-size: 2.95rem;
+  font-size: 3.15rem;
   font-weight: 700;
   color: var(--seal);
   line-height: 1;
@@ -172,28 +216,32 @@ KIOSK_CSS = """
 }
 .bgk-cell-unit {
   font-family: var(--sans);
-  font-size: 1.12rem;
+  font-size: 1.14rem;
   font-weight: 800;
   color: var(--ink);
   margin-left: 4px;
 }
 .bgk-wait-notice-box {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   background: #FAF8F4;
   border: 1px solid #E4DDD2;
   border-left: 4px solid var(--seal);
-  padding: 12px 14px;
+  padding: 14px 16px;
 }
 .bgk-wait-notice-title {
-  font-size: 0.84rem;
+  font-size: 0.86rem;
   font-weight: 800;
   color: var(--seal);
-  margin-bottom: 5px;
+  margin-bottom: 6px;
   letter-spacing: -0.01em;
 }
 .bgk-wait-notice {
-  font-size: 0.9rem;
+  font-size: 0.93rem;
   color: var(--ink);
-  line-height: 1.58;
+  line-height: 1.64;
   font-weight: 500;
 }
 .bgk-wait-notice strong {
@@ -201,49 +249,23 @@ KIOSK_CSS = """
   color: var(--ink);
   background: linear-gradient(transparent 62%, #F3DFDC 62%);
 }
-
-/* 하단 모바일 QR 안내 */
-.bgk-qr-box {
-  background: var(--bg);
-  border: 1px solid var(--line-strong);
-  padding: 11px 14px;
-  display: flex;
-  align-items: center;
-  gap: 13px;
-}
-.bgk-qr-img {
-  width: 66px;
-  height: 66px;
-  display: block;
-  flex-shrink: 0;
-}
-.bgk-qr-title {
-  font-size: 0.86rem;
-  font-weight: 800;
-  color: var(--ink);
-  margin-bottom: 2px;
-}
-.bgk-qr-desc {
+.bgk-card-foot {
+  padding-top: 9px;
+  border-top: 1px dashed var(--line-strong);
   font-size: 0.76rem;
-  color: var(--ink-soft);
-  line-height: 1.42;
-  font-weight: 500;
-}
-.bgk-qr-domain {
-  font-size: 0.75rem;
-  font-weight: 800;
-  color: var(--seal);
-  margin-top: 2px;
-  letter-spacing: 0.02em;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: center;
 }
 
 /* ===== 우측 입력 · 키패드 컬럼 ===== */
 .bgk-main {
   background: var(--bg);
-  padding: 24px 34px 20px 34px;
+  padding: 18px 30px 18px 30px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  min-height: 0;
 }
 
 .bgk-field-head {
@@ -410,7 +432,8 @@ KIOSK_CSS = """
 /* 3x4 헤어라인 격자 숫자 키패드 */
 .bgk-keypad {
   flex: 1;
-  max-height: 256px;
+  min-height: 168px;
+  max-height: 270px;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(4, 1fr);
@@ -861,6 +884,14 @@ export default function (component) {
         <div>
           <div class="bgk-brand-top">
             ${logoHtml}
+            <div class="bgk-top-qr">
+              <div class="bgk-top-qr-txt">
+                <div class="bgk-qr-title">모바일 QR 등록</div>
+                <div class="bgk-qr-desc">카메라 스캔 접수</div>
+                <div class="bgk-qr-domain">${qrUrl}</div>
+              </div>
+              ${qrImgHtml}
+            </div>
           </div>
           <div class="bgk-tagline">공식 한돈인증점 · 참숯 숙성구이 전문점</div>
         </div>
@@ -881,15 +912,7 @@ export default function (component) {
             <div class="bgk-wait-notice-title">대기시간 안내</div>
             <div class="bgk-wait-notice">${waitNoticeHtml}</div>
           </div>
-        </div>
-
-        <div class="bgk-qr-box">
-          ${qrImgHtml}
-          <div>
-            <div class="bgk-qr-title">모바일 QR 줄서기</div>
-            <div class="bgk-qr-desc">대기 손님이 많을 때 휴대폰 카메라로<br/>스캔하여 바로 등록하실 수 있습니다.</div>
-            <div class="bgk-qr-domain">${qrUrl}</div>
-          </div>
+          <div class="bgk-card-foot">호출 문자 수신 후 5분 이내 카운터로 방문해 주세요</div>
         </div>
       </aside>
 

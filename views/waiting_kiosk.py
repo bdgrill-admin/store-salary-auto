@@ -38,17 +38,35 @@ st.markdown(
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@500;600;700&display=swap" rel="stylesheet" />
     <style>
-        html, body, [data-testid="stAppViewContainer"], [data-testid="stApp"] {
+        html, body, [data-testid="stAppViewContainer"], [data-testid="stApp"],
+        section[data-testid="stMain"] {
             background-color: #FAF8F4 !important;
+            height: 100vh !important;
+            height: 100dvh !important;
+            overflow: hidden !important;
         }
         [data-testid="stSidebar"], [data-testid="collapsedControl"],
         header[data-testid="stHeader"], footer { display: none !important; }
         .block-container, div[data-testid="stMainBlockContainer"] {
-            padding-top: 6px !important;
-            padding-bottom: 6px !important;
-            padding-left: 8px !important;
-            padding-right: 8px !important;
+            padding: 6px 8px !important;
+            margin: 0 !important;
             max-width: 100% !important;
+            height: 100vh !important;
+            height: 100dvh !important;
+            overflow: hidden !important;
+        }
+        div[data-testid="stVerticalBlock"] {
+            gap: 0 !important;
+        }
+        div[data-testid="stElementContainer"]:has(style),
+        div[data-testid="stElementContainer"]:has(link) {
+            position: absolute !important;
+            width: 0 !important;
+            height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow: hidden !important;
+            pointer-events: none !important;
         }
     </style>
     """,
