@@ -43,6 +43,12 @@ elif "waiting" in st.query_params:
     pg = st.navigation([
         st.Page("views/waiting_public.py", title="분당그릴 웨이팅", default=True),
     ])
+elif "waiting_board" in st.query_params:
+    # [매장 태블릿 전용] 웨이팅 호출 보드 단독 키오스크 모드 (?waiting_board=매장명)
+    # -> 다른 정산·인사 메뉴 노출 없이 웨이팅 확인·호출 화면만 전체화면으로 단독 실행
+    pg = st.navigation([
+        st.Page("views/waiting.py", title="웨이팅 호출 보드", default=True),
+    ])
 else:
     # [매장/관리자 전용] 역할별 3개 그룹으로 사이드바 정리
     pg = st.navigation({

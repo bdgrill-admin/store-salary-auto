@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>분당그릴 웨이팅 호출 보드</title>
+  <link rel="icon" type="image/png" href="../img/favicon.png" />
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var store = params.get("store") || "분당그릴";
+      var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting_board=" + encodeURIComponent(store);
+      window.location.replace(target);
+    })();
+  </script>
+</head>
+<body style="background:#0F172A;color:#F8FAFC;font-family:sans-serif;text-align:center;padding-top:20vh;">
+  <p>분당그릴 웨이팅 호출 태블릿 화면으로 이동 중...</p>
+</body>
+</html>

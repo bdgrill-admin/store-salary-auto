@@ -412,6 +412,7 @@ def enqueue_waiting_sms(
         return False, "유효한 휴대폰 번호 없음"
 
     payload = {
+        "db_id": db_id,
         "store_name": store_name,
         "event_type": event_type,
         "wait_id": str(ticket.get("대기ID", "")),

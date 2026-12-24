@@ -13,7 +13,10 @@
 
 from __future__ import annotations
 
+from urllib.parse import unquote
+
 import streamlit as st
+import streamlit.components.v1 as components
 
 from store_registry import (
     load_all_stores,
@@ -164,25 +167,88 @@ st.markdown(
             padding: 0.18rem 0.6rem;
             border-radius: 999px;
         }
+        /* 태블릿 터치 최적화: 호출·입장·취소 버튼 큼직하게 */
+        div[class*="st-key-w_call_"] .stButton > button,
+        div[class*="st-key-w_seat_"] .stButton > button,
+        div[class*="st-key-w_recall_"] .stButton > button,
+        div[class*="st-key-w_noshow_"] .stButton > button,
+        div[class*="st-key-w_cancel_"] .stButton > button {
+            min-height: 46px !important;
+            font-size: 0.96rem !important;
+        }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
+IS_DEDICATED_TABLET = "waiting_board" in st.query_params
+if IS_DEDICATED_TABLET:
+    st.markdown(
+        """
+        <style>
+            [data-testid="stSidebar"], [data-testid="collapsedControl"],
+            header[data-testid="stHeader"] { display: none !important; }
+            .block-container, div[data-testid="stMainBlockContainer"] {
+                padding-top: 0.9rem !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def _play_tablet_chime(nonce: str):
+    """외부 음원 없이 브라우저 내장 Web Audio API로 맑은 2음 벨소리(딩-동)를 울립니다."""
+    components.html(
+        f"""
+        <script>
+        (function() {{
+            // nonce: {nonce}
+            try {{
+                var AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                var ctx = new AudioCtx();
+                function tone(freq, startSec, durSec, gainVal) {{
+                    var osc = ctx.createOscillator();
+                    var g = ctx.createGain();
+                    osc.type = "sine";
+                    osc.frequency.setValueAtTime(freq, ctx.currentTime + startSec);
+                    g.gain.setValueAtTime(0.001, ctx.currentTime + startSec);
+                    g.gain.exponentialRampToValueAtTime(gainVal, ctx.currentTime + startSec + 0.02);
+                    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + startSec + durSec);
+                    osc.connect(g);
+                    g.connect(ctx.destination);
+                    osc.start(ctx.currentTime + startSec);
+                    osc.stop(ctx.currentTime + startSec + durSec);
+                }}
+                tone(659.25, 0.0, 0.35, 0.28);
+                tone(880.00, 0.22, 0.55, 0.30);
+            }} catch (e) {{}}
+        }})();
+        </script>
+        """,
+        height=0,
+    )
+
+
 STORES = load_all_stores()
 store_names = list(STORES.keys())
+_qp_store = unquote(str(st.query_params.get("waiting_board", "") or "")).strip()
+if _qp_store in STORES:
+    st.session_state["wait_store_sel"] = _qp_store
 st.session_state.setdefault("wait_store_sel", store_names[0])
 if st.session_state["wait_store_sel"] not in STORES:
     st.session_state["wait_store_sel"] = store_names[0]
+st.session_state.setdefault("wait_sound_on", True)
 
 _pre_store = st.session_state["wait_store_sel"]
 _pre_cfg = load_store_settings(STORES[_pre_store]["db_id"], _pre_store)
 _is_open_now = str(_pre_cfg.get("waiting_open", "TRUE")).strip().upper() != "FALSE"
 
 with st.container(key="wait_top_hdr"):
-    hc1, hc2, hc3, hc4 = st.columns([2.2, 0.9, 0.95, 0.7], vertical_alignment="center")
+    hc1, hc2, hc3, hc4, hc5 = st.columns([1.95, 0.82, 0.98, 0.82, 0.68], vertical_alignment="center")
     with hc1:
-        st.markdown('<div class="app-title" style="white-space:nowrap;">▪&nbsp;&nbsp;웨이팅관리</div>', unsafe_allow_html=True)
+        st.markdown('<div class="app-title" style="white-space:nowrap;">▪&nbsp;&nbsp;웨이팅 호출 보드</div>', unsafe_allow_html=True)
     with hc2:
         selected_store = st.selectbox(
             "매장 선택",
@@ -191,7 +257,7 @@ with st.container(key="wait_top_hdr"):
             key="wait_store_sel",
         )
     with hc3:
-        toggle_lbl = "🟢 접수중 (마감하기)" if _is_open_now else "🔴 마감됨 (다시 열기)"
+        toggle_lbl = "🟢 접수중 (마감)" if _is_open_now else "🔴 마감됨 (열기)"
         if st.button(toggle_lbl, width="stretch", key="wait_toggle_open"):
             target_db = STORES[selected_store]["db_id"]
             new_val = "FALSE" if _is_open_now else "TRUE"
@@ -202,10 +268,21 @@ with st.container(key="wait_top_hdr"):
             )
             st.rerun()
     with hc4:
+        snd_on = bool(st.session_state.get("wait_sound_on", True))
+        snd_lbl = "🔔 알림음 ON" if snd_on else "🔕 알림음 OFF"
+        if st.button(snd_lbl, width="stretch", key="wait_sound_toggle"):
+            st.session_state["wait_sound_on"] = not snd_on
+            if not snd_on:
+                st.session_state["_wait_test_chime"] = kst_now().isoformat()
+            st.rerun()
+    with hc5:
         if st.button("새로고침", icon=":material/refresh:", width="stretch", key="wait_refresh_btn"):
             load_waiting_today.clear()
             load_store_settings.clear()
             st.rerun()
+
+if st.session_state.pop("_wait_test_chime", None):
+    _play_tablet_chime("manual_test")
 
 store_cfg = STORES[selected_store]
 db_id = store_cfg["db_id"]
@@ -239,6 +316,18 @@ def render_live_waiting_board():
         if not df_today.empty
         else df_today
     )
+
+    # 신규 웨이팅 손님 유입 감지 시 '딩-동' 차임벨 자동 재생
+    seen_key = f"_wait_seen_{selected_store}_{today_str}"
+    cur_waiting_ids = set(waiting_df["대기ID"].astype(str).tolist()) if not waiting_df.empty else set()
+    if seen_key not in st.session_state:
+        st.session_state[seen_key] = set(cur_waiting_ids)
+    else:
+        newly_arrived = cur_waiting_ids - st.session_state[seen_key]
+        st.session_state[seen_key] = st.session_state[seen_key] | cur_waiting_ids
+        if newly_arrived and st.session_state.get("wait_sound_on", True):
+            _play_tablet_chime(f"{now_dt.timestamp()}_{len(newly_arrived)}")
+            st.toast(f"🆕 새 웨이팅 {len(newly_arrived)}팀이 접수되었습니다!", icon=":material/notifications_active:")
 
     active_people = (
         int(df_today[df_today["상태"].isin(ACTIVE_STATUSES)]["인원수"].sum())
