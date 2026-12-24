@@ -704,11 +704,15 @@ def build_a4_qr_poster_html(
   }}
   .footer-note {{
     width: 100%;
-    padding-top: 12px;
-    text-align: center;
-    font-size: 12.8px;
-    color: #4A453E;
+    padding: 12px 16px;
+    background: #FFFFFF;
+    border: 1px solid #CFC5B6;
+    border-left: 4px solid #A32920;
+    text-align: left;
+    font-size: 13.5px;
+    color: #1C1A17;
     line-height: 1.65;
+    font-weight: 500;
   }}
   @media print {{
     body {{ background: #FAF8F4; }}

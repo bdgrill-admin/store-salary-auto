@@ -116,45 +116,69 @@ st.markdown(
             margin-top: 0.2rem;
         }
 
-        /* 대기 현황 바 */
+        /* 대기 현황 카드 (고시인성) */
         .bg-pub-ledger {
-            background: #F2EEE6;
-            border-top: 1px solid #CFC5B6;
-            border-bottom: 1px solid #CFC5B6;
-            padding: 0.95rem 1.05rem;
+            background: #FFFFFF;
+            border: 1px solid #C8BEB0;
+            border-top: 2.5px solid #1C1A17;
+            padding: 1.05rem 1.1rem;
             margin-bottom: 1.1rem;
+            box-shadow: 0 3px 10px rgba(28, 26, 23, 0.04);
         }
         .bg-pub-ledger-top {
             display: flex;
-            align-items: baseline;
+            align-items: center;
             justify-content: space-between;
-            padding-bottom: 0.65rem;
-            border-bottom: 1px solid #E4DDD2;
+            background: #FAF7F2;
+            border: 1px solid #E2D9CB;
+            padding: 0.7rem 0.9rem;
+            margin-bottom: 0.75rem;
         }
         .bg-pub-k {
-            font-size: 0.72rem;
-            font-weight: 700;
-            letter-spacing: 0.14em;
-            color: #A32920;
+            font-size: 0.94rem;
+            font-weight: 800;
+            color: #1C1A17;
         }
         .bg-pub-cnt {
             font-family: var(--serif);
-            font-size: 1.35rem;
+            font-size: 1.85rem;
             font-weight: 700;
+            color: #A32920;
+            line-height: 1;
+        }
+        .bg-pub-cnt.zero {
             color: #1C1A17;
         }
         .bg-pub-cnt span {
             font-family: var(--sans);
-            font-size: 0.85rem;
-            font-weight: 600;
-            color: #4A453E;
-            margin-left: 2px;
+            font-size: 0.95rem;
+            font-weight: 800;
+            color: #1C1A17;
+            margin-left: 3px;
+        }
+        .bg-pub-notice-box {
+            background: #FAF8F4;
+            border: 1px solid #E4DDD2;
+            border-left: 4px solid #A32920;
+            padding: 0.75rem 0.88rem;
+            text-align: left;
+        }
+        .bg-pub-notice-title {
+            font-size: 0.82rem;
+            font-weight: 800;
+            color: #A32920;
+            margin-bottom: 4px;
         }
         .bg-pub-notice {
-            margin-top: 0.65rem;
-            font-size: 0.8rem;
-            color: #4A453E;
-            line-height: 1.58;
+            font-size: 0.88rem;
+            color: #1C1A17;
+            line-height: 1.6;
+            font-weight: 500;
+        }
+        .bg-pub-notice strong {
+            font-weight: 800;
+            color: #1C1A17;
+            background: linear-gradient(transparent 62%, #F3DFDC 62%);
         }
 
         /* 대기표(SMS 링크 화면) 에디토리얼 슬립 */
@@ -341,6 +365,20 @@ logo_full_b64, logo_seal_b64 = load_brand_logos_b64()
 ticket_param = str(st.query_params.get("ticket", "") or "").strip()
 
 
+def _format_wait_notice_html(raw: str) -> str:
+    h = html.escape(str(raw or DEFAULT_WAIT_TIME_NOTICE).strip())
+    h = h.replace(
+        "정확한 예상 대기시간은 안내드리지 못하고 있습니다.",
+        "<strong>정확한 예상 대기시간은 안내드리지 못하고 있습니다.</strong>",
+    )
+    h = h.replace(
+        "가장 먼저 문자로 모시겠습니다.",
+        "<strong>가장 먼저 문자로 모시겠습니다.</strong>",
+    )
+    h = h.replace("</strong> ", "</strong><br/>")
+    return h
+
+
 def _render_compact_brand_header(use_full_logo: bool = False):
     s_esc = html.escape(store_title)
     if use_full_logo and logo_full_b64:
@@ -438,6 +476,7 @@ def render_live_ticket_view(wait_id: str):
         )
     elif status == STATUS_WAITING:
         ahead_label = "바로 다음 순서" if teams_ahead == 0 else f"{teams_ahead}팀"
+        notice_rich = _format_wait_notice_html(wait_notice)
         st.markdown(
             f"""
             <div class="bg-slip">
@@ -445,10 +484,13 @@ def render_live_ticket_view(wait_id: str):
                 <div class="bg-slip-num">{num:02d}<small>번</small></div>
                 <div class="bg-slip-guest">{name} ({party}명{baby_txt})</div>
                 <div class="bg-slip-row">
-                    <span class="bg-slip-row-lbl">내 앞 대기 팀</span>
-                    <span class="bg-slip-row-val">{ahead_label}</span>
+                    <span class="bg-slip-row-lbl" style="color:#1C1A17;font-weight:800;font-size:0.92rem;">내 앞 대기 팀</span>
+                    <span class="bg-slip-row-val" style="color:#A32920;font-size:1.5rem;">{ahead_label}</span>
                 </div>
-                <div class="bg-slip-foot">{notice_esc}</div>
+                <div class="bg-pub-notice-box">
+                    <div class="bg-pub-notice-title">대기시간 안내</div>
+                    <div class="bg-pub-notice">{notice_rich}</div>
+                </div>
                 <div class="bg-slip-meta">
                     접수 {reg_t} ({waited_min}분 경과) · 현재 전체 대기 {total_active}팀
                 </div>
@@ -568,10 +610,13 @@ st.markdown(
     f"""
     <div class="bg-pub-ledger">
         <div class="bg-pub-ledger-top">
-            <span class="bg-pub-k">WAITING STATUS</span>
-            <span class="bg-pub-cnt">현재 대기 {active_cnt}<span>팀</span></span>
+            <span class="bg-pub-k">현재 대기 팀</span>
+            <span class="bg-pub-cnt {'zero' if active_cnt == 0 else ''}">{active_cnt}<span>팀</span></span>
         </div>
-        <div class="bg-pub-notice">{html.escape(wait_notice)}</div>
+        <div class="bg-pub-notice-box">
+            <div class="bg-pub-notice-title">대기시간 안내</div>
+            <div class="bg-pub-notice">{_format_wait_notice_html(wait_notice)}</div>
+        </div>
     </div>
     """,
     unsafe_allow_html=True,
