@@ -146,6 +146,20 @@ def _get_or_create_ws(ss, title: str, headers: list):
     return ws
 
 
+def _clean_text_cell(val) -> str:
+    if val is None:
+        return ""
+    try:
+        if pd.isna(val):
+            return ""
+    except Exception:
+        pass
+    s = str(val).strip()
+    if s.lower() in ("nan", "none", "nat", "<na>"):
+        return ""
+    return s
+
+
 def save_fixed_templates(db_id: str, df_fixed_edited: pd.DataFrame):
     """'주간스케줄_고정' 탭 전체를 RAW 모드로 저장합니다."""
     gc = get_gspread_client()
@@ -156,13 +170,13 @@ def save_fixed_templates(db_id: str, df_fixed_edited: pd.DataFrame):
     for c in FIXED_HEADERS:
         if c not in clean.columns:
             clean[c] = ""
-    clean = clean[FIXED_HEADERS].fillna("").astype(str)
+    clean = clean[FIXED_HEADERS].copy()
     for c in FIXED_HEADERS:
-        clean[c] = clean[c].str.strip()
+        clean[c] = clean[c].apply(_clean_text_cell)
     clean = clean[clean["이름"] != ""]
     clean["구분"] = clean["구분"].apply(lambda x: "고정" if x == "고정" else "유동")
     for d in DAY_NAMES:
-        clean[d] = clean[d].apply(lambda x: "" if x in ("-", "휴무", "없음") else x)
+        clean[d] = clean[d].apply(normalize_time_cell)
 
     ws.clear()
     ws.update(range_name="A1", values=[FIXED_HEADERS] + clean.values.tolist(), value_input_option="RAW")
@@ -179,9 +193,9 @@ def upsert_employee_request(db_id: str, week_str: str, emp_name: str, day_values
     new_row = [
         week_str,
         "직원요청",
-        emp_name.strip(),
-        *[str(day_values.get(d, "")).strip() for d in DAY_NAMES],
-        memo.strip(),
+        _clean_text_cell(emp_name),
+        *[normalize_time_cell(day_values.get(d, "")) for d in DAY_NAMES],
+        _clean_text_cell(memo),
         now_str,
     ]
 
@@ -227,16 +241,11 @@ def save_confirmed_week_schedule(db_id: str, week_str: str, df_confirmed: pd.Dat
     now_str = kst_now().strftime("%Y-%m-%d %H:%M:%S")
     new_rows = []
     for _, row in df_confirmed.iterrows():
-        nm = str(row.get("이름", "")).strip()
+        nm = _clean_text_cell(row.get("이름", ""))
         if not nm:
             continue
-        day_vals = []
-        for d in DAY_NAMES:
-            v = str(row.get(d, "")).strip()
-            if v in ("-", "휴무", "없음", OFF_REQUEST_TOKEN):
-                v = ""
-            day_vals.append(v)
-        memo_v = str(row.get("메모", "")).strip()
+        day_vals = [normalize_time_cell(row.get(d, "")) for d in DAY_NAMES]
+        memo_v = _clean_text_cell(row.get("메모", ""))
         new_rows.append([week_str, "확정", nm, *day_vals, memo_v, now_str])
 
     ws.clear()
@@ -255,9 +264,9 @@ def _is_lunch_shift(time_str: str) -> bool:
     return int(m.group(1)) < 15
 
 
-def normalize_time_cell(val: str) -> str:
-    s = str(val or "").strip()
-    if s in ("", "-", "휴무", "없음", "nan", "None", OFF_REQUEST_TOKEN):
+def normalize_time_cell(val) -> str:
+    s = _clean_text_cell(val)
+    if s in ("", "-", "휴무", "없음", OFF_REQUEST_TOKEN):
         return ""
     return s
 

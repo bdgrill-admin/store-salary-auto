@@ -1301,9 +1301,17 @@ if df_sched is not None and not df_sched.empty and "주차" in df_sched.columns 
             & (df_sched["구분"].astype(str).str.strip() == "확정")
         ]
         for _, sr in day_sched_df.iterrows():
-            s_nm = str(sr.get("이름", "")).strip()
-            s_tm = str(sr.get(sel_day_col, "")).strip()
-            if s_nm and s_tm and s_tm not in ("-", "휴무", "없음", "❌휴무요청"):
+            raw_nm = sr.get("이름", "")
+            raw_tm = sr.get(sel_day_col, "")
+            s_nm = "" if pd.isna(raw_nm) else str(raw_nm).strip()
+            s_tm = "" if pd.isna(raw_tm) else str(raw_tm).strip()
+            if (
+                s_nm
+                and s_nm.lower() not in ("nan", "none", "nat", "<na>")
+                and s_tm
+                and s_tm.lower() not in ("nan", "none", "nat", "<na>")
+                and s_tm not in ("-", "휴무", "없음", "❌휴무요청")
+            ):
                 scheduled_items.append((s_tm, s_nm))
         scheduled_items.sort(key=lambda x: (x[0], x[1]))
 
