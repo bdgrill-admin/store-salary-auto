@@ -44,6 +44,18 @@ KIOSK_CSS = """
   font-family: var(--sans);
 }
 
+@keyframes bgkPixelShift {
+  0%   { transform: translate(0px, 0px); }
+  12%  { transform: translate(2px, 0px); }
+  25%  { transform: translate(2px, 2px); }
+  37%  { transform: translate(0px, 3px); }
+  50%  { transform: translate(-2px, 2px); }
+  62%  { transform: translate(-3px, 0px); }
+  75%  { transform: translate(-2px, -2px); }
+  87%  { transform: translate(0px, -2px); }
+  100% { transform: translate(0px, 0px); }
+}
+
 .bgk-shell {
   width: 100%;
   height: calc(100vh - 12px);
@@ -57,6 +69,8 @@ KIOSK_CSS = """
   border: 1px solid var(--line-strong);
   position: relative;
   overflow: hidden;
+  animation: bgkPixelShift 180s ease-in-out infinite;
+  will-change: transform;
 }
 
 /* ===== 좌측 브랜드+QR 헤더 · 실시간 대기 현황 카드 ===== */
@@ -734,6 +748,73 @@ KIOSK_CSS = """
   color: var(--ink-soft);
   border: 1px solid var(--line-strong);
 }
+
+/* ===== 번인 · 잔상 방지 무터치 절전 보호막 (5분 미사용) & 마감 야간 화면 ===== */
+@keyframes bgkFloatSlow {
+  0%   { transform: translate(-8vw, -5vh); }
+  25%  { transform: translate(9vw, -4vh); }
+  50%  { transform: translate(7vw, 6vh); }
+  75%  { transform: translate(-9vw, 5vh); }
+  100% { transform: translate(-8vw, -5vh); }
+}
+.bgk-saver-backdrop {
+  position: absolute;
+  inset: 0;
+  background: #12100E;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 60;
+  cursor: pointer;
+}
+.bgk-saver-card {
+  text-align: center;
+  color: #D8D1C7;
+  padding: 28px 34px;
+  border: 1px solid #352F29;
+  background: rgba(28, 25, 22, 0.85);
+  max-width: 420px;
+  width: 100%;
+  animation: bgkFloatSlow 48s ease-in-out infinite;
+  will-change: transform;
+}
+.bgk-saver-seal {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  margin: 0 auto 12px auto;
+  display: block;
+  opacity: 0.86;
+}
+.bgk-saver-title {
+  font-family: var(--serif);
+  font-size: 1.55rem;
+  font-weight: 700;
+  color: #EDE7DD;
+  letter-spacing: 0.04em;
+}
+.bgk-saver-count {
+  margin-top: 12px;
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: #E0A49D;
+}
+.bgk-saver-desc {
+  margin-top: 8px;
+  font-size: 0.85rem;
+  color: #9C9388;
+  line-height: 1.55;
+}
+.bgk-saver-hint {
+  margin-top: 18px;
+  display: inline-block;
+  padding: 6px 14px;
+  border: 1px solid #4A423A;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #C8BFB3;
+}
 """
 
 KIOSK_JS = """
@@ -750,6 +831,8 @@ const CHECK_SVG = `
 <svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
   <polyline points="20 6 9 17 4 12"></polyline>
 </svg>`;
+
+const SAVER_IDLE_MS = 5 * 60 * 1000; // 5분 무터치 시 번인 방지 보호막 작동
 
 export default function (component) {
   const { data, parentElement, setTriggerValue } = component;
@@ -769,6 +852,8 @@ export default function (component) {
       askConsentModal: false,
       receiptModal: null,
       lastReceiptNonce: "",
+      saverActive: false,
+      saverTimer: null,
       idleTimer: null,
       receiptTimer: null,
       data: data || {},
@@ -777,6 +862,23 @@ export default function (component) {
   }
   st.data = data || {};
   if (st.party < 2) st.party = 2;
+
+  function bumpSaverTimer() {
+    if (st.saverTimer) clearTimeout(st.saverTimer);
+    st.saverTimer = setTimeout(() => {
+      if (!root.isConnected) return;
+      const openNow = st.data.waiting_open !== false;
+      if (!openNow || st.receiptModal || st.askConsentModal || st.submitting) {
+        bumpSaverTimer();
+        return;
+      }
+      if (!st.saverActive) {
+        resetForm();
+        st.saverActive = true;
+        render();
+      }
+    }, SAVER_IDLE_MS);
+  }
 
   function resetForm() {
     st.digits = "";
@@ -807,6 +909,8 @@ export default function (component) {
   if (incomingReceipt && incomingReceipt.nonce && incomingReceipt.nonce !== st.lastReceiptNonce) {
     st.lastReceiptNonce = incomingReceipt.nonce;
     resetForm();
+    st.saverActive = false;
+    bumpSaverTimer();
     st.receiptModal = incomingReceipt;
     if (st.receiptTimer) clearTimeout(st.receiptTimer);
     st.receiptTimer = setTimeout(() => {
@@ -945,15 +1049,25 @@ export default function (component) {
     let modalHtml = "";
     if (!isOpen) {
       modalHtml = `
-        <div class="bgk-modal-backdrop">
-          <div class="bgk-slip">
-            ${sealHtml}
-            <div class="bgk-slip-kicker">WAITING CLOSED</div>
-            <hr class="bgk-slip-rule" />
-            <div style="font-family:var(--serif);font-size:1.5rem;font-weight:700;margin:10px 0;">
-              현장 웨이팅 접수가 마감되었습니다
-            </div>
-            <div class="bgk-slip-desc" style="margin-bottom:0;">${closeMsg}</div>
+        <div class="bgk-saver-backdrop">
+          <div class="bgk-saver-card">
+            ${sealHtml ? `<img class="bgk-saver-seal" src="data:image/png;base64,${logoSealB64}" alt="${storeTitle}" />` : ""}
+            <div class="bgk-saver-title">${storeTitle}</div>
+            <div class="bgk-saver-count">현장 웨이팅 접수가 마감되었습니다</div>
+            <div class="bgk-saver-desc">${closeMsg}</div>
+          </div>
+        </div>
+      `;
+    } else if (st.saverActive) {
+      const saverCntTxt = activeCnt === 0 ? "바로 등록 가능 · 현재 대기 0팀" : `현재 대기 ${activeCnt}팀`;
+      modalHtml = `
+        <div class="bgk-saver-backdrop" data-action="wake-saver">
+          <div class="bgk-saver-card">
+            ${sealHtml ? `<img class="bgk-saver-seal" src="data:image/png;base64,${logoSealB64}" alt="${storeTitle}" />` : ""}
+            <div class="bgk-saver-title">${storeTitle}</div>
+            <div class="bgk-saver-count">${saverCntTxt}</div>
+            <div class="bgk-saver-desc">화면 보호 모드입니다</div>
+            <div class="bgk-saver-hint">화면을 터치해 웨이팅 등록하기</div>
           </div>
         </div>
       `;
@@ -1111,6 +1225,15 @@ export default function (component) {
 
   if (!st.boundClick) {
     st.boundClick = (e) => {
+      bumpSaverTimer();
+      if (st.saverActive) {
+        e.preventDefault();
+        e.stopPropagation();
+        st.saverActive = false;
+        render();
+        return;
+      }
+
       const btn = e.target.closest("[data-digit], [data-party], [data-step], [data-action]");
       if (!btn || st.submitting) return;
 
@@ -1183,6 +1306,9 @@ export default function (component) {
     root.addEventListener("click", st.boundClick);
   }
 
+  if (!st.saverTimer) {
+    bumpSaverTimer();
+  }
   render();
 
   return () => {

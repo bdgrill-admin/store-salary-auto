@@ -52,9 +52,20 @@ apply_base_theme(max_width=1280)
 st.markdown(
     """
     <style>
+        @keyframes boardPixelShift {
+            0%   { transform: translate(0px, 0px); }
+            16%  { transform: translate(2px, 0px); }
+            33%  { transform: translate(2px, 2px); }
+            50%  { transform: translate(0px, 2px); }
+            66%  { transform: translate(-2px, 1px); }
+            83%  { transform: translate(-1px, -2px); }
+            100% { transform: translate(0px, 0px); }
+        }
         .block-container, div[data-testid="stMainBlockContainer"] {
             padding-top: 1.15rem !important;
             padding-bottom: 1.8rem !important;
+            animation: boardPixelShift 240s ease-in-out infinite;
+            will-change: transform;
         }
         div[class*="st-key-wait_top_hdr"] {
             margin-bottom: 0.35rem !important;
