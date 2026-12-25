@@ -1000,6 +1000,7 @@ def render_live_waiting_board():
             memo_html = f" · 메모: <b>{html.escape(memo)}</b>" if memo else ""
             sms_html = f" · {html.escape(sms_st)}" if sms_st else ""
 
+            name_nim = name if name.endswith("님") else f"{name}님"
             with st.container(border=True, key=row_key):
                 c_info, c_b1, c_b2, c_b3 = st.columns([3.2, 1.05, 0.85, 0.65], vertical_alignment="center")
                 with c_info:
@@ -1033,23 +1034,23 @@ def render_live_waiting_board():
                                     store_phone=store_phone,
                                     from_phone=from_phone,
                                 )
-                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name}님 입장 호출 문자를 발송 요청했습니다."
+                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 호출 문자를 발송 요청했습니다."
                             st.rerun()
                     with c_b2:
                         if st.button("✅ 바로입장", width="stretch", key=f"w_seat_direct_{wid}"):
                             update_waiting_status(db_id, wid, STATUS_SEATED)
-                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name}님 입장 완료 처리했습니다."
+                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 완료 처리했습니다."
                             st.rerun()
                     with c_b3:
                         if st.button("취소", width="stretch", key=f"w_cancel_{wid}"):
                             update_waiting_status(db_id, wid, STATUS_CANCELLED)
-                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name}님 대기를 취소했습니다."
+                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 대기를 취소했습니다."
                             st.rerun()
                 else:
                     with c_b1:
                         if st.button("✅ 입장완료", type="primary", width="stretch", key=f"w_seat_{wid}"):
                             update_waiting_status(db_id, wid, STATUS_SEATED)
-                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name}님 입장 완료!"
+                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 완료!"
                             st.rerun()
                     with c_b2:
                         if st.button("📢 재호출", width="stretch", key=f"w_recall_{wid}"):
@@ -1063,12 +1064,12 @@ def render_live_waiting_board():
                                     store_phone=store_phone,
                                     from_phone=from_phone,
                                 )
-                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name}님 재호출 문자를 요청했습니다."
+                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 재호출 문자를 요청했습니다."
                             st.rerun()
                     with c_b3:
                         if st.button("노쇼", width="stretch", key=f"w_noshow_{wid}"):
                             update_waiting_status(db_id, wid, STATUS_NOSHOW)
-                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name}님 노쇼 처리했습니다."
+                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 노쇼 처리했습니다."
                             st.rerun()
 
     done_df = df_today[~df_today["상태"].isin(ACTIVE_STATUSES)] if not df_today.empty else df_today

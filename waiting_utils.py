@@ -408,6 +408,8 @@ def enqueue_waiting_sms(
     digits, _ = normalize_phone(ticket.get("연락처", ""))
     num = int(ticket.get("대기번호", 0) or 0)
     name = str(ticket.get("성함", "") or "손님").strip()
+    name_core = name[:-1].strip() if name.endswith("님") and len(name) > 1 else name
+    name_with_nim = f"{name_core}님" if name_core else "손님"
     party = int(ticket.get("인원수", 1) or 1)
     baby = str(ticket.get("유아의자", "N")).strip().upper() == "Y"
     memo = str(ticket.get("비고", "") or "").strip()
@@ -417,19 +419,19 @@ def enqueue_waiting_sms(
         link_line = f"\n실시간 순서 확인: {ticket_url}" if ticket_url else ""
         sms_text = (
             f"[{store_name}] 웨이팅 {num}번 접수 완료!\n"
-            f"{name}님 ({party}명) · {ahead_txt}\n"
+            f"{name_with_nim} ({party}명) · {ahead_txt}\n"
             f"차례가 되면 문자로 안내드립니다.{link_line}"
         )
         subj = f"[{store_name}] 웨이팅 {num}번 접수 안내"
     elif event_type == "recalled":
         sms_text = (
-            f"[{store_name}] 웨이팅 {num}번({name}님) 입장 재호출!\n"
+            f"[{store_name}] 웨이팅 {num}번({name_with_nim}) 입장 재호출!\n"
             f"곧 다음 순서로 넘어갈 예정입니다. 지금 바로 카운터로 와주세요. ({store_phone})"
         )
         subj = f"[{store_name}] 웨이팅 {num}번 재호출"
     else:
         sms_text = (
-            f"[{store_name}] 웨이팅 {num}번({name}님) 지금 입장 차례입니다!\n"
+            f"[{store_name}] 웨이팅 {num}번({name_with_nim}) 지금 입장 차례입니다!\n"
             f"5분 내 매장 카운터로 와주세요. ({store_phone})"
         )
         subj = f"[{store_name}] 웨이팅 {num}번 입장 호출"
