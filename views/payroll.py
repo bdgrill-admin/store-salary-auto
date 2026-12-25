@@ -12,6 +12,7 @@
 """
 
 import io
+import html
 import re
 import time
 import json
@@ -35,6 +36,7 @@ from store_registry import (
     get_cached_spreadsheet,
     get_db_cache_version,
     bump_db_cache_version,
+    col_index_to_letter,
     dispatch_telegram_alert,
     send_telegram_target,
 )
@@ -51,6 +53,7 @@ def kst_today() -> datetime.date:
 
 def get_ongoing_period(ref_date: datetime.date, start_day: int = 5):
     """현재 날짜(ref_date)가 속해 있는 진행 중 정산 기간(start_day ~ 익월 start_day-1)을 반환합니다."""
+    start_day = min(28, max(1, int(start_day or 5)))
     if ref_date.day >= start_day:
         m_start = ref_date.replace(day=start_day)
         if ref_date.month == 12:
@@ -85,21 +88,18 @@ apply_clean_style()
 
 
 def get_settlement_period(base_date: datetime.date, start_day: int = 5):
+    start_day = min(28, max(1, int(start_day or 5)))
+    if start_day == 1:
+        # 매월 1일 기준일 때는 직전 완료된 달력월(전월 1일 ~ 전월 말일)을 정산 기간으로 반환
+        first_of_this_month = base_date.replace(day=1)
+        end_date = first_of_this_month - datetime.timedelta(days=1)
+        start_date = end_date.replace(day=1)
+        return start_date, end_date
     if base_date.day >= start_day:
-        end_date = (
-            base_date.replace(day=start_day - 1)
-            if start_day > 1
-            else (
-                (base_date.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
-                - datetime.timedelta(days=1)
-            )
-        )
-        if start_day > 1:
-            first_of_this_month = base_date.replace(day=1)
-            prev_month_last = first_of_this_month - datetime.timedelta(days=1)
-            start_date = prev_month_last.replace(day=start_day)
-        else:
-            start_date = base_date.replace(day=1)
+        end_date = base_date.replace(day=start_day - 1)
+        first_of_this_month = base_date.replace(day=1)
+        prev_month_last = first_of_this_month - datetime.timedelta(days=1)
+        start_date = prev_month_last.replace(day=start_day)
     else:
         first_of_this_month = base_date.replace(day=1)
         prev_month_last = first_of_this_month - datetime.timedelta(days=1)
@@ -171,19 +171,33 @@ def clean_int(val):
 def parse_rate(val):
     if pd.isna(val) or val is None or str(val).strip() == "":
         return 0.0
-    s = str(val).strip().replace("%", "")
+    raw_s = str(val).strip()
+    has_pct = "%" in raw_s
+    s = raw_s.replace("%", "").strip()
     try:
         num = float(s)
+        if has_pct:
+            return num / 100.0
         return num / 100.0 if num >= 0.5 else num
     except ValueError:
         return 0.0
 
 
 def format_ssn(ssn_str):
-    digits = re.sub(r"\D", "", str(ssn_str).strip())
+    if ssn_str is None:
+        return ""
+    try:
+        if pd.isna(ssn_str):
+            return ""
+    except Exception:
+        pass
+    raw = str(ssn_str).strip()
+    if not raw or raw.lower() in ("nan", "none", "nat", "<na>"):
+        return ""
+    digits = re.sub(r"\D", "", raw)
     if len(digits) == 13:
         return f"{digits[:6]}-{digits[6:]}"
-    return str(ssn_str).strip()
+    return raw
 
 
 def parse_reg_change_amount_info(gubun_str: str, unit_str: str, memo_str: str, hours_per_day: float = 8.0):
@@ -422,14 +436,41 @@ def fetch_and_calculate_salary(
     period_all_gross, period_all_net, period_approved_net = 0, 0, 0
     ongoing_all_gross, ongoing_all_net, ongoing_approved_net = 0, 0, 0
 
+    all_att_names = set(attendance_map.keys()) | set(period_all_mins.keys()) | set(ongoing_all_mins.keys())
+
+    # 동일 근무자(lookup_name) 중복 행(퇴사+재입사 등) 이중 지급 방지: 재직 행 최우선 1개만 매칭
+    dedup_part_records = []
+    lookup_index_map = {}
     for rec in part_records:
         report_name = str(rec.get("이름", "")).strip()
         if not report_name:
             continue
-
         act_val = str(rec.get("실근무자", "")).strip()
         memo_val = str(rec.get("메모", "")).strip()
-        lookup_name = act_val or (memo_val if memo_val and "퇴사" not in memo_val and len(memo_val) <= 5 else report_name)
+        if act_val:
+            l_nm = act_val
+        elif memo_val and "퇴사" not in memo_val and len(memo_val) <= 5 and memo_val in all_att_names:
+            l_nm = memo_val
+        else:
+            l_nm = report_name
+
+        rec_status = str(rec.get("상태", "재직")).strip()
+        is_active_rec = rec_status != "퇴사"
+        item_pair = (l_nm, rec, is_active_rec)
+        if l_nm not in lookup_index_map:
+            lookup_index_map[l_nm] = len(dedup_part_records)
+            dedup_part_records.append(item_pair)
+        else:
+            prev_idx = lookup_index_map[l_nm]
+            _, _, prev_active = dedup_part_records[prev_idx]
+            # 기존이 퇴사이고 새 행이 재직이거나, 같은 상태끼리는 최신(하단) 행을 우선 채택
+            if is_active_rec or (not prev_active):
+                dedup_part_records[prev_idx] = item_pair
+
+    for lookup_name, rec, _ in dedup_part_records:
+        report_name = str(rec.get("이름", "")).strip()
+        act_val = str(rec.get("실근무자", "")).strip()
+        memo_val = str(rec.get("메모", "")).strip()
 
         wage = clean_int(rec.get("시급", 0))
         processed_lookup_names.add(lookup_name)
@@ -511,14 +552,32 @@ def fetch_and_calculate_salary(
             })
 
     REG_HOURS_PER_DAY = 8.0
+    raw_rc_all = parse_tab_records(reg_change_tab, req_col="발생일") if reg_change_tab else []
+    rc_names_in_period = set()
+    for _rc_r in raw_rc_all:
+        _rc_dt = parse_sheet_date(_rc_r.get("발생일", ""))
+        if _rc_dt and start_date <= _rc_dt <= end_date:
+            _rc_nm = str(_rc_r.get("이름", "")).strip()
+            if _rc_nm:
+                rc_names_in_period.add(_rc_nm)
+
     ins_records = parse_tab_records("정규직")
     reg_calc_pay_map = {}
     ins_base_rows = []
     for rec in ins_records:
         name = str(rec.get("이름", "")).strip()
-        status = str(rec.get("상태", "재직")).strip()
-        if not name or status == "퇴사":
+        if not name:
             continue
+        status = str(rec.get("상태", "재직")).strip()
+        retire_raw = str(rec.get("퇴사일자", "")).strip()
+        retire_dt = parse_sheet_date(retire_raw) if retire_raw else None
+        if status == "퇴사":
+            # 정산 시작일 이후 중도 퇴사자이거나 해당 기간 근태변동이 있는 경우 누락하지 않고 포함
+            if not ((retire_dt and retire_dt >= start_date) or (name in rc_names_in_period)):
+                continue
+            warnings.append(
+                f"⚠️ [정규직 {name}] 퇴사 상태(퇴사일: {retire_raw or '미입력'})이나 이번 정산기간 내 근무/변동 대상이라 표에 포함되었습니다. 일할 계산기를 확인해 주세요."
+            )
 
         contract_pay = clean_int(rec.get("계약급여", 0))
         old_net = clean_int(rec.get("계산급여", 0)) or clean_int(rec.get("최종급여", 0))
@@ -535,8 +594,7 @@ def fetch_and_calculate_salary(
     reg_auto_equiv_days = {}
     reg_auto_reasons = {}
     if reg_change_tab:
-        raw_rc = parse_tab_records(reg_change_tab, req_col="발생일")
-        for r in raw_rc:
+        for r in raw_rc_all:
             d_obj = parse_sheet_date(r.get("발생일", ""))
             if d_obj and start_date <= d_obj <= end_date:
                 emp_nm = str(r.get("이름", "")).strip()
@@ -644,18 +702,11 @@ def mark_reg_changes_settled(db_id: str, start_date: datetime.date, end_date: da
     """정산 확정 시 해당 정산 기간 내 '정규직근태변동' 시트의 '정산반영여부'를 '완료'로 변경합니다."""
     if not db_id:
         return 0
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
-    titles = [s.title.strip() for s in ss.worksheets()]
-    tab_name = (
-        "정규직근태변동"
-        if "정규직근태변동" in titles
-        else ("정직원근태변동" if "정직원근태변동" in titles else "")
-    )
-    if not tab_name:
+    ss = get_cached_spreadsheet(db_id)
+    title_map = {s.title.strip(): s for s in ss.worksheets()}
+    ws = title_map.get("정규직근태변동") or title_map.get("정직원근태변동")
+    if ws is None:
         return 0
-
-    ws = ss.worksheet(tab_name)
     rows = ws.get_all_values()
     if len(rows) < 2:
         return 0
@@ -663,13 +714,7 @@ def mark_reg_changes_settled(db_id: str, start_date: datetime.date, end_date: da
     headers = [str(c).strip() for c in rows[0]]
     date_col_idx = headers.index("발생일") if "발생일" in headers else 0
     status_col_idx = headers.index("정산반영여부") if "정산반영여부" in headers else 5
-
-    # 0-based column index -> A1 column letter (A=1)
-    col_num = status_col_idx + 1
-    col_letters = ""
-    while col_num > 0:
-        col_num, rem = divmod(col_num - 1, 26)
-        col_letters = chr(65 + rem) + col_letters
+    col_letters = col_index_to_letter(status_col_idx + 1)
 
     batch_payload = []
     for row_idx, r in enumerate(rows[1:], start=2):
@@ -687,6 +732,7 @@ def mark_reg_changes_settled(db_id: str, start_date: datetime.date, end_date: da
 
     if batch_payload:
         ws.batch_update(batch_payload, value_input_option="RAW")
+        bump_db_cache_version(db_id)
 
     return len(batch_payload)
 
@@ -804,18 +850,22 @@ def save_history_to_gsheet(hist_id: str, df_ins: pd.DataFrame, df_part: pd.DataF
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
         start_row = 0
+        wrote_any = False
         if not df_ins.empty:
             df_ins.to_excel(writer, sheet_name=sheet_name, index=False, startrow=start_row)
             start_row += len(df_ins) + 3
+            wrote_any = True
         if not df_part.empty:
             df_part.to_excel(writer, sheet_name=sheet_name, index=False, startrow=start_row)
+            wrote_any = True
+        if not wrote_any:
+            pd.DataFrame({"안내": ["내역 없음"]}).to_excel(writer, sheet_name=sheet_name, index=False)
     excel_bytes = buf.getvalue()
 
     if not hist_id:
         return "구글 히스토리 시트 ID 미설정 (엑셀 다운로드만 가능)", excel_bytes
 
-    gc = get_gspread_client()
-    ss = gc.open_by_key(hist_id)
+    ss = get_cached_spreadsheet(hist_id)
 
     grid_rows = []
     if not df_ins.empty:
@@ -827,15 +877,27 @@ def save_history_to_gsheet(hist_id: str, df_ins: pd.DataFrame, df_part: pd.DataF
         grid_rows.append(df_part.columns.tolist())
         grid_rows.extend(df_part.fillna("").astype(str).values.tolist())
 
-    existing_titles = [ws.title.strip() for ws in ss.worksheets()]
-    if sheet_name in existing_titles:
-        ws = ss.worksheet(sheet_name)
-        ws.clear()
+    title_map = {ws_i.title.strip(): ws_i for ws_i in ss.worksheets()}
+    prev_len = 0
+    prev_cols = 0
+    if sheet_name in title_map:
+        ws = title_map[sheet_name]
+        try:
+            old_vals = ws.get_all_values()
+            prev_len = len(old_vals)
+            prev_cols = max([len(r) for r in old_vals], default=0)
+        except Exception:
+            prev_len = 0
     else:
         ws = ss.add_worksheet(title=sheet_name, rows=max(len(grid_rows) + 10, 50), cols=20)
 
     if grid_rows:
         ws.update(range_name="A1", values=grid_rows, value_input_option="RAW")
+        new_len = len(grid_rows)
+        new_cols = max([len(r) for r in grid_rows], default=1)
+        if prev_len > new_len:
+            end_col = col_index_to_letter(max(new_cols, prev_cols, 15))
+            ws.batch_clear([f"A{new_len + 1}:{end_col}{prev_len}"])
 
     return f"구글 시트 탭 [{sheet_name}] 저장 완료", excel_bytes
 
@@ -845,8 +907,7 @@ def load_gsheet_sales(sales_id: str) -> pd.DataFrame:
     if not sales_id:
         return pd.DataFrame(columns=["정산월", "총매출"])
     try:
-        gc = get_gspread_client()
-        ss = gc.open_by_key(sales_id)
+        ss = get_cached_spreadsheet(sales_id)
         try:
             rows = ss.values_get("'월별매출'!A:C").get("values", [])
         except Exception:
@@ -880,8 +941,7 @@ def load_gsheet_history(hist_id: str, sales_id: str = ""):
     if not hist_id:
         return pd.DataFrame(), pd.DataFrame()
     try:
-        gc = get_gspread_client()
-        ss = gc.open_by_key(hist_id)
+        ss = get_cached_spreadsheet(hist_id)
     except Exception:
         return pd.DataFrame(), pd.DataFrame()
 
@@ -1204,12 +1264,12 @@ def load_payroll_send_logs(db_id: str) -> pd.DataFrame:
     if not db_id:
         return pd.DataFrame(columns=PAYROLL_SEND_LOG_HEADERS)
     try:
-        gc = get_gspread_client()
-        ss = gc.open_by_key(db_id)
-        titles = [ws.title.strip() for ws in ss.worksheets()]
-        if PAYROLL_SEND_LOG_TAB not in titles:
+        ss = get_cached_spreadsheet(db_id)
+        title_map = {ws.title.strip(): ws.title for ws in ss.worksheets()}
+        if PAYROLL_SEND_LOG_TAB not in title_map:
             return pd.DataFrame(columns=PAYROLL_SEND_LOG_HEADERS)
-        rows = ss.values_get(f"'{PAYROLL_SEND_LOG_TAB}'!A:J").get("values", [])
+        actual_tab = title_map[PAYROLL_SEND_LOG_TAB]
+        rows = ss.values_get(f"'{actual_tab}'!A:J").get("values", [])
         if len(rows) < 2:
             return pd.DataFrame(columns=PAYROLL_SEND_LOG_HEADERS)
         hdrs = [str(c).strip() for c in rows[0]]
@@ -1233,11 +1293,10 @@ def load_payroll_send_logs(db_id: str) -> pd.DataFrame:
 def append_payroll_send_log(db_id: str, log_entry: dict):
     if not db_id:
         return
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
-    titles = [ws.title.strip() for ws in ss.worksheets()]
-    if PAYROLL_SEND_LOG_TAB in titles:
-        ws = ss.worksheet(PAYROLL_SEND_LOG_TAB)
+    ss = get_cached_spreadsheet(db_id)
+    title_map = {ws.title.strip(): ws for ws in ss.worksheets()}
+    if PAYROLL_SEND_LOG_TAB in title_map:
+        ws = title_map[PAYROLL_SEND_LOG_TAB]
         first_row = ws.row_values(1)
         if not first_row:
             ws.update(range_name="A1", values=[PAYROLL_SEND_LOG_HEADERS], value_input_option="RAW")
@@ -1271,15 +1330,25 @@ with head_c1:
 with head_c2:
     selected_store = st.selectbox("정산 매장", list(STORES.keys()), key="payroll_store_sel")
 
+def _safe_num_cfg(val, default_v: float, min_v: float = 0.0, max_v: float = 1e12) -> float:
+    s = re.sub(r"[^0-9.\-]", "", str(val or "").strip())
+    if not s or s in ("-", "."):
+        return float(default_v)
+    try:
+        return min(max_v, max(min_v, float(s)))
+    except Exception:
+        return float(default_v)
+
+
 store_cfg = STORES[selected_store]
 app_cfg = load_store_settings(store_cfg["db_id"], selected_store)
-payroll_start_day = int(app_cfg.get("payroll_start_day", "5") or 5)
+payroll_start_day = int(_safe_num_cfg(app_cfg.get("payroll_start_day", "5"), 5, 1, 28))
 
 # 환경설정 공제율 및 목표 인건비율 경고선 로드
-base_tax_rate = float(app_cfg.get("part_base_tax_rate", "0.9") or 0.9) / 100.0
-high_tax_rate = float(app_cfg.get("part_high_tax_rate", "3.3") or 3.3) / 100.0
-high_tax_threshold = int(float(app_cfg.get("part_high_tax_threshold", "1000000") or 1000000))
-target_labor_pct = float(app_cfg.get("target_labor_ratio", "28.0") or 28.0)
+base_tax_rate = _safe_num_cfg(app_cfg.get("part_base_tax_rate", "0.9"), 0.9, 0.0, 99.0) / 100.0
+high_tax_rate = _safe_num_cfg(app_cfg.get("part_high_tax_rate", "3.3"), 3.3, 0.0, 99.0) / 100.0
+high_tax_threshold = int(_safe_num_cfg(app_cfg.get("part_high_tax_threshold", "1000000"), 1000000, 0))
+target_labor_pct = _safe_num_cfg(app_cfg.get("target_labor_ratio", "28.0"), 28.0, 1.0, 100.0)
 
 tab_calc, tab_trend = st.tabs([
     f"{selected_store} 월별 급여정산",
@@ -1375,15 +1444,48 @@ with tab_calc:
         part_live_key = f"live_part_{period_key}"
         ins_sync_key = f"pending_sync_ins_{period_key}"
         part_sync_key = f"pending_sync_part_{period_key}"
+        raw_sig_key = f"payroll_raw_sig_{period_key}"
+
+        raw_sig_payload = (
+            df_ins_raw.to_json(orient="records", force_ascii=False)
+            + "||"
+            + df_part_raw.to_json(orient="records", force_ascii=False)
+        )
+        cur_raw_sig = hashlib.md5(raw_sig_payload.encode("utf-8")).hexdigest()[:12]
 
         if ins_ver_key not in st.session_state:
             st.session_state[ins_ver_key] = 0
         if part_ver_key not in st.session_state:
             st.session_state[part_ver_key] = 0
-        if ins_state_key not in st.session_state:
+
+        if ins_state_key not in st.session_state or part_state_key not in st.session_state:
             st.session_state[ins_state_key] = df_ins_raw.copy()
-        if part_state_key not in st.session_state:
             st.session_state[part_state_key] = df_part_raw.copy()
+            st.session_state[raw_sig_key] = cur_raw_sig
+        elif st.session_state.get(raw_sig_key) != cur_raw_sig:
+            # 다른 화면에서 출퇴근 승인·시급/계좌 변경 시 수동 조정(기타급여 등)은 유지한 채 최신 원천 데이터로 자동 갱신
+            prev_part_df = st.session_state.get(part_state_key, pd.DataFrame())
+            next_part_df = df_part_raw.copy()
+            if not prev_part_df.empty and not next_part_df.empty and "이름" in prev_part_df.columns:
+                prev_p_map = {str(r.get("이름", "")).strip(): r for _, r in prev_part_df.iterrows()}
+                for idx, nr in next_part_df.iterrows():
+                    nm_k = str(nr.get("이름", "")).strip()
+                    if nm_k in prev_p_map:
+                        pr = prev_p_map[nm_k]
+                        ex_pay = clean_int(pr.get("기타급여", 0))
+                        ex_rsn = str(pr.get("기타급여사유", "")).strip()
+                        if ex_pay != 0 or ex_rsn:
+                            next_part_df.at[idx, "기타급여"] = ex_pay
+                            next_part_df.at[idx, "기타급여사유"] = ex_rsn
+                            g_tot = max(0, clean_int(nr.get("총급여", 0)) + ex_pay)
+                            r_fl = high_tax_rate if g_tot >= high_tax_threshold else base_tax_rate
+                            next_part_df.at[idx, "공제율"] = f"{r_fl * 100:g}%"
+                            next_part_df.at[idx, "최종급여"] = int(round(g_tot * (1.0 - r_fl)))
+            st.session_state[ins_state_key] = df_ins_raw.copy()
+            st.session_state[part_state_key] = next_part_df
+            st.session_state[raw_sig_key] = cur_raw_sig
+            st.session_state[ins_ver_key] += 1
+            st.session_state[part_ver_key] += 1
 
         cur_ins_ver = st.session_state[ins_ver_key]
         cur_part_ver = st.session_state[part_ver_key]
@@ -2006,13 +2108,16 @@ with tab_calc:
         sum_part = int(df_part_edited["최종급여"].apply(clean_int).sum()) if not df_part_edited.empty else 0
         total_payout = sum_reg + sum_part
 
-        curr_ym = end_dt.strftime("%y.%m")
+        # 급여히스토리·매출관리·월말정산과 동일하게 정산 시작월(start_dt, 예: 11/05~12/04 -> 26.11)을 정산월 키로 통일
+        curr_ym = start_dt.strftime("%y.%m")
+        pay_month_ym = end_dt.strftime("%y.%m")
         period_short = f"{start_dt.strftime('%m/%d')}~{end_dt.strftime('%m/%d')}"
         calc_summary_ctx = {
             "ready": True,
             "start_dt": start_dt,
             "end_dt": end_dt,
             "curr_ym": curr_ym,
+            "pay_month_ym": pay_month_ym,
             "period_short": period_short,
             "sum_reg": sum_reg,
             "sum_part": sum_part,
@@ -2041,7 +2146,8 @@ with tab_calc:
         df_send_logs = load_payroll_send_logs(store_cfg["db_id"])
         cur_period_logs = (
             df_send_logs[
-                (df_send_logs["정산기간"] == period_full_str) | (df_send_logs["정산월"] == curr_ym)
+                (df_send_logs["정산기간"] == period_full_str)
+                | (df_send_logs["정산월"].isin([curr_ym, pay_month_ym]))
             ].reset_index(drop=True)
             if not df_send_logs.empty
             else pd.DataFrame()
@@ -2096,7 +2202,7 @@ with tab_calc:
                         f'<div style="background:#ECFDF5; border:1px solid #A7F3D0; color:#065F46; border-radius:8px; '
                         f'padding:0.45rem 0.65rem; font-size:0.78rem; margin-bottom:0.5rem; line-height:1.4;">'
                         f'<b>✓ 최근 발송됨 ({len(cur_period_logs)}회)</b><br>'
-                        f'{latest_lg["발송일시"]} · {latest_lg["수신이메일"]}</div>',
+                        f'{html.escape(str(latest_lg["발송일시"]))} · {html.escape(str(latest_lg["수신이메일"]))}</div>',
                         unsafe_allow_html=True,
                     )
                 send_to_staff = st.checkbox(
@@ -2146,6 +2252,9 @@ with tab_calc:
                             if df_target.empty:
                                 continue
                             for _, r in df_target.iterrows():
+                                net_col_chk = "최종급여" if is_part else "입금급여"
+                                if clean_int(r.get(net_col_chk, 0)) <= 0:
+                                    continue
                                 emp_name = str(r.get("이름", "")).strip()
                                 emp_email = str(r.get("이메일", "")).strip()
                                 emp_tg = str(r.get("텔레그램ID", "")).strip()
@@ -2355,14 +2464,16 @@ with tab_trend:
         c_sum_part = calc_summary_ctx["sum_part"]
         c_total_payout = calc_summary_ctx["total_payout"]
 
-        c_prev_dt = c_end_dt.replace(day=1) - datetime.timedelta(days=1)
-        c_prev_ym = c_prev_dt.strftime("%y.%m")
-        c_yoy_ym = f"{int(c_end_dt.strftime('%y')) - 1:02d}.{c_end_dt.month:02d}"
-        c_prev_yoy_ym = f"{int(c_prev_dt.strftime('%y')) - 1:02d}.{c_prev_dt.month:02d}"
+        # c_curr_ym은 start_dt 기준 귀속 정산월(예: 11/05~12/04 -> 26.11, 급여히스토리 26.11 탭과 1:1 일치)
+        c_prev_hist_dt = c_start_dt.replace(day=1) - datetime.timedelta(days=1)
+        c_prev_ym = c_prev_hist_dt.strftime("%y.%m")  # 직전 정산월 (예: 26.10)
+        c_attr_sales_ym = c_curr_ym  # 귀속 매출월 (예: 26.11)
+        c_yoy_ym = f"{(c_start_dt.year - 1) % 100:02d}.{c_start_dt.month:02d}"  # 전년 동정산월 (예: 25.11)
+        c_prev_yoy_ym = c_yoy_ym
 
         c_prev_row = df_monthly[df_monthly["정산월"] == c_prev_ym] if not df_monthly.empty else pd.DataFrame()
         c_yoy_row = df_monthly[df_monthly["정산월"] == c_yoy_ym] if not df_monthly.empty else pd.DataFrame()
-        c_cur_sales_row = df_sales_all[df_sales_all["정산월"] == c_prev_ym] if not df_sales_all.empty else pd.DataFrame()
+        c_cur_sales_row = df_sales_all[df_sales_all["정산월"] == c_attr_sales_ym] if not df_sales_all.empty else pd.DataFrame()
         c_yoy_sales_row = df_sales_all[df_sales_all["정산월"] == c_prev_yoy_ym] if not df_sales_all.empty else pd.DataFrame()
         c_cur_sales_val = int(c_cur_sales_row.iloc[0]["총매출"]) if not c_cur_sales_row.empty else 0
         c_yoy_sales_val = int(c_yoy_sales_row.iloc[0]["총매출"]) if not c_yoy_sales_row.empty else 0
@@ -2370,7 +2481,7 @@ with tab_trend:
         render_section_banner(
             "이번 정산 요약 및 전월 · 전년 비교",
             badge=f"{c_curr_ym} 정산 ({c_period_short})",
-            subtitle=f"급여 집계기간: {c_start_dt.strftime('%Y.%m.%d')}~{c_end_dt.strftime('%Y.%m.%d')} · 귀속매출 비교: {c_prev_ym}월 vs {c_prev_yoy_ym}월",
+            subtitle=f"급여 집계기간: {c_start_dt.strftime('%Y.%m.%d')}~{c_end_dt.strftime('%Y.%m.%d')} · 전월비교: {c_prev_ym}정산 · 귀속매출/전년비교: {c_attr_sales_ym} vs {c_prev_yoy_ym}",
             accent="slate",
         )
 
@@ -2380,12 +2491,12 @@ with tab_trend:
             if diff_est > 0:
                 st.warning(
                     f"🚨 **이번 정산 목표 인건비율({target_labor_pct:.1f}%) 초과 경고:** "
-                    f"귀속월({c_prev_ym}) 매출({c_cur_sales_val:,}원) 대비 이번 정산 인건비율이 **{est_labor_pct:.1f}%**로 목표 기준선보다 **+{diff_est:.1f}%p** 높습니다."
+                    f"귀속월({c_attr_sales_ym}) 매출({c_cur_sales_val:,}원) 대비 이번 정산 인건비율이 **{est_labor_pct:.1f}%**로 목표 기준선보다 **+{diff_est:.1f}%p** 높습니다."
                 )
             else:
                 st.success(
                     f"✅ **이번 정산 목표 인건비율({target_labor_pct:.1f}%) 이내 양호:** "
-                    f"귀속월({c_prev_ym}) 매출({c_cur_sales_val:,}원) 대비 이번 정산 인건비율 **{est_labor_pct:.1f}%** (목표 대비 {diff_est:+.1f}%p)"
+                    f"귀속월({c_attr_sales_ym}) 매출({c_cur_sales_val:,}원) 대비 이번 정산 인건비율 **{est_labor_pct:.1f}%** (목표 대비 {diff_est:+.1f}%p)"
                 )
 
         def _make_delta_pill(diff_v: int, label_txt: str, inverse: bool = False) -> str:
@@ -2472,24 +2583,24 @@ with tab_trend:
             diff_sales = c_cur_sales_val - c_yoy_sales_val
             pct_sales = diff_sales / c_yoy_sales_val * 100
             card4_val = f"{diff_sales:+,}원 ({pct_sales:+.1f}%)"
-            pill_c4 = _make_delta_pill(diff_sales, f"귀속월({c_prev_ym}월) {c_cur_sales_val:,}원", inverse=False)
+            pill_c4 = _make_delta_pill(diff_sales, f"귀속월({c_attr_sales_ym}월) {c_cur_sales_val:,}원", inverse=False)
             foot_c4 = f"작년({c_prev_yoy_ym}월 매출시트): {c_yoy_sales_val:,}원"
         elif c_cur_sales_val > 0:
             card4_val = f"{c_cur_sales_val:,}원"
-            pill_c4 = _make_neutral_pill(f"귀속월({c_prev_ym}월) 매출시트")
+            pill_c4 = _make_neutral_pill(f"귀속월({c_attr_sales_ym}월) 매출시트")
             foot_c4 = f"작년({c_prev_yoy_ym}월) 매출 데이터 없음"
         elif c_yoy_sales_val > 0:
             card4_val = f"{c_yoy_sales_val:,}원"
             pill_c4 = _make_neutral_pill(f"작년({c_prev_yoy_ym}월) 매출시트")
-            foot_c4 = f"올해({c_prev_ym}월) 매출 미입력"
+            foot_c4 = f"올해({c_attr_sales_ym}월) 매출 미입력"
         else:
             card4_val = "매출 미입력"
-            pill_c4 = _make_neutral_pill(f"{c_prev_ym}월 매출시트 확인")
-            foot_c4 = f"출처: 매출관리 시트 ({c_prev_ym}월)"
+            pill_c4 = _make_neutral_pill(f"{c_attr_sales_ym}월 매출시트 확인")
+            foot_c4 = f"출처: 매출관리 시트 ({c_attr_sales_ym}월)"
 
         card4_html = _render_kpi_box(
-            f"전년 대비 매출 ({c_prev_ym}월)",
-            f"비교: {c_prev_ym}월 vs {c_prev_yoy_ym}월 (매출시트)",
+            f"전년 대비 매출 ({c_attr_sales_ym}월)",
+            f"비교: {c_attr_sales_ym}월 vs {c_prev_yoy_ym}월 (매출시트)",
             card4_val,
             pill_c4,
             foot_c4,

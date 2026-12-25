@@ -12,6 +12,7 @@
 """
 
 import datetime
+import hashlib
 import importlib
 import json
 import pandas as pd
@@ -40,6 +41,7 @@ from store_registry import (
     MASTER_DB_ID,
     load_all_stores,
     load_store_settings,
+    bump_db_cache_version,
     update_store_setting_keys,
 )
 from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
@@ -275,7 +277,10 @@ with st.container(key="settle_top_header"):
             st.caption(f"연동 급여 탭: **{linked_preview}**")
     with hc5:
         if st.button("새로고침", width="stretch", key="settle_refresh"):
+            bump_db_cache_version(store_cfg["db_id"], clear_settings=True)
             st.cache_data.clear()
+            st.session_state["settle_loaded_sig"] = ""
+            st.session_state.pop("settle_xlsx_ready", None)
             st.rerun()
 
 linked_pay_ym = next_ym(selected_ym) if pay_offset else selected_ym
@@ -384,13 +389,24 @@ def _build_month_meat_df(ym: str) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-# 세션 상태 초기화 (매장 또는 정산월이 바뀌면 시트 데이터로 리로드)
-state_sig = f"{selected_store}__{selected_ym}"
+# 세션 상태 초기화 (매장·정산월 변경 또는 봇/타 화면에서 시트 데이터가 갱신되면 즉시 리로드)
+_sheet_entries_m = _build_month_entries_df(selected_ym)
+_sheet_misc_m = _build_month_misc_df(selected_ym)
+_sheet_meat_m = _build_month_meat_df(selected_ym)
+_sheet_sig_raw = (
+    _sheet_entries_m.to_json(orient="records", force_ascii=False)
+    + "||"
+    + _sheet_misc_m.to_json(orient="records", force_ascii=False)
+    + "||"
+    + _sheet_meat_m.to_json(orient="records", force_ascii=False)
+)
+_sheet_hash = hashlib.md5(_sheet_sig_raw.encode("utf-8")).hexdigest()[:12]
+state_sig = f"{selected_store}__{selected_ym}__{_sheet_hash}"
 if st.session_state.get("settle_loaded_sig") != state_sig:
     st.session_state["settle_loaded_sig"] = state_sig
-    st.session_state["settle_df_entries"] = _build_month_entries_df(selected_ym)
-    st.session_state["settle_df_misc"] = _build_month_misc_df(selected_ym)
-    st.session_state["settle_df_meat"] = _build_month_meat_df(selected_ym)
+    st.session_state["settle_df_entries"] = _sheet_entries_m
+    st.session_state["settle_df_misc"] = _sheet_misc_m
+    st.session_state["settle_df_meat"] = _sheet_meat_m
     st.session_state["settle_editor_ver"] = st.session_state.get("settle_editor_ver", 0) + 1
 
 work_entries = st.session_state["settle_df_entries"]
@@ -605,11 +621,13 @@ with tab_input:
                 st.session_state["settle_loaded_sig"] = ""
                 st.rerun()
 
-    # A ~ E 지출 데이터 분리
-    df_eom = work_entries[work_entries["결제방식"] == "말일결제"].copy().reset_index(drop=True)
-    df_fix = work_entries[work_entries["대분류"] == "공통"].copy().reset_index(drop=True)
-    df_mgmt = work_entries[work_entries["대분류"] == "관리비"].copy().reset_index(drop=True)
-    df_pre = work_entries[work_entries["결제방식"] == "선결제/수시"].copy().reset_index(drop=True)
+    # A ~ D 지출 데이터 상호배타(Orthogonal) 분리: 어떤 대분류·결제방식 조합이든 중복·누락 없이 정확히 1곳에만 노출
+    _is_eom_mask = work_entries["결제방식"] == "말일결제"
+    df_eom = work_entries[_is_eom_mask].copy().reset_index(drop=True)
+    _non_eom = work_entries[~_is_eom_mask]
+    df_fix = _non_eom[_non_eom["대분류"] == "공통"].copy().reset_index(drop=True)
+    df_mgmt = _non_eom[_non_eom["대분류"] == "관리비"].copy().reset_index(drop=True)
+    df_pre = _non_eom[~_non_eom["대분류"].isin(["공통", "관리비"])].copy().reset_index(drop=True)
 
     init_a = int(df_eom["금액"].sum()) if not df_eom.empty else 0
     init_b = int(df_fix["금액"].sum()) if not df_fix.empty else 0
@@ -1286,15 +1304,19 @@ with tab_import_tx:
                                     new_entries.loc[mask, "횟수"] = int(info["cnt"])
 
                     new_misc = st.session_state["settle_df_misc"].copy()
+                    if not apply_mode.startswith("기존") and not new_misc.empty and "메모" in new_misc.columns:
+                        # 덮어쓰기 모드일 때는 이전에 자동분류로 들어간 기타지출 행을 비우고 새로 반영하여 중복 누적 방지
+                        new_misc = new_misc[~new_misc["메모"].astype(str).str.startswith("자동분류(")].copy()
                     if not misc_tx.empty:
                         add_misc = pd.DataFrame([
                             {
-                                "일자": str(r["일자"]),
-                                "내용": str(r["거래내용"])[:40],
-                                "금액": clean_int(r["금액"]),
-                                "메모": f"자동분류({r['출처']})",
+                                "일자": "" if pd.isna(r.get("일자")) else str(r.get("일자", "")).strip(),
+                                "내용": ("" if pd.isna(r.get("거래내용")) else str(r.get("거래내용", "")).strip())[:40],
+                                "금액": clean_int(r.get("금액", 0)),
+                                "메모": f"자동분류({r.get('출처', '')})",
                             }
                             for _, r in misc_tx.iterrows()
+                            if clean_int(r.get("금액", 0)) != 0
                         ])
                         new_misc = pd.concat([new_misc, add_misc], ignore_index=True)
 
@@ -1327,11 +1349,11 @@ with tab_dash:
     except Exception:
         days_in_month = 30
 
-    bep_fc = fixed_sum + mgmt_sum + cur_labor
-    bep_vc = meat_sum + food_sum
+    bep_fc = fixed_sum + mgmt_sum + misc_sum + cur_labor
+    bep_vc = var_sum
     if bep_vc <= 0 and cur_sales > 0:
-        bep_vc = int(cur_sales * 0.30)
-    bep_vc_ratio = (bep_vc / cur_sales) if (cur_sales > 0 and bep_vc < cur_sales) else 0.30
+        bep_vc = int(cur_sales * 0.35)
+    bep_vc_ratio = (bep_vc / cur_sales) if (cur_sales > 0 and 0 < bep_vc < cur_sales) else 0.35
     bep_cm_ratio = max(0.1, 1.0 - bep_vc_ratio)
     bep_sales = int(round(bep_fc / bep_cm_ratio)) if bep_fc > 0 else 0
     daily_bep = int(round(bep_sales / days_in_month)) if bep_sales > 0 else 0

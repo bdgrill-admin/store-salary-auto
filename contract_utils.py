@@ -749,6 +749,24 @@ def _format_rrn_clean(raw_rrn: str) -> str:
     return str(raw_rrn or "").strip()
 
 
+def _rrn_digits_only(raw_rrn: str) -> str:
+    digits = re.sub(r"\D", "", str(raw_rrn or "").strip())
+    return digits if len(digits) == 13 else ""
+
+
+def _build_rehire_memo_tag(old_join: str, old_retire: str, old_memo: str) -> str:
+    oj = str(old_join or "").strip()
+    orr = str(old_retire or "").strip()
+    om = str(old_memo or "").strip()
+    if om == "퇴사":
+        om = ""
+    span = f"{oj}~{orr}".strip("~") if (oj or orr) else "과거근무"
+    tag = f"[이전근무: {span} 퇴사]"
+    if tag in om:
+        return om
+    return f"{tag} {om}".strip()
+
+
 def _sync_employee_sheet(ss, merged: dict, emp_inputs: dict):
     emp_name = merged.get("직원명", "").strip()
     if not emp_name:
@@ -792,29 +810,47 @@ def _sync_employee_sheet(ss, merged: dict, emp_inputs: dict):
     name_idx = headers.index("이름")
     actual_idx = headers.index("실근무자") if "실근무자" in headers else None
     status_idx = headers.index("상태") if "상태" in headers else None
+    rrn_idx = headers.index("주민번호") if "주민번호" in headers else None
+    in_rrn_d = _rrn_digits_only(rrn)
 
-    # 재직 행(이름 또는 실근무자 일치)을 최우선으로 찾고, 없을 때만 퇴사 행을 재입사로 복구합니다.
-    active_match = None
-    retired_match = None
+    # 1) 주민번호 13자리가 일치하는 행(재직 우선 -> 퇴사 재입사)을 최우선으로 찾고,
+    # 2) 없으면 이름/실근무자가 일치하되 주민번호가 충돌하지 않는 행(재직 우선 -> 퇴사 재입사)을 매칭합니다.
+    active_rrn_match = None
+    retired_rrn_match = None
+    active_name_match = None
+    retired_name_match = None
     for idx, r in enumerate(rows[1:], start=2):
         r_nm = r[name_idx].strip() if len(r) > name_idx else ""
         r_act = r[actual_idx].strip() if (actual_idx is not None and len(r) > actual_idx) else ""
-        if emp_name not in (r_nm, r_act):
-            continue
         r_st = r[status_idx].strip() if (status_idx is not None and len(r) > status_idx) else "재직"
+        r_rrn_d = _rrn_digits_only(r[rrn_idx]) if (rrn_idx is not None and len(r) > rrn_idx) else ""
         row_dict = {headers[j]: (r[j].strip() if j < len(r) else "") for j in range(len(headers)) if headers[j]}
-        if r_st != "퇴사":
-            active_match = (idx, row_dict, r)
-            break
-        if retired_match is None:
-            retired_match = (idx, row_dict, r)
+
+        if in_rrn_d and r_rrn_d and in_rrn_d == r_rrn_d:
+            if r_st != "퇴사" and active_rrn_match is None:
+                active_rrn_match = (idx, row_dict, r)
+                break
+            elif r_st == "퇴사" and retired_rrn_match is None:
+                retired_rrn_match = (idx, row_dict, r)
+            continue
+
+        if emp_name in (r_nm, r_act):
+            # 둘 다 유효 주민번호가 있는데 서로 다르면 동명이인(다른 사람)이므로 기존 행을 덮어쓰지 않음
+            if in_rrn_d and r_rrn_d and in_rrn_d != r_rrn_d:
+                continue
+            if r_st != "퇴사" and active_name_match is None:
+                active_name_match = (idx, row_dict, r)
+            elif r_st == "퇴사" and retired_name_match is None:
+                retired_name_match = (idx, row_dict, r)
 
     is_rehire = False
     matched_raw_row = []
-    if active_match:
-        found_idx, existing_dict, matched_raw_row = active_match
-    elif retired_match:
-        found_idx, existing_dict, matched_raw_row = retired_match
+    chosen_active = active_rrn_match or active_name_match
+    chosen_retired = retired_rrn_match or retired_name_match
+    if chosen_active:
+        found_idx, existing_dict, matched_raw_row = chosen_active
+    elif chosen_retired:
+        found_idx, existing_dict, matched_raw_row = chosen_retired
         is_rehire = True
     else:
         found_idx, existing_dict = None, {}
@@ -828,19 +864,24 @@ def _sync_employee_sheet(ss, merged: dict, emp_inputs: dict):
     else:
         updated_dict["이름"] = emp_name
 
-    updated_dict["주민번호"] = rrn
-    updated_dict["은행명"] = bank
-    updated_dict["계좌번호"] = acct
-    updated_dict["이메일"] = email
+    updated_dict["주민번호"] = rrn or existing_dict.get("주민번호", "")
+    updated_dict["은행명"] = bank or existing_dict.get("은행명", "")
+    updated_dict["계좌번호"] = acct or existing_dict.get("계좌번호", "")
+    updated_dict["이메일"] = email or existing_dict.get("이메일", "")
     if is_rehire:
         updated_dict["입사일자"] = s_date or existing_dict.get("입사일자", "")
         if "퇴사일자" in headers:
             updated_dict["퇴사일자"] = ""
         updated_dict["상태"] = "재직"
+        updated_dict["메모"] = _build_rehire_memo_tag(
+            existing_dict.get("입사일자", ""),
+            existing_dict.get("퇴사일자", ""),
+            existing_dict.get("메모", ""),
+        )
     else:
         updated_dict["입사일자"] = existing_dict.get("입사일자") or s_date
         updated_dict["상태"] = existing_dict.get("상태") or "재직"
-    updated_dict["메모"] = existing_dict.get("메모", "")
+        updated_dict["메모"] = existing_dict.get("메모", "")
     updated_dict["텔레그램ID"] = existing_dict.get("텔레그램ID", "")
     if "보건증만료일" in headers:
         # 기존에 유효한(미만료) 보건증 만료일이 등록돼 있으면 재계약 기본값(오늘+1년)으로 덮어쓰지 않고 보존합니다.

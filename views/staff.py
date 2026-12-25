@@ -18,6 +18,7 @@ from store_registry import (
     get_cached_spreadsheet,
     get_db_cache_version,
     bump_db_cache_version,
+    col_index_to_letter,
     kst_today,
     dispatch_telegram_alert,
 )
@@ -85,6 +86,31 @@ def format_ssn(ssn_str):
     if len(digits) == 13:
         return f"{digits[:6]}-{digits[6:]}"
     return str(ssn_str).strip()
+
+
+def _ssn_digits(ssn_str) -> str:
+    d = re.sub(r"\D", "", str(ssn_str or "").strip())
+    return d if len(d) == 13 else ""
+
+
+def _compose_rehire_memo(prev_join: str, prev_retire: str, prev_memo: str, new_memo: str) -> str:
+    """재입사 복귀 시 기존 입·퇴사 이력을 메모에 보존합니다 ('퇴사' 포함·5자 초과로 별칭 오인 방지)."""
+    pj = str(prev_join or "").strip()
+    pr = str(prev_retire or "").strip()
+    pm = str(prev_memo or "").strip()
+    nm = str(new_memo or "").strip()
+    if pm.strip() == "퇴사":
+        pm = ""
+    span = f"{pj}~{pr}".strip("~") if (pj or pr) else "과거근무"
+    tag = f"[이전근무: {span} 퇴사]"
+    parts = []
+    if tag not in pm and tag not in nm:
+        parts.append(tag)
+    if pm and pm != nm:
+        parts.append(pm)
+    if nm:
+        parts.append(nm)
+    return " ".join(parts).strip()
 
 
 @st.cache_data(ttl=120, show_spinner="직원 명부를 불러오는 중...")
@@ -303,6 +329,17 @@ def append_single_staff_row(db_id: str, tab_name: str, expected_cols: list, new_
     bump_db_cache_version(db_id)
 
 
+def _safe_write_staff_ws(ws, rows: list[list]):
+    """ws.clear() 선행 삭제 없이 A1 덮어쓰기 후 잔여 행만 안전하게 제거합니다."""
+    old_row_cnt = len(ws.get_all_values())
+    max_cols = max((len(r) for r in rows), default=1)
+    ws.update(range_name="A1", values=rows, value_input_option="RAW")
+    new_row_cnt = len(rows)
+    if old_row_cnt > new_row_cnt:
+        end_col = col_index_to_letter(max(max_cols, ws.col_count))
+        ws.batch_clear([f"A{new_row_cnt + 1}:{end_col}{old_row_cnt}"])
+
+
 def save_staff_tabs(db_id: str, df_part_edited: pd.DataFrame, df_reg_edited: pd.DataFrame):
     db_ss = get_cached_spreadsheet(db_id)
 
@@ -317,8 +354,7 @@ def save_staff_tabs(db_id: str, df_part_edited: pd.DataFrame, df_reg_edited: pd.
     clean_p["상태"] = clean_p["상태"].apply(lambda x: x if str(x).strip() in ["재직", "퇴사"] else "재직")
     clean_p = clean_p.fillna("").astype(str)
     clean_p = clean_p[clean_p["이름"].str.strip() != ""]
-    p_ws.clear()
-    p_ws.update(range_name="A1", values=[PART_COLS] + clean_p.values.tolist(), value_input_option="RAW")
+    _safe_write_staff_ws(p_ws, [PART_COLS] + clean_p.values.tolist())
 
     r_ws = db_ss.worksheet("정규직")
     for c in REG_COLS:
@@ -343,8 +379,8 @@ def save_staff_tabs(db_id: str, df_part_edited: pd.DataFrame, df_reg_edited: pd.
     clean_r["상태"] = clean_r["상태"].apply(lambda x: x if str(x).strip() in ["재직", "퇴사"] else "재직")
     clean_r = clean_r.fillna("").astype(str)
     clean_r = clean_r[clean_r["이름"].str.strip() != ""]
-    r_ws.clear()
-    r_ws.update(range_name="A1", values=[REG_COLS] + clean_r.values.tolist(), value_input_option="RAW")
+    _safe_write_staff_ws(r_ws, [REG_COLS] + clean_r.values.tolist())
+    bump_db_cache_version(db_id)
 
 
 def _refresh_staff_store():
@@ -772,55 +808,221 @@ with st.container(border=True):
                 new_tg = mc2.text_input("텔레그램 ID (선택)", placeholder="숫자 ID")
                 new_memo = mc3.text_input("메모 / 특이사항 (선호시간 등)", placeholder="예: 주말 마감 선호")
 
+            auto_rehire_merge = st.checkbox(
+                "퇴사 명단에 동일인(주민번호 또는 이름 일치)이 있으면 새 행을 만들지 않고 기존 행을 재입사(재직)로 자동 복귀",
+                value=True,
+                help="동일인 재입사 시 중복 행 생성과 급여 이중 계산을 원천 차단하고, 이전 입·퇴사 기록은 메모에 자동 보존합니다.",
+            )
+
             if st.form_submit_button("신규 직원 등록", type="primary", use_container_width=True):
                 clean_nm = new_name.strip()
+                clean_act = new_actual.strip()
+                in_rrn_d = _ssn_digits(new_ssn)
                 if not clean_nm:
                     st.error("직원 이름을 입력해 주세요.")
                 else:
-                    join_str = new_join_date.strftime("%Y-%m-%d")
-                    clean_health = _norm_date_text(new_health_exp)
-                    if is_reg_new:
-                        calc_pay = max(0, int(new_wage) - int(new_tax))
-                        new_dict = {
-                            "입사일자": join_str,
-                            "퇴사일자": "",
-                            "이름": clean_nm,
-                            "실근무자": new_actual.strip(),
-                            "주민번호": format_ssn(new_ssn),
-                            "은행명": new_bank,
-                            "계좌번호": new_acct.strip(),
-                            "계약급여": str(int(new_wage)),
-                            "제세금": str(int(new_tax)),
-                            "계산급여": str(calc_pay),
-                            "상태": "재직",
-                            "메모": new_memo.strip(),
-                            "이메일": new_email.strip(),
-                            "텔레그램ID": new_tg.strip(),
-                            "보건증만료일": clean_health,
-                        }
-                        append_single_staff_row(store_cfg["db_id"], "정규직", REG_COLS, new_dict)
-                    else:
-                        new_dict = {
-                            "입사일자": join_str,
-                            "퇴사일자": "",
-                            "이름": clean_nm,
-                            "실근무자": new_actual.strip(),
-                            "주민번호": format_ssn(new_ssn),
-                            "은행명": new_bank,
-                            "계좌번호": new_acct.strip(),
-                            "시급": str(int(new_wage)),
-                            "상태": "재직",
-                            "메모": new_memo.strip(),
-                            "이메일": new_email.strip(),
-                            "텔레그램ID": new_tg.strip(),
-                            "보건증만료일": clean_health,
-                        }
-                        append_single_staff_row(store_cfg["db_id"], "파트타임", PART_COLS, new_dict)
-                        notify_new_part_staff(clean_nm, join_str, int(new_wage), new_memo.strip(), app_cfg, selected_store, real_name=new_actual.strip())
+                    target_df = df_reg if is_reg_new else df_part
+                    target_tab_lbl = "정규직" if is_reg_new else "파트타임"
 
-                    st.session_state["staff_saved_banner"] = f"[{clean_nm}] 님이 신규 등록되었습니다! 아래 전자 근로계약서에서 직원을 선택해 계약서를 발급하세요."
-                    load_staff_sheets.clear()
-                    st.rerun()
+                    # 1) 전체 명부(파트타임+정규직)에서 재직자 주민번호 중복 차단
+                    dup_block_msg = ""
+                    rehire_row = None
+                    for chk_lbl, chk_df in [("파트타임", df_part), ("정규직", df_reg)]:
+                        if chk_df.empty or not in_rrn_d:
+                            continue
+                        for _, er in chk_df.iterrows():
+                            er_st = str(er.get("상태", "재직")).strip()
+                            er_rrn_d = _ssn_digits(er.get("주민번호", ""))
+                            if er_rrn_d and er_rrn_d == in_rrn_d and er_st != "퇴사":
+                                dup_block_msg = (
+                                    f"이미 **[{chk_lbl}] {er.get('이름', '')}** 님으로 재직 등록된 주민등록번호입니다. "
+                                    f"중복 등록 대신 위 명부에서 해당 직원을 체크해 정보를 수정해 주세요."
+                                )
+                                break
+                        if dup_block_msg:
+                            break
+
+                    # 2) 대상 탭 내 동일 이름/실근무자 재직자 중복 차단 & 퇴사자 재입사 매칭
+                    if not dup_block_msg and not target_df.empty:
+                        check_names = {clean_nm} | ({clean_act} if clean_act else set())
+                        for _, er in target_df.iterrows():
+                            er_nm = str(er.get("이름", "")).strip()
+                            er_act = str(er.get("실근무자", "")).strip()
+                            er_st = str(er.get("상태", "재직")).strip()
+                            er_rrn_d = _ssn_digits(er.get("주민번호", ""))
+                            row_names = {x for x in (er_nm, er_act) if x}
+
+                            # 재직 중인 동일 이름/실근무자 존재 시 무조건 중복 차단
+                            if er_st != "퇴사" and (check_names & row_names):
+                                dup_block_msg = (
+                                    f"**[{target_tab_lbl}]** 명부에 이미 재직 중인 **'{er_nm}'** 님이 있습니다. "
+                                    f"동일인이면 위 표에서 체크해 수정하시고, 실제 동명이인(다른 사람)이라면 구분자(예: `{clean_nm}B`)를 붙여 등록해 주세요."
+                                )
+                                break
+
+                            # 퇴사자 매칭: (a) 주민번호 13자리 일치 -> 100% 동일인 재입사
+                            if er_st == "퇴사" and in_rrn_d and er_rrn_d and in_rrn_d == er_rrn_d:
+                                rehire_row = er
+                                break
+
+                            # 퇴사자 매칭: (b) 이름 일치
+                            if er_st == "퇴사" and (check_names & row_names):
+                                if in_rrn_d and er_rrn_d and in_rrn_d != er_rrn_d:
+                                    dup_block_msg = (
+                                        f"퇴사 명단에 동명이인 **'{er_nm}'** 님이 있으나 주민등록번호가 다릅니다. "
+                                        f"출퇴근·급여 기록 혼동 방지를 위해 이름 뒤에 구분자(예: `{clean_nm}B`)를 붙여 등록해 주세요."
+                                    )
+                                    break
+                                if auto_rehire_merge:
+                                    rehire_row = er
+                                else:
+                                    dup_block_msg = (
+                                        f"퇴사 명단에 **'{er_nm}'** 님 기록이 이미 있습니다. 동일인 재입사라면 위 자동 복귀 옵션을 켜 주시고, "
+                                        f"다른 사람(동명이인)이라면 구분자(예: `{clean_nm}B`)를 붙여 등록해 주세요."
+                                    )
+                                    break
+
+                    if dup_block_msg:
+                        st.error(dup_block_msg)
+                    else:
+                        join_str = new_join_date.strftime("%Y-%m-%d")
+                        clean_health = _norm_date_text(new_health_exp)
+
+                        if rehire_row is not None:
+                            # 기존 퇴사 행을 새 줄 추가 없이 재직으로 복귀 (미입력 필드는 기존 값 보존)
+                            r_sheet_idx = int(rehire_row["_sheet_row"])
+                            old_nm_val = str(rehire_row.get("이름", clean_nm)).strip()
+                            old_join_val = str(rehire_row.get("입사일자", "")).strip()
+                            old_ret_val = str(rehire_row.get("퇴사일자", "")).strip()
+                            merged_memo = _compose_rehire_memo(
+                                old_join_val,
+                                old_ret_val,
+                                rehire_row.get("메모", ""),
+                                new_memo.strip(),
+                            )
+                            keep_ssn = format_ssn(new_ssn) if new_ssn.strip() else str(rehire_row.get("주민번호", "")).strip()
+                            keep_acct = new_acct.strip() if new_acct.strip() else str(rehire_row.get("계좌번호", "")).strip()
+                            keep_bank = new_bank if new_acct.strip() else (normalize_bank_name(rehire_row.get("은행명", "")) or new_bank)
+                            keep_email = new_email.strip() if new_email.strip() else str(rehire_row.get("이메일", "")).strip()
+                            keep_tg = new_tg.strip() if new_tg.strip() else str(rehire_row.get("텔레그램ID", "")).strip()
+                            keep_act = clean_act if clean_act else str(rehire_row.get("실근무자", "")).strip()
+                            old_health = str(rehire_row.get("보건증만료일", "")).strip()
+                            keep_health = clean_health or old_health
+
+                            if is_reg_new:
+                                calc_pay = max(0, int(new_wage) - int(new_tax))
+                                upd_rehire = {
+                                    "입사일자": join_str,
+                                    "퇴사일자": "",
+                                    "이름": clean_nm,
+                                    "실근무자": keep_act,
+                                    "주민번호": keep_ssn,
+                                    "은행명": keep_bank,
+                                    "계좌번호": keep_acct,
+                                    "계약급여": str(int(new_wage)),
+                                    "제세금": str(int(new_tax)),
+                                    "계산급여": str(calc_pay),
+                                    "상태": "재직",
+                                    "메모": merged_memo,
+                                    "이메일": keep_email,
+                                    "텔레그램ID": keep_tg,
+                                    "보건증만료일": keep_health,
+                                }
+                                update_single_staff_row(
+                                    store_cfg["db_id"],
+                                    "정규직",
+                                    REG_COLS,
+                                    r_sheet_idx,
+                                    upd_rehire,
+                                    expected_name=old_nm_val,
+                                    expected_join_date=old_join_val,
+                                    expected_status="퇴사",
+                                )
+                            else:
+                                upd_rehire = {
+                                    "입사일자": join_str,
+                                    "퇴사일자": "",
+                                    "이름": clean_nm,
+                                    "실근무자": keep_act,
+                                    "주민번호": keep_ssn,
+                                    "은행명": keep_bank,
+                                    "계좌번호": keep_acct,
+                                    "시급": str(int(new_wage)),
+                                    "상태": "재직",
+                                    "메모": merged_memo,
+                                    "이메일": keep_email,
+                                    "텔레그램ID": keep_tg,
+                                    "보건증만료일": keep_health,
+                                }
+                                update_single_staff_row(
+                                    store_cfg["db_id"],
+                                    "파트타임",
+                                    PART_COLS,
+                                    r_sheet_idx,
+                                    upd_rehire,
+                                    expected_name=old_nm_val,
+                                    expected_join_date=old_join_val,
+                                    expected_status="퇴사",
+                                )
+                                notify_new_part_staff(
+                                    clean_nm,
+                                    join_str,
+                                    int(new_wage),
+                                    f"[재입사 복귀] {merged_memo}".strip(),
+                                    app_cfg,
+                                    selected_store,
+                                    real_name=keep_act,
+                                )
+
+                            st.session_state["staff_saved_banner"] = (
+                                f"🔄 [{clean_nm}] 님의 기존 퇴사 기록을 찾아 중복 행 추가 없이 **재입사(재직)** 로 복귀 처리했습니다! "
+                                f"(기존 계좌·연락처 보존, 이전 근무이력 메모 자동 기록)"
+                            )
+                            load_staff_sheets.clear()
+                            st.rerun()
+
+                        if is_reg_new:
+                            calc_pay = max(0, int(new_wage) - int(new_tax))
+                            new_dict = {
+                                "입사일자": join_str,
+                                "퇴사일자": "",
+                                "이름": clean_nm,
+                                "실근무자": clean_act,
+                                "주민번호": format_ssn(new_ssn),
+                                "은행명": new_bank,
+                                "계좌번호": new_acct.strip(),
+                                "계약급여": str(int(new_wage)),
+                                "제세금": str(int(new_tax)),
+                                "계산급여": str(calc_pay),
+                                "상태": "재직",
+                                "메모": new_memo.strip(),
+                                "이메일": new_email.strip(),
+                                "텔레그램ID": new_tg.strip(),
+                                "보건증만료일": clean_health,
+                            }
+                            append_single_staff_row(store_cfg["db_id"], "정규직", REG_COLS, new_dict)
+                        else:
+                            new_dict = {
+                                "입사일자": join_str,
+                                "퇴사일자": "",
+                                "이름": clean_nm,
+                                "실근무자": clean_act,
+                                "주민번호": format_ssn(new_ssn),
+                                "은행명": new_bank,
+                                "계좌번호": new_acct.strip(),
+                                "시급": str(int(new_wage)),
+                                "상태": "재직",
+                                "메모": new_memo.strip(),
+                                "이메일": new_email.strip(),
+                                "텔레그램ID": new_tg.strip(),
+                                "보건증만료일": clean_health,
+                            }
+                            append_single_staff_row(store_cfg["db_id"], "파트타임", PART_COLS, new_dict)
+                            notify_new_part_staff(clean_nm, join_str, int(new_wage), new_memo.strip(), app_cfg, selected_store, real_name=clean_act)
+
+                        st.session_state["staff_saved_banner"] = f"[{clean_nm}] 님이 신규 등록되었습니다! 아래 전자 근로계약서에서 직원을 선택해 계약서를 발급하세요."
+                        load_staff_sheets.clear()
+                        st.rerun()
 
 # ==============================================================================
 # 전자 근로계약서 발급 및 서명 현황 관리
@@ -1054,7 +1256,36 @@ with st.expander("+ 새 근로계약서 링크 생성하기 (직원 선택 필�
             if not final_emp_name:
                 st.error("직원 성명을 입력해 주세요.")
             else:
-                payload = {
+                direct_dup_err = ""
+                direct_rehire_hint = ""
+                if not prefill:
+                    for _lbl_k, _df_k in [("파트타임", df_part), ("정규직", df_reg)]:
+                        if _df_k.empty:
+                            continue
+                        for _, _er in _df_k.iterrows():
+                            _enm = str(_er.get("이름", "")).strip()
+                            _eact = str(_er.get("실근무자", "")).strip()
+                            _est = str(_er.get("상태", "재직")).strip()
+                            if final_emp_name in (_enm, _eact) and final_emp_name:
+                                if _est != "퇴사":
+                                    direct_dup_err = (
+                                        f"이미 **[{_lbl_k}] {_enm}** 님이 재직 명부에 등록되어 있습니다. "
+                                        f"중복 행 생성을 막기 위해 위 **1단계 드롭다운**에서 해당 직원을 선택해 계약서를 발급해 주세요."
+                                    )
+                                    break
+                                elif not direct_rehire_hint:
+                                    direct_rehire_hint = (
+                                        f"ℹ️ 퇴사 명단에 있는 **'{_enm}'** 님입니다. 직원이 서명을 완료하면 새 줄을 만들지 않고 기존 행이 **재입사(재직)** 로 자동 복귀됩니다."
+                                    )
+                        if direct_dup_err:
+                            break
+
+                if direct_dup_err:
+                    st.error(direct_dup_err)
+                else:
+                    if direct_rehire_hint:
+                        st.info(direct_rehire_hint)
+                    payload = {
                     "계약유형": c_type,
                     "직원명": final_emp_name,
                     "근로개시일": c_start_date.strftime("%Y-%m-%d"),
@@ -1077,17 +1308,17 @@ with st.expander("+ 새 근로계약서 링크 생성하기 (직원 선택 필�
                     "비밀유지서약": "Y" if c_include_nda else "N",
                     "연소근로자여부": "Y" if c_is_minor else "N",
                 }
-                new_cid = create_new_contract(st.secrets, payload, db_id=store_cfg["db_id"])
-                bump_db_cache_version(store_cfg["db_id"])
-                sign_url = build_contract_sign_url(new_cid, selected_store)
-                extra_tags = []
-                if c_is_minor:
-                    extra_tags.append("친권자 동의서 포함")
-                if c_include_nda:
-                    extra_tags.append("비밀유지 서약서 포함")
-                extra_msg = f" ({', '.join(extra_tags)})" if extra_tags else ""
-                st.success(f"✅ **{final_emp_name}** 님의 전자 근로계약서{extra_msg} 링크가 발급되었습니다! 아래 주소를 복사해 직원에게 전달해 주세요.")
-                st.code(sign_url, language="text")
+                    new_cid = create_new_contract(st.secrets, payload, db_id=store_cfg["db_id"])
+                    bump_db_cache_version(store_cfg["db_id"])
+                    sign_url = build_contract_sign_url(new_cid, selected_store)
+                    extra_tags = []
+                    if c_is_minor:
+                        extra_tags.append("친권자 동의서 포함")
+                    if c_include_nda:
+                        extra_tags.append("비밀유지 서약서 포함")
+                    extra_msg = f" ({', '.join(extra_tags)})" if extra_tags else ""
+                    st.success(f"✅ **{final_emp_name}** 님의 전자 근로계약서{extra_msg} 링크가 발급되었습니다! 아래 주소를 복사해 직원에게 전달해 주세요.")
+                    st.code(sign_url, language="text")
 
 st.markdown("#### 발급 및 서명 완료 목록")
 try:

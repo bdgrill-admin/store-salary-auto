@@ -19,7 +19,13 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 import streamlit as st
 
-from store_registry import get_gspread_client
+from store_registry import (
+    get_cached_spreadsheet,
+    get_db_cache_version,
+    bump_db_cache_version,
+    col_index_to_letter,
+    kst_today,
+)
 
 # =========================================================================
 # 1. 시트명 · 컬럼 스키마 · 기본 마스터 정의
@@ -220,35 +226,87 @@ def build_vendor_ledger_sms(
 # =========================================================================
 # 2. 유틸리티 (숫자 / 정산월 변환 / 인건비 사이클 매칭)
 # =========================================================================
-def clean_int(val) -> int:
-    if val is None or (isinstance(val, float) and pd.isna(val)):
-        return 0
+def _clean_str(val) -> str:
+    if val is None:
+        return ""
+    try:
+        if pd.isna(val):
+            return ""
+    except Exception:
+        pass
     s = str(val).strip()
-    if not s or s.lower() in ("nan", "none"):
-        return 0
-    s = re.sub(r"[^0-9\-]", "", s.split(".")[0] if re.match(r"^-?\d+\.\d+$", s.replace(",", "")) else s)
-    if not s or s == "-":
+    if s.lower() in ("nan", "none", "nat", "<na>"):
+        return ""
+    return s
+
+
+def _clean_bool(val) -> bool:
+    if val is None:
+        return False
+    try:
+        if pd.isna(val):
+            return False
+    except Exception:
+        pass
+    if isinstance(val, bool):
+        return val
+    return str(val).strip().upper() in ("TRUE", "1", "Y", "YES", "완료")
+
+
+def clean_int(val) -> int:
+    if val is None:
         return 0
     try:
-        return int(s)
+        if pd.isna(val):
+            return 0
+    except Exception:
+        pass
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return int(round(float(val)))
+    s = str(val).strip()
+    if not s or s.lower() in ("nan", "none", "nat", "<na>"):
+        return 0
+    is_paren_neg = bool(re.match(r"^\(\s*[\d,.]+\s*\)$", s))
+    s_no_comma = s.replace(",", "")
+    m = re.search(r"[-+]?\d+(?:\.\d+)?", s_no_comma)
+    if not m:
+        return 0
+    try:
+        num = int(round(float(m.group(0))))
+        return -abs(num) if is_paren_neg else num
     except ValueError:
         return 0
 
 
 def clean_float(val) -> float:
-    if val is None or (isinstance(val, float) and pd.isna(val)):
-        return 0.0
-    s = re.sub(r"[^0-9.\-]", "", str(val).strip())
-    if not s or s in ("-", "."):
+    if val is None:
         return 0.0
     try:
-        return float(s)
+        if pd.isna(val):
+            return 0.0
+    except Exception:
+        pass
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return float(val)
+    s = str(val).strip()
+    if not s or s.lower() in ("nan", "none", "nat", "<na>"):
+        return 0.0
+    is_paren_neg = bool(re.match(r"^\(\s*[\d,.]+\s*\)$", s))
+    s_no_comma = s.replace(",", "")
+    m = re.search(r"[-+]?\d+(?:\.\d+)?", s_no_comma)
+    if not m:
+        return 0.0
+    try:
+        num = float(m.group(0))
+        return -abs(num) if is_paren_neg else num
     except ValueError:
         return 0.0
 
 
 def normalize_ym(val: str) -> str:
-    s = str(val).strip()
+    s = _clean_str(val)
+    if not s:
+        return ""
     m = re.match(r"^(?:20)?(\d{2})[-./년\s]+(\d{1,2})월?$", s)
     if m:
         return f"{m.group(1)}.{int(m.group(2)):02d}"
@@ -290,7 +348,7 @@ def ym_to_kor(ym: str) -> str:
 def list_selectable_months(existing_months: list[str], today: datetime.date | None = None) -> list[str]:
     """최근 18개월 + 기존 저장된 정산월을 내림차순(최신순)으로 반환."""
     if today is None:
-        today = datetime.date.today()
+        today = kst_today()
     s = set()
     for ym in existing_months:
         n = normalize_ym(ym)
@@ -339,89 +397,117 @@ def load_settlement_bundle(db_id: str) -> dict:
         "ledger_logs": pd.DataFrame(columns=LEDGER_LOG_HEADERS),
         "has_tabs": False,
     }
+def _empty_settlement_bundle() -> dict:
+    return {
+        "items": get_default_items_df(),
+        "entries": pd.DataFrame(columns=ENTRIES_HEADERS),
+        "misc": pd.DataFrame(columns=MISC_HEADERS),
+        "meat": pd.DataFrame(columns=MEAT_HEADERS),
+        "ledger_logs": pd.DataFrame(columns=LEDGER_LOG_HEADERS),
+        "has_tabs": False,
+    }
+
+
+def _fetch_settlement_bundle_live(db_id: str) -> dict:
+    """캐시 없이 실제 구글 시트에서 정산 번들을 직접 읽습니다 (API 오류 시 예외를 그대로 발생시켜 빈 데이터 덮어쓰기 방지)."""
+    result = _empty_settlement_bundle()
     if not db_id:
         return result
 
-    try:
-        gc = get_gspread_client()
-        ss = gc.open_by_key(db_id)
-        existing_titles = {ws.title.strip(): ws.title for ws in ss.worksheets()}
-        targets = [
-            (TAB_ITEMS, "items", ITEMS_HEADERS),
-            (TAB_ENTRIES, "entries", ENTRIES_HEADERS),
-            (TAB_MISC, "misc", MISC_HEADERS),
-            (TAB_MEAT, "meat", MEAT_HEADERS),
-            (TAB_LEDGER_LOG, "ledger_logs", LEDGER_LOG_HEADERS),
-        ]
-        ranges = []
-        active_targets = []
-        for tab, key, headers in targets:
-            if tab in existing_titles:
-                ranges.append(f"'{existing_titles[tab]}'!A:Z")
-                active_targets.append((tab, key, headers))
+    ss = get_cached_spreadsheet(db_id)
+    existing_titles = {ws.title.strip(): ws.title for ws in ss.worksheets()}
+    targets = [
+        (TAB_ITEMS, "items", ITEMS_HEADERS),
+        (TAB_ENTRIES, "entries", ENTRIES_HEADERS),
+        (TAB_MISC, "misc", MISC_HEADERS),
+        (TAB_MEAT, "meat", MEAT_HEADERS),
+        (TAB_LEDGER_LOG, "ledger_logs", LEDGER_LOG_HEADERS),
+    ]
+    ranges = []
+    active_targets = []
+    for tab, key, headers in targets:
+        if tab in existing_titles:
+            ranges.append(f"'{existing_titles[tab]}'!A:Z")
+            active_targets.append((tab, key, headers))
 
-        if not ranges:
-            return result
+    if not ranges:
+        return result
 
-        result["has_tabs"] = True
-        res = ss.values_batch_get(ranges)
-        vrs = res.get("valueRanges", [])
-        for (_, key, headers), vr in zip(active_targets, vrs):
-            df = _rows_to_df(vr.get("values", []), headers)
-            if key == "items":
-                if not df.empty:
-                    df["기본금액"] = df["기본금액"].apply(clean_int)
-                    df["정렬순서"] = df["정렬순서"].apply(clean_int)
-                    df["사용여부"] = df["사용여부"].astype(str).str.upper().replace({"": "TRUE"})
-                    for col_opt in ("담당자명", "문자수신번호", "메일식별키워드", "원장파서유형"):
-                        if col_opt not in df.columns:
-                            df[col_opt] = ""
-                        df[col_opt] = df[col_opt].fillna("").astype(str).str.strip()
-                    df["원장파서유형"] = df["원장파서유형"].replace({"": "미사용"})
-                    # 기존 9컬럼 시트 하위 호환: 핵심 5대 원장 업체의 키워드·파서 기본값 자동 보완
-                    for _vp in CORE_LEDGER_VENDORS:
-                        _vmask = df["항목명"].astype(str).str.strip().isin(_vp["item_keys"])
-                        if _vmask.any():
-                            df.loc[_vmask & (df["메일식별키워드"] == ""), "메일식별키워드"] = _vp["mail_keywords"]
-                            df.loc[_vmask & (df["원장파서유형"] == "미사용"), "원장파서유형"] = _vp["parser_type"]
-                    result["items"] = df
-            elif key == "entries":
-                if not df.empty:
-                    df["정산월"] = df["정산월"].apply(normalize_ym)
-                    df["금액"] = df["금액"].apply(clean_int)
-                    df["횟수"] = df["횟수"].apply(clean_int)
-                    df["결제완료"] = df["결제완료"].astype(str).str.upper() == "TRUE"
-                result["entries"] = df
-            elif key == "misc":
-                if not df.empty:
-                    df["정산월"] = df["정산월"].apply(normalize_ym)
-                    df["금액"] = df["금액"].apply(clean_int)
-                result["misc"] = df
-            elif key == "meat":
-                if not df.empty:
-                    df["정산월"] = df["정산월"].apply(normalize_ym)
-                    df["kg단가"] = df["kg단가"].apply(clean_int)
-                    df["총량(kg)"] = df["총량(kg)"].apply(clean_float)
-                    if "단가출처" not in df.columns:
-                        df["단가출처"] = ""
-                    df["단가출처"] = df["단가출처"].fillna("").astype(str).str.strip()
-                result["meat"] = df
-            elif key == "ledger_logs":
-                if not df.empty:
-                    df["정산월"] = df["정산월"].apply(normalize_ym)
-                    df["건수"] = df["건수"].apply(clean_int)
-                    df["원장합계"] = df["원장합계"].apply(clean_int)
-                    df["입금기록액"] = df["입금기록액"].apply(clean_int)
-                    df["차액"] = df["차액"].apply(clean_int)
-                result["ledger_logs"] = df
-    except Exception:
-        pass
+    result["has_tabs"] = True
+    res = ss.values_batch_get(ranges)
+    vrs = res.get("valueRanges", [])
+    for (_, key, headers), vr in zip(active_targets, vrs):
+        df = _rows_to_df(vr.get("values", []), headers)
+        if key == "items":
+            if not df.empty:
+                df["기본금액"] = df["기본금액"].apply(clean_int)
+                df["정렬순서"] = df["정렬순서"].apply(clean_int)
+                df["사용여부"] = df["사용여부"].astype(str).str.upper().replace({"": "TRUE"})
+                for col_opt in ("담당자명", "문자수신번호", "메일식별키워드", "원장파서유형"):
+                    if col_opt not in df.columns:
+                        df[col_opt] = ""
+                    df[col_opt] = df[col_opt].apply(_clean_str)
+                df["원장파서유형"] = df["원장파서유형"].replace({"": "미사용"})
+                for _vp in CORE_LEDGER_VENDORS:
+                    _vmask = df["항목명"].astype(str).str.strip().isin(_vp["item_keys"])
+                    if _vmask.any():
+                        df.loc[_vmask & (df["메일식별키워드"] == ""), "메일식별키워드"] = _vp["mail_keywords"]
+                        df.loc[_vmask & (df["원장파서유형"] == "미사용"), "원장파서유형"] = _vp["parser_type"]
+                result["items"] = df
+        elif key == "entries":
+            if not df.empty:
+                df["정산월"] = df["정산월"].apply(normalize_ym)
+                df["금액"] = df["금액"].apply(clean_int)
+                df["횟수"] = df["횟수"].apply(clean_int)
+                df["결제완료"] = df["결제완료"].apply(_clean_bool)
+            result["entries"] = df
+        elif key == "misc":
+            if not df.empty:
+                df["정산월"] = df["정산월"].apply(normalize_ym)
+                df["금액"] = df["금액"].apply(clean_int)
+            result["misc"] = df
+        elif key == "meat":
+            if not df.empty:
+                df["정산월"] = df["정산월"].apply(normalize_ym)
+                df["kg단가"] = df["kg단가"].apply(clean_int)
+                df["총량(kg)"] = df["총량(kg)"].apply(clean_float)
+                if "단가출처" not in df.columns:
+                    df["단가출처"] = ""
+                df["단가출처"] = df["단가출처"].apply(_clean_str)
+            result["meat"] = df
+        elif key == "ledger_logs":
+            if not df.empty:
+                df["정산월"] = df["정산월"].apply(normalize_ym)
+                df["건수"] = df["건수"].apply(clean_int)
+                df["원장합계"] = df["원장합계"].apply(clean_int)
+                df["입금기록액"] = df["입금기록액"].apply(clean_int)
+                df["차액"] = df["차액"].apply(clean_int)
+            result["ledger_logs"] = df
 
     return result
 
 
-def _ensure_and_write_tab(ss, tab_name: str, headers: list[str], df: pd.DataFrame):
-    titles = [ws.title.strip() for ws in ss.worksheets()]
+@st.cache_data(ttl=180, show_spinner=False)
+def _load_settlement_bundle_cached(db_id: str, cache_ver: int = 0) -> dict:
+    _ = cache_ver
+    return _fetch_settlement_bundle_live(db_id)
+
+
+def load_settlement_bundle(db_id: str) -> dict:
+    if not db_id:
+        return _empty_settlement_bundle()
+    try:
+        return _load_settlement_bundle_cached(db_id, cache_ver=get_db_cache_version(db_id))
+    except Exception:
+        return _empty_settlement_bundle()
+
+
+load_settlement_bundle.clear = _load_settlement_bundle_cached.clear
+
+
+def _ensure_and_write_tab(ss, tab_name: str, headers: list[str], df: pd.DataFrame, title_map: dict | None = None):
+    if title_map is None:
+        title_map = {ws_i.title.strip(): ws_i for ws_i in ss.worksheets()}
     rows = [headers]
     if df is not None and not df.empty:
         for _, r in df.iterrows():
@@ -430,35 +516,57 @@ def _ensure_and_write_tab(ss, tab_name: str, headers: list[str], df: pd.DataFram
                 v = r.get(h, "")
                 if isinstance(v, bool):
                     row_vals.append("TRUE" if v else "FALSE")
-                elif pd.isna(v):
+                elif v is None or (isinstance(v, float) and pd.isna(v)):
                     row_vals.append("")
                 else:
-                    row_vals.append(str(v))
+                    s_v = _clean_str(v)
+                    row_vals.append(s_v)
             rows.append(row_vals)
 
-    if tab_name in titles:
-        ws = ss.worksheet(tab_name)
-        ws.clear()
+    prev_len = 0
+    prev_cols = 0
+    if tab_name in title_map:
+        ws = title_map[tab_name]
+        try:
+            old_vals = ws.get_all_values()
+            prev_len = len(old_vals)
+            prev_cols = max([len(r) for r in old_vals], default=0)
+        except Exception:
+            prev_len = 0
         if ws.row_count < len(rows) + 20 or ws.col_count < len(headers):
             ws.resize(rows=max(ws.row_count, len(rows) + 50), cols=max(len(headers), ws.col_count))
     else:
         ws = ss.add_worksheet(title=tab_name, rows=max(len(rows) + 50, 200), cols=len(headers))
+        title_map[tab_name] = ws
 
     ws.update(range_name="A1", values=rows, value_input_option="RAW")
+    new_len = len(rows)
+    col_cnt = len(headers)
+    clear_ranges = []
+    if prev_len > new_len:
+        end_col = col_index_to_letter(max(col_cnt, prev_cols))
+        clear_ranges.append(f"A{new_len + 1}:{end_col}{prev_len}")
+    if prev_cols > col_cnt and new_len >= 1:
+        clear_ranges.append(f"{col_index_to_letter(col_cnt + 1)}1:{col_index_to_letter(prev_cols)}{new_len}")
+    if clear_ranges:
+        ws.batch_clear(clear_ranges)
 
 
 def save_settlement_items_master(db_id: str, df_items: pd.DataFrame):
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    ss = get_cached_spreadsheet(db_id)
     out = df_items.copy()
     for h in ITEMS_HEADERS:
         if h not in out.columns:
             out[h] = ""
-    out = out[out["항목명"].astype(str).str.strip() != ""].copy()
+    out["항목명"] = out["항목명"].apply(_clean_str)
+    out = out[out["항목명"] != ""].copy()
+    out = out.drop_duplicates(subset=["항목명"], keep="last")
     out["기본금액"] = out["기본금액"].apply(clean_int)
     out["정렬순서"] = out["정렬순서"].apply(clean_int)
     out = out.sort_values(["정렬순서", "항목명"]).reset_index(drop=True)
     _ensure_and_write_tab(ss, TAB_ITEMS, ITEMS_HEADERS, out[ITEMS_HEADERS])
+    _load_settlement_bundle_cached.clear()
+    bump_db_cache_version(db_id)
 
 
 def update_vendor_contact_in_master(
@@ -493,15 +601,18 @@ def save_month_settlement(
     df_misc_month: pd.DataFrame,
     df_meat_month: pd.DataFrame,
 ):
-    """특정 정산월(ym) 데이터만 교체 저장 (타 월 데이터 보존)."""
+    """특정 정산월(ym) 데이터만 안전하게 교체 저장 (실시간 시트 재조회로 캐시 오류 시 과거 데이터 증발 원천 차단)."""
     ym = normalize_ym(ym)
-    bundle = load_settlement_bundle(db_id)
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    if not ym:
+        raise ValueError("유효하지 않은 정산월입니다.")
+    # 반드시 캐시를 거치지 않고 실제 시트를 직접 읽어 타 월 데이터 유실을 막습니다 (429 등 실패 시 예외 발생 -> 저장 중단)
+    bundle = _fetch_settlement_bundle_live(db_id)
+    ss = get_cached_spreadsheet(db_id)
+    title_map = {ws_i.title.strip(): ws_i for ws_i in ss.worksheets()}
 
     # 1) 항목 마스터가 아직 시트에 없다면 기본 마스터도 함께 생성
     if not bundle["has_tabs"]:
-        _ensure_and_write_tab(ss, TAB_ITEMS, ITEMS_HEADERS, bundle["items"])
+        _ensure_and_write_tab(ss, TAB_ITEMS, ITEMS_HEADERS, bundle["items"], title_map=title_map)
 
     # 2) 월말정산_내역 병합
     old_e = bundle["entries"]
@@ -511,13 +622,15 @@ def save_month_settlement(
     for h in ENTRIES_HEADERS:
         if h not in new_e.columns:
             new_e[h] = ""
-    new_e = new_e[new_e["항목명"].astype(str).str.strip() != ""].copy()
+    new_e["항목명"] = new_e["항목명"].apply(_clean_str)
+    new_e = new_e[new_e["항목명"] != ""].copy()
     new_e["금액"] = new_e["금액"].apply(clean_int)
     new_e["횟수"] = new_e["횟수"].apply(clean_int)
-    new_e["결제완료"] = new_e["결제완료"].astype(bool)
+    new_e["결제완료"] = new_e["결제완료"].apply(_clean_bool)
+    new_e["메모"] = new_e["메모"].apply(_clean_str)
     merged_e = pd.concat([old_e, new_e[ENTRIES_HEADERS]], ignore_index=True)
     merged_e = merged_e.sort_values(["정산월", "대분류", "항목명"]).reset_index(drop=True)
-    _ensure_and_write_tab(ss, TAB_ENTRIES, ENTRIES_HEADERS, merged_e)
+    _ensure_and_write_tab(ss, TAB_ENTRIES, ENTRIES_HEADERS, merged_e, title_map=title_map)
 
     # 3) 월말정산_기타 병합
     old_m = bundle["misc"]
@@ -527,13 +640,14 @@ def save_month_settlement(
     for h in MISC_HEADERS:
         if h not in new_m.columns:
             new_m[h] = ""
-    new_m = new_m[
-        (new_m["내용"].astype(str).str.strip() != "") | (new_m["금액"].apply(clean_int) != 0)
-    ].copy()
+    new_m["일자"] = new_m["일자"].apply(_clean_str)
+    new_m["내용"] = new_m["내용"].apply(_clean_str)
+    new_m["메모"] = new_m["메모"].apply(_clean_str)
     new_m["금액"] = new_m["금액"].apply(clean_int)
+    new_m = new_m[(new_m["내용"] != "") | (new_m["금액"] != 0)].copy()
     merged_m = pd.concat([old_m, new_m[MISC_HEADERS]], ignore_index=True)
     merged_m = merged_m.sort_values(["정산월", "일자"]).reset_index(drop=True)
-    _ensure_and_write_tab(ss, TAB_MISC, MISC_HEADERS, merged_m)
+    _ensure_and_write_tab(ss, TAB_MISC, MISC_HEADERS, merged_m, title_map=title_map)
 
     # 4) 월말정산_고기원가 병합 (기존 '원장가중평균' 출처 보존)
     old_k_all = bundle["meat"]
@@ -544,12 +658,12 @@ def save_month_settlement(
     )
     prev_src_map: dict[str, tuple[int, float, str]] = {}
     for _, _pr in prev_month_k.iterrows():
-        _pn = str(_pr.get("부위명", "")).strip()
+        _pn = _clean_str(_pr.get("부위명", ""))
         if _pn:
             prev_src_map[_pn] = (
                 clean_int(_pr.get("kg단가", 0)),
                 round(clean_float(_pr.get("총량(kg)", 0.0)), 2),
-                str(_pr.get("단가출처", "")).strip(),
+                _clean_str(_pr.get("단가출처", "")),
             )
     old_k = old_k_all[old_k_all["정산월"] != ym].copy() if not old_k_all.empty else pd.DataFrame(columns=MEAT_HEADERS)
     new_k = df_meat_month.copy()
@@ -557,7 +671,8 @@ def save_month_settlement(
     for h in MEAT_HEADERS:
         if h not in new_k.columns:
             new_k[h] = ""
-    new_k = new_k[new_k["부위명"].astype(str).str.strip() != ""].copy()
+    new_k["부위명"] = new_k["부위명"].apply(_clean_str)
+    new_k = new_k[new_k["부위명"] != ""].copy()
     new_k["kg단가"] = new_k["kg단가"].apply(clean_int)
     new_k["총량(kg)"] = new_k["총량(kg)"].apply(clean_float)
     resolved_srcs = []
@@ -565,7 +680,7 @@ def save_month_settlement(
         _pn = str(_nr["부위명"]).strip()
         _up = int(_nr["kg단가"])
         _kg = round(float(_nr["총량(kg)"]), 2)
-        _cur_s = str(_nr.get("단가출처", "")).strip()
+        _cur_s = _clean_str(_nr.get("단가출처", ""))
         if _cur_s:
             resolved_srcs.append(_cur_s)
         elif _pn in prev_src_map and prev_src_map[_pn][0] == _up and abs(prev_src_map[_pn][1] - _kg) < 0.05 and prev_src_map[_pn][2]:
@@ -577,7 +692,9 @@ def save_month_settlement(
     new_k["단가출처"] = resolved_srcs
     merged_k = pd.concat([old_k, new_k[MEAT_HEADERS]], ignore_index=True)
     merged_k = merged_k.sort_values(["정산월", "부위명"]).reset_index(drop=True)
-    _ensure_and_write_tab(ss, TAB_MEAT, MEAT_HEADERS, merged_k)
+    _ensure_and_write_tab(ss, TAB_MEAT, MEAT_HEADERS, merged_k, title_map=title_map)
+    _load_settlement_bundle_cached.clear()
+    bump_db_cache_version(db_id)
 
 
 def save_bulk_imported_settlement(
@@ -589,13 +706,13 @@ def save_bulk_imported_settlement(
     sales_dict: dict | None = None,
     overwrite_existing: bool = True,
 ):
-    """과거 엑셀 일괄 이관 저장 (기존 타 월 보존, 동일 월은 overwrite_existing 정책 적용)."""
-    bundle = load_settlement_bundle(db_id)
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    """과거 엑셀 일괄 이관 저장 (실시간 시트 기준 병합, 타 월 보존)."""
+    bundle = _fetch_settlement_bundle_live(db_id)
+    ss = get_cached_spreadsheet(db_id)
+    title_map = {ws_i.title.strip(): ws_i for ws_i in ss.worksheets()}
 
     if not bundle["has_tabs"]:
-        _ensure_and_write_tab(ss, TAB_ITEMS, ITEMS_HEADERS, bundle["items"])
+        _ensure_and_write_tab(ss, TAB_ITEMS, ITEMS_HEADERS, bundle["items"], title_map=title_map)
 
     imp_months = set(df_entries_all["정산월"].unique().tolist()) if not df_entries_all.empty else set()
 
@@ -613,13 +730,15 @@ def save_bulk_imported_settlement(
     m_m = _merge_df(bundle["misc"], df_misc_all, MISC_HEADERS)
     m_k = _merge_df(bundle["meat"], df_meat_all, MEAT_HEADERS)
 
-    _ensure_and_write_tab(ss, TAB_ENTRIES, ENTRIES_HEADERS, m_e)
-    _ensure_and_write_tab(ss, TAB_MISC, MISC_HEADERS, m_m)
-    _ensure_and_write_tab(ss, TAB_MEAT, MEAT_HEADERS, m_k)
+    _ensure_and_write_tab(ss, TAB_ENTRIES, ENTRIES_HEADERS, m_e, title_map=title_map)
+    _ensure_and_write_tab(ss, TAB_MISC, MISC_HEADERS, m_m, title_map=title_map)
+    _ensure_and_write_tab(ss, TAB_MEAT, MEAT_HEADERS, m_k, title_map=title_map)
+    _load_settlement_bundle_cached.clear()
+    bump_db_cache_version(db_id)
 
-    # 매출관리 시트에도 일괄 반영 (비어있거나 덮어쓰기 옵션일 때)
+    # 매출관리 시트에도 일괄 반영 (실시간 시트 재조회로 유실 차단)
     if sales_id and sales_dict:
-        existing_sales = load_sales_map(sales_id)
+        existing_sales = _fetch_sales_map_live(sales_id)
         updated_sales = dict(existing_sales)
         for ym, amt in sales_dict.items():
             if amt > 0 and (overwrite_existing or ym not in updated_sales or updated_sales[ym] == 0):
@@ -627,58 +746,81 @@ def save_bulk_imported_settlement(
         _write_sales_map(sales_id, updated_sales)
 
 
+def _fetch_sales_map_live(sales_id: str) -> dict:
+    """캐시 없이 매출관리 시트('월별매출')에서 {정산월: 총매출}을 직접 읽습니다 (오류 시 예외 발생)."""
+    if not sales_id:
+        return {}
+    ss = get_cached_spreadsheet(sales_id)
+    title_map = {ws.title.strip(): ws.title for ws in ss.worksheets()}
+    if "월별매출" in title_map:
+        rows = ss.values_get(f"'{title_map['월별매출']}'!A:C").get("values", [])
+    else:
+        rows = ss.worksheets()[0].get_all_values()
+    if len(rows) < 2:
+        return {}
+    headers = [str(c).strip() for c in rows[0]]
+    ym_idx = headers.index("정산월") if "정산월" in headers else 0
+    val_idx = headers.index("총매출") if "총매출" in headers else 1
+    out = {}
+    for r in rows[1:]:
+        if len(r) <= max(ym_idx, val_idx):
+            continue
+        ym = normalize_ym(r[ym_idx])
+        v = clean_int(r[val_idx])
+        if re.match(r"^\d{2}\.\d{2}$", ym):
+            out[ym] = v
+    return out
+
+
 @st.cache_data(ttl=180, show_spinner=False)
+def _load_sales_map_cached(sales_id: str) -> dict:
+    return _fetch_sales_map_live(sales_id)
+
+
 def load_sales_map(sales_id: str) -> dict:
     """매출관리 시트('월별매출')에서 {정산월: 총매출} 딕셔너리 로드."""
     if not sales_id:
         return {}
     try:
-        gc = get_gspread_client()
-        ss = gc.open_by_key(sales_id)
-        try:
-            rows = ss.values_get("'월별매출'!A:C").get("values", [])
-        except Exception:
-            rows = ss.worksheets()[0].get_all_values()
-        if len(rows) < 2:
-            return {}
-        headers = [str(c).strip() for c in rows[0]]
-        ym_idx = headers.index("정산월") if "정산월" in headers else 0
-        val_idx = headers.index("총매출") if "총매출" in headers else 1
-        out = {}
-        for r in rows[1:]:
-            if len(r) <= max(ym_idx, val_idx):
-                continue
-            ym = normalize_ym(r[ym_idx])
-            v = clean_int(r[val_idx])
-            if re.match(r"^\d{2}\.\d{2}$", ym):
-                out[ym] = v
-        return out
+        return _load_sales_map_cached(sales_id)
     except Exception:
         return {}
+
+
+load_sales_map.clear = _load_sales_map_cached.clear
 
 
 def _write_sales_map(sales_id: str, sales_map: dict):
     if not sales_id:
         return
-    gc = get_gspread_client()
-    ss = gc.open_by_key(sales_id)
-    titles = [ws.title.strip() for ws in ss.worksheets()]
-    if "월별매출" in titles:
-        ws = ss.worksheet("월별매출")
-        ws.clear()
+    ss = get_cached_spreadsheet(sales_id)
+    title_map = {ws.title.strip(): ws for ws in ss.worksheets()}
+    prev_len = 0
+    if "월별매출" in title_map:
+        ws = title_map["월별매출"]
+        try:
+            prev_len = len(ws.get_all_values())
+        except Exception:
+            prev_len = 0
     else:
         ws = ss.add_worksheet(title="월별매출", rows=100, cols=3)
     rows = [["정산월", "총매출"]]
     for ym in sorted(sales_map.keys()):
         rows.append([ym, str(int(sales_map[ym]))])
     ws.update(range_name="A1", values=rows, value_input_option="RAW")
+    if prev_len > len(rows):
+        ws.batch_clear([f"A{len(rows) + 1}:C{prev_len}"])
+    _load_sales_map_cached.clear()
 
 
 def upsert_month_sales(sales_id: str, ym: str, amount: int):
     if not sales_id:
         return
     ym = normalize_ym(ym)
-    cur = load_sales_map(sales_id)
+    if not ym:
+        return
+    # 캐시 오류 시 빈 딕셔너리로 타 월 매출을 덮어쓰지 않도록 반드시 실시간 재조회
+    cur = _fetch_sales_map_live(sales_id)
     cur[ym] = int(amount)
     _write_sales_map(sales_id, cur)
 
@@ -692,7 +834,7 @@ def _parse_special_amount(raw_val) -> int:
 
 
 def _parse_payroll_grid(rows: list) -> dict:
-    """급여히스토리 YY.MM 탭 그리드에서 정규직/파트타임 총인건비 파싱 (수정본 중복표·실지급액·특이사항·추가최종 반영)."""
+    """급여히스토리 YY.MM 탭 그리드에서 정규직/파트타임 총인건비 파싱 (views/payroll.py 파서와 완전 일치)."""
     reg_tot = 0
     part_tot = 0
     if not rows:
@@ -702,17 +844,15 @@ def _parse_payroll_grid(rows: list) -> dict:
     mode = None
     col_map = {}
     for r in rows:
-        vals = [str(x).strip() for x in r]
+        vals = [str(x).strip() if x is not None else "" for x in r]
         if not any(vals):
-            mode = None
-            col_map = {}
             continue
-        if "이름" in vals and ("계약급여" in vals or "입금급여" in vals):
+        if "이름" in vals and "계약급여" in vals and "시급" not in vals:
             mode = "정규직"
             col_map = {v: i for i, v in enumerate(vals) if v}
             reg_tot = 0
             continue
-        if "이름" in vals and "시급" in vals and any(k in vals for k in ("최종급여", "실지급액", "추가최종", "총급여")):
+        if "이름" in vals and "시급" in vals:
             mode = "파트타임"
             col_map = {v: i for i, v in enumerate(vals) if v}
             part_tot = 0
@@ -727,7 +867,11 @@ def _parse_payroll_grid(rows: list) -> dict:
         if not name or name in skip_names or "프롬프트" in name:
             continue
         if mode == "정규직":
-            idx = col_map.get("입금급여", col_map.get("최종급여", col_map.get("계산급여", -1)))
+            idx = -1
+            for rk in ("입금급여", "최종급여", "실지급액", "계산급여"):
+                if rk in col_map:
+                    idx = col_map[rk]
+                    break
             if 0 <= idx < len(vals):
                 base_net = clean_int(vals[idx])
                 if base_net != 0:
@@ -740,7 +884,7 @@ def _parse_payroll_grid(rows: list) -> dict:
             if "추가최종" in col_map and col_map["추가최종"] < len(vals):
                 amt = clean_int(vals[col_map["추가최종"]])
             if amt == 0:
-                for k in ("최종급여", "실지급액", "입금급여", "총급여"):
+                for k in ("최종급여", "실지급액", "입금급여"):
                     if k in col_map and col_map[k] < len(vals):
                         amt = clean_int(vals[col_map[k]])
                         if amt != 0:
@@ -756,8 +900,7 @@ def load_payroll_history_map(hist_id: str) -> dict:
     if not hist_id:
         return {}
     try:
-        gc = get_gspread_client()
-        ss = gc.open_by_key(hist_id)
+        ss = get_cached_spreadsheet(hist_id)
         worksheets = ss.worksheets()
     except Exception:
         return {}
@@ -1202,7 +1345,7 @@ def build_monthly_summary_df(
     df_meat: pd.DataFrame,
     sales_map: dict,
     payroll_map: dict,
-    payroll_offset_next_month: bool = True,
+    payroll_offset_next_month: bool = False,
 ) -> pd.DataFrame:
     """전체 정산월 기준 손익/원가/인건비 종합 테이블 생성."""
     months = set(sales_map.keys())
@@ -1242,10 +1385,10 @@ def build_monthly_summary_df(
         else:
             net_profit = 0
 
-        # 손익분기점 (BEP) 계산: 고정비(공통+관리비+인건비) / 한계이익률(1 - 변동비율)
-        fc_m = fixed_cost + mgmt_cost + labor_cost
-        vc_m = meat_cost + food_cost
-        vc_ratio_m = (vc_m / sales) if (sales > 0 and vc_m < sales) else 0.30
+        # 손익분기점 (BEP) 계산: 고정성 지출(공통+관리비+기타지출+인건비) / 한계이익률(1 - 전체 변동매입율)
+        fc_m = fixed_cost + mgmt_cost + misc_cost + labor_cost
+        vc_m = var_cost
+        vc_ratio_m = (vc_m / sales) if (sales > 0 and 0 < vc_m < sales) else 0.35
         cm_ratio_m = max(0.1, 1.0 - vc_ratio_m)
         bep_m = int(round(fc_m / cm_ratio_m)) if (fc_m > 0 and cm_ratio_m > 0) else 0
         bep_achieve_pct = round((sales / bep_m * 100), 1) if bep_m > 0 else 0.0
@@ -1291,9 +1434,8 @@ def build_monthly_summary_df(
 
 def revert_temp_meat_ledger_data(db_id: str):
     """임시 주입한 24.05~25.12 육류 매입원장 데이터를 제거하고 기존 25.10~ 이후 단가 상태로 원복합니다."""
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
-    bundle = load_settlement_bundle(db_id)
+    ss = get_cached_spreadsheet(db_id)
+    bundle = _fetch_settlement_bundle_live(db_id)
     cur_k = bundle["meat"]
     if cur_k.empty:
         return
@@ -1301,6 +1443,8 @@ def revert_temp_meat_ledger_data(db_id: str):
     mask_25 = restored["정산월"].isin(["25.10", "25.11", "25.12"])
     restored.loc[mask_25, "총량(kg)"] = 0.0
     _ensure_and_write_tab(ss, TAB_MEAT, MEAT_HEADERS, restored[MEAT_HEADERS])
+    _load_settlement_bundle_cached.clear()
+    bump_db_cache_version(db_id)
 
 
 def build_meat_cost_trend_df(df_meat: pd.DataFrame, df_menu_history: pd.DataFrame | None = None) -> pd.DataFrame:
@@ -1376,10 +1520,10 @@ def build_settlement_excel(
     mgmt_df = df_entries_m[df_entries_m["대분류"] == "관리비"] if not df_entries_m.empty else pd.DataFrame()
     var_df = df_entries_m[df_entries_m["대분류"] == "변동매입"] if not df_entries_m.empty else pd.DataFrame()
 
-    fixed_sum = int(fixed_df["금액"].sum()) if not fixed_df.empty else 0
-    mgmt_sum = int(mgmt_df["금액"].sum()) if not mgmt_df.empty else 0
-    var_sum = int(var_df["금액"].sum()) if not var_df.empty else 0
-    misc_sum = int(df_misc_m["금액"].sum()) if not df_misc_m.empty else 0
+    fixed_sum = int(fixed_df["금액"].apply(clean_int).sum()) if not fixed_df.empty else 0
+    mgmt_sum = int(mgmt_df["금액"].apply(clean_int).sum()) if not mgmt_df.empty else 0
+    var_sum = int(var_df["금액"].apply(clean_int).sum()) if not var_df.empty else 0
+    misc_sum = int(df_misc_m["금액"].apply(clean_int).sum()) if not df_misc_m.empty else 0
     tot_exp = fixed_sum + mgmt_sum + var_sum + misc_sum
     net_profit = sales - tot_exp - labor_cost
 
@@ -1409,15 +1553,15 @@ def build_settlement_excel(
     row_cur += 1
 
     for _, r in df_entries_m.iterrows():
-        is_eom = str(r.get("결제방식", "")) == "말일결제"
+        is_eom = _clean_str(r.get("결제방식", "")) == "말일결제"
         vals = [
-            r.get("대분류", ""),
-            r.get("결제방식", ""),
-            r.get("항목명", ""),
-            int(r.get("금액", 0)),
-            int(r.get("횟수", 0)),
-            "완료" if r.get("결제완료", False) else "대기",
-            r.get("메모", ""),
+            _clean_str(r.get("대분류", "")),
+            _clean_str(r.get("결제방식", "")),
+            _clean_str(r.get("항목명", "")),
+            clean_int(r.get("금액", 0)),
+            clean_int(r.get("횟수", 0)),
+            "완료" if _clean_bool(r.get("결제완료", False)) else "대기",
+            _clean_str(r.get("메모", "")),
         ]
         for ci, v in enumerate(vals, start=1):
             c = ws.cell(row_cur, ci, v)
@@ -1440,7 +1584,11 @@ def build_settlement_excel(
     row_cur += 1
     if not df_misc_m.empty:
         for _, r in df_misc_m.iterrows():
-            for ci, v in enumerate([r.get("일자", ""), r.get("내용", ""), int(r.get("금액", 0)), r.get("메모", "")], start=1):
+            _m_content = _clean_str(r.get("내용", ""))
+            _m_amt = clean_int(r.get("금액", 0))
+            if not _m_content and _m_amt == 0:
+                continue
+            for ci, v in enumerate([_clean_str(r.get("일자", "")), _m_content, _m_amt, _clean_str(r.get("메모", ""))], start=1):
                 c = ws.cell(row_cur, ci, v)
                 c.font = font_norm
                 c.border = border
@@ -1459,7 +1607,10 @@ def build_settlement_excel(
     row_cur += 1
     if not df_meat_m.empty:
         for _, r in df_meat_m.iterrows():
-            for ci, v in enumerate([r.get("부위명", ""), int(r.get("kg단가", 0)), float(r.get("총량(kg)", 0))], start=1):
+            _p_nm = _clean_str(r.get("부위명", ""))
+            if not _p_nm:
+                continue
+            for ci, v in enumerate([_p_nm, clean_int(r.get("kg단가", 0)), clean_float(r.get("총량(kg)", 0))], start=1):
                 c = ws.cell(row_cur, ci, v)
                 c.font = font_norm
                 c.border = border

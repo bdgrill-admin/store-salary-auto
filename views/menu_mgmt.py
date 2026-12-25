@@ -40,12 +40,14 @@ from store_registry import (
     load_all_stores,
     load_store_settings,
     update_store_setting_keys,
+    bump_db_cache_version,
 )
 from ui_styles import apply_base_theme, render_page_header, render_auth_gate
 from settlement_utils import (
     MEAT_MENU_SPECS,
     clean_int,
     clean_float,
+    _clean_str,
     normalize_ym,
     ym_to_kor,
     list_selectable_months,
@@ -160,7 +162,7 @@ if not is_authed:
         store_names,
         store_key="meat_store_sel",
         refresh_key="meat_auth_refresh_btn",
-        on_refresh=lambda: load_store_settings.clear(),
+        on_refresh=lambda: bump_db_cache_version(db_id, clear_settings=True),
         header_key="page_top_hdr_meat_auth",
     )
     store_cfg = STORES[selected_store]
@@ -232,7 +234,7 @@ selected_store = render_page_header(
         load_menu_history.clear(),
         load_settlement_bundle.clear(),
         load_menu_sales.clear(),
-        load_store_settings.clear(),
+        bump_db_cache_version(db_id, clear_settings=True),
     ),
     header_key="page_top_hdr_meat",
 )
@@ -291,8 +293,10 @@ elif period_mode == "올해 누적":
     active_yy = f"{selected_ym[:2]}." if len(selected_ym) >= 2 else cur_yy
     yr_complete = sorted([y for y in complete_yms if y.startswith(active_yy)])
     if not yr_complete:
-        yr_complete = sorted([y for y in (meat_kg_yms | sales_yms) if y.startswith(active_yy)]) or [selected_ym]
-    p_lbl = f"20{active_yy[:2]}년 누적 ({yr_complete[0]} ~ {yr_complete[-1]} · {len(yr_complete)}개월)"
+        yr_complete = [selected_ym]
+        p_lbl = f"20{active_yy[:2]}년 누적 ({selected_ym} · 완료월 기준)"
+    else:
+        p_lbl = f"20{active_yy[:2]}년 누적 ({yr_complete[0]} ~ {yr_complete[-1]} · {len(yr_complete)}개월)"
     analysis = build_period_meat_loss_analysis(
         yms=yr_complete,
         df_meat=df_meat,
@@ -398,7 +402,7 @@ else:
 
 if act_cost is not None:
     cost_disp = f"{act_cost:.1f}%"
-    cost_color = "#059669" if act_cost <= 28.0 else ("#D97706" if act_cost <= 33.0 else "#DC2626")
+    cost_color = "#059669" if act_cost <= 28.0 else ("#D97706" if act_cost < 33.0 else "#DC2626")
     if pure_cost_val is not None and rev_loss_val is not None:
         cost_sub = f"순수고기 {pure_cost_val:.1f}% + 로스 {rev_loss_val:.1f}%"
     elif th_cost is not None:
@@ -640,24 +644,29 @@ with tab_sim:
                 default_loss = BASELINE_MEASURED_LOSS_PCT.get(sel_part, 30.0)
                 loss_src_hint = f"2025년 분당그릴 실측 기준 로스율({default_loss:.1f}%) 자동 적용"
 
+            safe_kg_cost = min(100000, max(0, int(clean_int(latest_kg_cost))))
+            safe_weight = min(500, max(50, int(clean_int(def_weight) or 180)))
+            safe_loss = min(60.0, max(0.0, round(float(default_loss), 1)))
+            safe_price = min(100000, max(1000, int(clean_int(def_price) or 18000)))
+
             in_kg_cost = st.number_input(
                 "매입 단가 (원 / kg)",
                 min_value=0,
                 max_value=100000,
-                value=latest_kg_cost,
+                value=safe_kg_cost,
                 step=500,
                 help="최근 월말정산에 등록된 매입 단가가 기본 입력됩니다.",
             )
-            in_weight = st.number_input("1인분 제공 중량 (g)", min_value=50, max_value=500, value=def_weight, step=10)
+            in_weight = st.number_input("1인분 제공 중량 (g)", min_value=50, max_value=500, value=safe_weight, step=10)
             in_loss_pct = st.slider(
                 "예상 손질 · 숙성 로스율 (%)",
                 min_value=0.0,
-                max_value=50.0,
-                value=round(default_loss, 1),
+                max_value=60.0,
+                value=safe_loss,
                 step=0.5,
                 help=loss_src_hint,
             )
-            in_price = st.number_input("현재 / 예정 판매가 (원)", min_value=1000, max_value=100000, value=def_price, step=1000)
+            in_price = st.number_input("현재 / 예정 판매가 (원)", min_value=1000, max_value=100000, value=safe_price, step=1000)
             st.caption(loss_src_hint)
 
     # 이론 vs 로스 반영 실질 원가 · 경보 단가 · 상승 스트레스 계산
@@ -685,7 +694,7 @@ with tab_sim:
     ratio_plus30 = round(((up_plus30 * (in_weight / 1000.0) / yield_ratio) / max(1, in_price)) * 100.0, 1)
 
     with sim_col2:
-        ratio_col = "#059669" if real_ratio <= 28.0 else ("#D97706" if real_ratio <= 33.0 else "#DC2626")
+        ratio_col = "#059669" if real_ratio <= 28.0 else ("#D97706" if real_ratio < 33.0 else "#DC2626")
         with st.container(border=True):
             st.markdown(
                 f"""
@@ -912,8 +921,8 @@ with tab_mgmt:
             if st.form_submit_button("세트 구성 중량 저장", type="primary", width="stretch"):
                 new_recipes: dict[str, dict[str, int]] = {}
                 for _, rr in ed_recipes.iterrows():
-                    sn = str(rr.get("세트명") or "").strip()
-                    cn = str(rr.get("부위명") or "").strip()
+                    sn = _clean_str(rr.get("세트명", ""))
+                    cn = _clean_str(rr.get("부위명", ""))
                     gv = clean_int(rr.get("구성중량(g)", 0))
                     if sn and cn and gv > 0:
                         new_recipes.setdefault(sn, {})[cn] = gv
@@ -923,7 +932,7 @@ with tab_mgmt:
                         {"meat_set_recipes_json": serialize_set_recipes(new_recipes)},
                         store_name=selected_store,
                     )
-                    load_store_settings.clear()
+                    bump_db_cache_version(db_id, clear_settings=True)
                     st.session_state["meat_flash"] = ("success", "세트 메뉴 구성 중량을 저장했습니다.")
                     st.rerun()
 
@@ -933,27 +942,32 @@ with tab_mgmt:
         with st.form("form_price_change"):
             f1, f2, f3 = st.columns(3)
             menu_choices = {
-                f"[{r['메뉴ID']}] {r['메뉴명']} (현재 {r['판매가']:,}원)": r["메뉴ID"]
+                f"[{r['메뉴ID']}] {r['메뉴명']} (현재 {clean_int(r['판매가']):,}원)": r["메뉴ID"]
                 for _, r in active_df.iterrows()
+                if _clean_str(r.get("메뉴ID", ""))
             }
-            sel_menu_label = f1.selectbox("변경할 메뉴", list(menu_choices.keys()))
+            choice_labels = list(menu_choices.keys()) or ["등록된 현재적용 메뉴 없음"]
+            sel_menu_label = f1.selectbox("변경할 메뉴", choice_labels, disabled=not bool(menu_choices))
             new_p_val = f2.number_input("신규 판매가 (원)", min_value=1000, max_value=200000, step=1000, value=19000)
             start_ym_val = f3.text_input("적용 시작월 (YY.MM)", value=cur_ym)
             f_memo = st.text_input("변경 사유 (선택)", placeholder="예: 원육 단가 상승으로 1,000원 인상")
 
-            if st.form_submit_button("신규 판매가 확정 등록", type="primary", width="stretch"):
-                ok, msg = add_price_change(
-                    db_id=db_id,
-                    menu_id=menu_choices[sel_menu_label],
-                    new_price=int(new_p_val),
-                    start_ym=start_ym_val.strip(),
-                    memo=f_memo.strip(),
-                )
-                if ok:
-                    st.session_state["meat_flash"] = ("success", msg)
-                    st.rerun()
+            if st.form_submit_button("신규 판매가 확정 등록", type="primary", width="stretch", disabled=not bool(menu_choices)):
+                if not menu_choices or sel_menu_label not in menu_choices:
+                    st.error("변경할 현재적용 메뉴가 없습니다. 아래 메뉴 마스터를 먼저 확인해 주세요.")
                 else:
-                    st.error(msg)
+                    ok, msg = add_price_change(
+                        db_id=db_id,
+                        menu_id=menu_choices[sel_menu_label],
+                        new_price=int(new_p_val),
+                        start_ym=start_ym_val.strip(),
+                        memo=f_memo.strip(),
+                    )
+                    if ok:
+                        st.session_state["meat_flash"] = ("success", msg)
+                        st.rerun()
+                    else:
+                        st.error(msg)
 
         st.divider()
         st.markdown("**전체 메뉴 마스터 편집**")

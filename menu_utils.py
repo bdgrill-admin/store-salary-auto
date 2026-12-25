@@ -16,7 +16,12 @@ import re
 import datetime
 import pandas as pd
 import streamlit as st
-from store_registry import get_gspread_client
+from store_registry import (
+    get_cached_spreadsheet,
+    get_db_cache_version,
+    bump_db_cache_version,
+    col_index_to_letter,
+)
 from settlement_utils import (
     MEAT_MENU_SPECS,
     MEAT_ALIAS_MAP,
@@ -24,6 +29,8 @@ from settlement_utils import (
     prev_ym,
     clean_int,
     clean_float,
+    _clean_str,
+    _clean_bool,
 )
 
 TAB_MENU_HISTORY = "메뉴_판매가이력"
@@ -92,58 +99,84 @@ def get_default_menu_history_df() -> pd.DataFrame:
     return pd.DataFrame(rows, columns=MENU_HEADERS)
 
 
+def _safe_write_menu_ws(ws, rows: list[list]) -> None:
+    """ws.clear() 없이 새 데이터를 A1부터 덮어쓴 뒤 잔여 행만 안전하게 비웁니다."""
+    old_row_cnt = len(ws.get_all_values())
+    max_cols = max((len(r) for r in rows), default=1)
+    ws.update(range_name="A1", values=rows, value_input_option="RAW")
+    new_row_cnt = len(rows)
+    if old_row_cnt > new_row_cnt:
+        end_col = col_index_to_letter(max(max_cols, ws.col_count))
+        ws.batch_clear([f"A{new_row_cnt + 1}:{end_col}{old_row_cnt}"])
+
+
+def _fetch_menu_history_live(db_id: str) -> pd.DataFrame:
+    """구글 시트 '메뉴_판매가이력' 탭 실시간 로드 (오류 시 예외 전파하여 빈/기본값 캐시 오염 방지)."""
+    if not db_id:
+        return get_default_menu_history_df()
+
+    ss = get_cached_spreadsheet(db_id)
+    existing_titles = [ws.title.strip() for ws in ss.worksheets()]
+
+    if TAB_MENU_HISTORY not in existing_titles:
+        ws = ss.add_worksheet(title=TAB_MENU_HISTORY, rows=100, cols=12)
+        default_df = get_default_menu_history_df()
+        rows_to_save = [MENU_HEADERS] + default_df.astype(str).values.tolist()
+        ws.update(values=rows_to_save, range_name="A1", value_input_option="RAW")
+        return default_df
+
+    ws = ss.worksheet(TAB_MENU_HISTORY)
+    values = ws.get_all_values()
+    if len(values) < 2:
+        default_df = get_default_menu_history_df()
+        rows_to_save = [MENU_HEADERS] + default_df.astype(str).values.tolist()
+        ws.update(values=rows_to_save, range_name="A1", value_input_option="RAW")
+        return default_df
+
+    raw_headers = [str(c).strip() for c in values[0]]
+    data = []
+    for r in values[1:]:
+        if not any(str(c).strip() for c in r):
+            continue
+        rec = {}
+        for idx, h in enumerate(MENU_HEADERS):
+            if h in raw_headers:
+                ci = raw_headers.index(h)
+                rec[h] = r[ci] if ci < len(r) else ""
+            else:
+                rec[h] = r[idx] if idx < len(r) else ""
+        data.append(rec)
+
+    df = pd.DataFrame(data, columns=MENU_HEADERS)
+    if not df.empty:
+        df["중량g"] = df["중량g"].apply(clean_int)
+        df["판매가"] = df["판매가"].apply(clean_int)
+        df["적용시작월"] = df["적용시작월"].apply(normalize_ym)
+        df["적용종료월"] = df["적용종료월"].apply(
+            lambda v: "99.12" if _clean_str(v) in ("", "-", "9999.12") else (normalize_ym(v) or "99.12")
+        )
+        df["현재적용"] = df["현재적용"].apply(_clean_bool)
+    return df
+
+
 @st.cache_data(ttl=180, show_spinner=False)
+def _load_menu_history_cached(db_id: str, cache_ver: int = 0) -> pd.DataFrame:
+    _ = cache_ver
+    return _fetch_menu_history_live(db_id)
+
+
 def load_menu_history(db_id: str) -> pd.DataFrame:
     """구글 시트 '메뉴_판매가이력' 탭 로드 (없으면 탭 자동 생성 후 기본값 반환)."""
     if not db_id:
         return get_default_menu_history_df()
-
     try:
-        gc = get_gspread_client()
-        ss = gc.open_by_key(db_id)
-        existing_titles = [ws.title.strip() for ws in ss.worksheets()]
-
-        if TAB_MENU_HISTORY not in existing_titles:
-            # 탭 자동 신설 및 기본값 시드
-            ws = ss.add_worksheet(title=TAB_MENU_HISTORY, rows=100, cols=12)
-            default_df = get_default_menu_history_df()
-            rows_to_save = [MENU_HEADERS] + default_df.astype(str).values.tolist()
-            ws.update(values=rows_to_save, range_name="A1")
-            return default_df
-
-        ws = ss.worksheet(TAB_MENU_HISTORY)
-        values = ws.get_all_values()
-        if len(values) < 2:
-            default_df = get_default_menu_history_df()
-            rows_to_save = [MENU_HEADERS] + default_df.astype(str).values.tolist()
-            ws.update(values=rows_to_save, range_name="A1")
-            return default_df
-
-        raw_headers = [str(c).strip() for c in values[0]]
-        data = []
-        for r in values[1:]:
-            if not any(str(c).strip() for c in r):
-                continue
-            rec = {}
-            for idx, h in enumerate(MENU_HEADERS):
-                if h in raw_headers:
-                    ci = raw_headers.index(h)
-                    rec[h] = r[ci] if ci < len(r) else ""
-                else:
-                    rec[h] = r[idx] if idx < len(r) else ""
-            data.append(rec)
-
-        df = pd.DataFrame(data, columns=MENU_HEADERS)
-        if not df.empty:
-            df["중량g"] = df["중량g"].apply(clean_int)
-            df["판매가"] = df["판매가"].apply(clean_int)
-            df["적용시작월"] = df["적용시작월"].apply(normalize_ym)
-            df["적용종료월"] = df["적용종료월"].apply(lambda v: "99.12" if str(v).strip() in ("", "-", "9999.12") else normalize_ym(v))
-            df["현재적용"] = df["현재적용"].astype(str).str.upper() == "TRUE"
-        return df
+        return _load_menu_history_cached(db_id, get_db_cache_version(db_id))
     except Exception as e:
         st.warning(f"메뉴_판매가이력 로드 실패 (기본값 사용): {e}")
         return get_default_menu_history_df()
+
+
+load_menu_history.clear = _load_menu_history_cached.clear
 
 
 def save_menu_history(db_id: str, df: pd.DataFrame) -> bool:
@@ -151,28 +184,33 @@ def save_menu_history(db_id: str, df: pd.DataFrame) -> bool:
     if not db_id or df is None:
         return False
     try:
-        gc = get_gspread_client()
-        ss = gc.open_by_key(db_id)
+        ss = get_cached_spreadsheet(db_id)
         existing_titles = [ws.title.strip() for ws in ss.worksheets()]
         if TAB_MENU_HISTORY not in existing_titles:
             ws = ss.add_worksheet(title=TAB_MENU_HISTORY, rows=max(100, len(df) + 20), cols=12)
         else:
             ws = ss.worksheet(TAB_MENU_HISTORY)
 
-        df_save = df.copy()
-        for col in MENU_HEADERS:
-            if col not in df_save.columns:
-                df_save[col] = ""
-        df_save = df_save[MENU_HEADERS]
+        out_rows = [MENU_HEADERS]
+        for _, r in df.iterrows():
+            m_id = _clean_str(r.get("메뉴ID", ""))
+            m_nm = _clean_str(r.get("메뉴명", ""))
+            if not m_id and not m_nm:
+                continue
+            cat = _clean_str(r.get("카테고리", "")) or "구이"
+            part = _clean_str(r.get("매칭부위", "")) or "-"
+            w_g = int(clean_int(r.get("중량g", 0)))
+            price = int(clean_int(r.get("판매가", 0)))
+            s_ym = normalize_ym(r.get("적용시작월", "")) or "24.01"
+            raw_end = _clean_str(r.get("적용종료월", ""))
+            e_ym = "99.12" if raw_end in ("", "-", "9999.12") else (normalize_ym(raw_end) or "99.12")
+            is_cur = "TRUE" if _clean_bool(r.get("현재적용", False)) else "FALSE"
+            memo = _clean_str(r.get("메모", ""))
+            out_rows.append([m_id, cat, m_nm, part, w_g, price, s_ym, e_ym, is_cur, memo])
 
-        df_save["현재적용"] = df_save["현재적용"].apply(lambda v: "TRUE" if bool(v) else "FALSE")
-        df_save["적용시작월"] = df_save["적용시작월"].apply(normalize_ym)
-        df_save["적용종료월"] = df_save["적용종료월"].apply(lambda v: "99.12" if str(v).strip() in ("", "-", "9999.12") else normalize_ym(v))
-
-        out_rows = [MENU_HEADERS] + df_save.astype(str).values.tolist()
-        ws.clear()
-        ws.update(values=out_rows, range_name="A1")
-        load_menu_history.clear()
+        _safe_write_menu_ws(ws, out_rows)
+        _load_menu_history_cached.clear()
+        bump_db_cache_version(db_id)
         return True
     except Exception as e:
         st.error(f"메뉴_판매가이력 저장 실패: {e}")
@@ -355,10 +393,10 @@ def resolve_menu_cut_grams(
     nk = _norm_key(raw_name)
     recipes = set_recipes or DEFAULT_SET_RECIPES
 
-    # 1) 세트 메뉴 우선 매칭 (사용자 등록 세트명 및 별칭)
+    # 1) 세트 메뉴 우선 매칭 (사용자 등록 세트명 및 별칭 — 단품이 세트명의 부분문자열로 오매칭되지 않도록 역방향 제외)
     for set_nm, cut_grams in recipes.items():
         snk = _norm_key(set_nm)
-        if snk and (nk == snk or snk in nk or nk in snk):
+        if snk and (nk == snk or (len(snk) >= 4 and snk in nk)):
             return "세트", dict(cut_grams)
 
     for alias_k, canonical_set in _SET_NAME_ALIASES.items():
@@ -413,46 +451,60 @@ def resolve_menu_cut_grams(
     return "비고기", {}
 
 
-@st.cache_data(ttl=120, show_spinner=False)
-def load_menu_sales(db_id: str) -> pd.DataFrame:
-    """구글 시트 '월별_메뉴판매량' 탭에서 전체 월별 메뉴 판매 수량·매출액을 로드합니다."""
+def _fetch_menu_sales_live(db_id: str) -> pd.DataFrame:
+    """구글 시트 '월별_메뉴판매량' 실시간 로드 (API 오류 시 예외를 전파하여 빈 데이터 캐시/덮어쓰기 차단)."""
     empty_df = pd.DataFrame(columns=MENU_SALES_HEADERS)
     if not db_id:
         return empty_df
-    try:
-        gc = get_gspread_client()
-        ss = gc.open_by_key(db_id)
-        titles = {ws.title.strip() for ws in ss.worksheets()}
-        if TAB_MENU_SALES not in titles:
-            return empty_df
-        ws = ss.worksheet(TAB_MENU_SALES)
-        vals = ws.get_all_values()
-        if len(vals) <= 1:
-            return empty_df
-
-        raw_hdr = [str(c).strip() for c in vals[0]]
-        idx_map = {h: i for i, h in enumerate(raw_hdr)}
-        recs = []
-        for r in vals[1:]:
-            if not any(str(x).strip() for x in r):
-                continue
-            rec = {}
-            for h in MENU_SALES_HEADERS:
-                ci = idx_map.get(h)
-                rec[h] = str(r[ci]).strip() if (ci is not None and ci < len(r)) else ""
-            recs.append(rec)
-        if not recs:
-            return empty_df
-
-        df = pd.DataFrame(recs, columns=MENU_SALES_HEADERS)
-        df["정산월"] = df["정산월"].apply(normalize_ym)
-        df["메뉴명"] = df["메뉴명"].astype(str).str.strip()
-        df["판매수량"] = df["판매수량"].apply(clean_int)
-        df["매출액"] = df["매출액"].apply(clean_int)
-        df = df[(df["정산월"] != "") & (df["메뉴명"] != "")].reset_index(drop=True)
-        return df
-    except Exception:
+    ss = get_cached_spreadsheet(db_id)
+    titles = {ws.title.strip() for ws in ss.worksheets()}
+    if TAB_MENU_SALES not in titles:
         return empty_df
+    ws = ss.worksheet(TAB_MENU_SALES)
+    vals = ws.get_all_values()
+    if len(vals) <= 1:
+        return empty_df
+
+    raw_hdr = [str(c).strip() for c in vals[0]]
+    idx_map = {h: i for i, h in enumerate(raw_hdr)}
+    recs = []
+    for r in vals[1:]:
+        if not any(str(x).strip() for x in r):
+            continue
+        rec = {}
+        for h in MENU_SALES_HEADERS:
+            ci = idx_map.get(h)
+            rec[h] = _clean_str(r[ci]) if (ci is not None and ci < len(r)) else ""
+        recs.append(rec)
+    if not recs:
+        return empty_df
+
+    df = pd.DataFrame(recs, columns=MENU_SALES_HEADERS)
+    df["정산월"] = df["정산월"].apply(normalize_ym)
+    df["메뉴명"] = df["메뉴명"].apply(_clean_str)
+    df["판매수량"] = df["판매수량"].apply(clean_int)
+    df["매출액"] = df["매출액"].apply(clean_int)
+    df = df[(df["정산월"] != "") & (df["메뉴명"] != "")].reset_index(drop=True)
+    return df
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def _load_menu_sales_cached(db_id: str, cache_ver: int = 0) -> pd.DataFrame:
+    _ = cache_ver
+    return _fetch_menu_sales_live(db_id)
+
+
+def load_menu_sales(db_id: str) -> pd.DataFrame:
+    """구글 시트 '월별_메뉴판매량' 탭에서 전체 월별 메뉴 판매 수량·매출액을 로드합니다."""
+    if not db_id:
+        return pd.DataFrame(columns=MENU_SALES_HEADERS)
+    try:
+        return _load_menu_sales_cached(db_id, get_db_cache_version(db_id))
+    except Exception:
+        return pd.DataFrame(columns=MENU_SALES_HEADERS)
+
+
+load_menu_sales.clear = _load_menu_sales_cached.clear
 
 
 def upsert_month_menu_sales(
@@ -465,27 +517,29 @@ def upsert_month_menu_sales(
     if not db_id:
         return 0
     norm_ym = normalize_ym(ym)
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    if not norm_ym:
+        return 0
+    ss = get_cached_spreadsheet(db_id)
     titles = {ws.title.strip() for ws in ss.worksheets()}
     if TAB_MENU_SALES in titles:
         ws = ss.worksheet(TAB_MENU_SALES)
     else:
         ws = ss.add_worksheet(title=TAB_MENU_SALES, rows=400, cols=10)
 
-    existing = load_menu_sales(db_id)
+    # 반드시 캐시가 아닌 실시간 시트 원본을 읽어 타 정산월 유실 방지
+    existing = _fetch_menu_sales_live(db_id)
     kept = existing[existing["정산월"] != norm_ym].copy() if not existing.empty else pd.DataFrame(columns=MENU_SALES_HEADERS)
 
     new_rows = []
     if df_month is not None and not df_month.empty:
         for _, r in df_month.iterrows():
-            nm = str(r.get("메뉴명", "")).strip()
+            nm = _clean_str(r.get("메뉴명", ""))
             qty = clean_int(r.get("판매수량", 0))
             rev = clean_int(r.get("매출액", 0))
             if not nm or (qty <= 0 and rev <= 0):
                 continue
-            src = str(r.get("출처", "")).strip() or default_source
-            memo = str(r.get("메모", "")).strip()
+            src = _clean_str(r.get("출처", "")) or default_source
+            memo = _clean_str(r.get("메모", ""))
             new_rows.append(
                 {
                     "정산월": norm_ym,
@@ -506,18 +560,18 @@ def upsert_month_menu_sales(
     for _, r in merged.iterrows():
         out_rows.append(
             [
-                str(r["정산월"]),
-                str(r["메뉴명"]),
+                _clean_str(r["정산월"]),
+                _clean_str(r["메뉴명"]),
                 int(clean_int(r["판매수량"])),
                 int(clean_int(r["매출액"])),
-                str(r["출처"]),
-                str(r["메모"]),
+                _clean_str(r["출처"]),
+                _clean_str(r["메모"]),
             ]
         )
 
-    ws.clear()
-    ws.update(range_name="A1", values=out_rows, value_input_option="RAW")
-    load_menu_sales.clear()
+    _safe_write_menu_ws(ws, out_rows)
+    _load_menu_sales_cached.clear()
+    bump_db_cache_version(db_id)
     return len(new_rows)
 
 
@@ -537,38 +591,78 @@ def parse_okpos_menu_sales_file(
     """
     ext = (filename or "").lower().rsplit(".", 1)[-1] if "." in (filename or "") else ""
     raw_df = None
-    try:
-        if ext == "csv":
+    last_err = None
+    if ext == "csv":
+        for enc in ("utf-8-sig", "cp949", "euc-kr", "utf-8"):
+            try:
+                raw_df = pd.read_csv(io.BytesIO(file_bytes), header=None, encoding=enc)
+                break
+            except Exception as e:
+                last_err = e
+    else:
+        try:
+            raw_df = pd.read_excel(io.BytesIO(file_bytes), header=None)
+        except Exception as e:
+            last_err = e
+            # 한국 POS(.xls) 특유의 HTML 테이블 또는 탭 구분 텍스트(TSV) 폴백
             for enc in ("utf-8-sig", "cp949", "euc-kr", "utf-8"):
                 try:
-                    raw_df = pd.read_csv(io.BytesIO(file_bytes), header=None, encoding=enc)
-                    break
+                    tables = pd.read_html(io.BytesIO(file_bytes), header=None, encoding=enc)
+                    if tables:
+                        raw_df = max(tables, key=lambda t: t.shape[0] * t.shape[1])
+                        break
                 except Exception:
-                    continue
-        else:
-            raw_df = pd.read_excel(io.BytesIO(file_bytes), header=None)
-    except Exception as e:
-        return pd.DataFrame(), f"파일을 읽지 못했습니다: {e}"
+                    pass
+                try:
+                    cand = pd.read_csv(io.BytesIO(file_bytes), sep="\t", header=None, encoding=enc)
+                    if cand is not None and cand.shape[1] >= 2:
+                        raw_df = cand
+                        break
+                except Exception:
+                    pass
 
-    if raw_df is None or raw_df.empty:
+    if raw_df is None:
+        return pd.DataFrame(), f"파일을 읽지 못했습니다: {last_err}"
+    if raw_df.empty:
         return pd.DataFrame(), "파일에 데이터가 없습니다."
 
-    # 헤더 행 탐색 (상단 25행 이내)
+    # 헤더 행 탐색 (상단 25행 이내 · 우선순위 키워드 순 매칭으로 '상품분류'/'할인수량' 오매칭 차단)
     name_kws = ("상품명", "메뉴명", "품목명", "품명", "상품")
-    qty_kws = ("판매수량", "수량", "주문수량", "건수", "판매건수")
-    rev_kws = ("실매출", "실매출액", "순매출", "매출액", "총매출", "판매금액", "결제금액", "금액")
+    name_excl = ("코드", "분류", "바코드", "상품권", "그룹")
+    qty_kws = ("판매수량", "주문수량", "판매건수", "수량", "건수")
+    qty_excl = ("취소", "할인", "반품", "서비스", "객수", "단가", "비율", "구성비")
+    rev_kws = ("실매출액", "실매출", "순매출", "매출액", "총매출", "판매금액", "결제금액", "금액")
+    rev_excl = ("할인", "취소", "반품", "단가", "비율", "점유", "구성비", "부가세", "세액")
 
     hdr_row = None
     col_name = col_qty = col_rev = None
     max_scan = min(25, len(raw_df))
     for r_idx in range(max_scan):
-        cells = [re.sub(r"\s+", "", str(v or "")) for v in raw_df.iloc[r_idx].tolist()]
-        n_idx = next((i for i, c in enumerate(cells) if any(k in c for k in name_kws) and "코드" not in c), None)
-        q_idx = next((i for i, c in enumerate(cells) if any(k in c for k in qty_kws) and "취소" not in c), None)
+        cells = [re.sub(r"\s+", "", _clean_str(v)) for v in raw_df.iloc[r_idx].tolist()]
+        n_idx = None
+        for kw in name_kws:
+            n_idx = next((i for i, c in enumerate(cells) if kw in c and not any(ex in c for ex in name_excl)), None)
+            if n_idx is not None:
+                break
+        q_idx = None
+        for kw in qty_kws:
+            q_idx = next(
+                (i for i, c in enumerate(cells) if i != n_idx and kw in c and not any(ex in c for ex in qty_excl)),
+                None,
+            )
+            if q_idx is not None:
+                break
         if n_idx is not None and q_idx is not None:
             r_idx_col = None
             for kw in rev_kws:
-                r_idx_col = next((i for i, c in enumerate(cells) if kw in c and "할인" not in c and "취소" not in c), None)
+                r_idx_col = next(
+                    (
+                        i
+                        for i, c in enumerate(cells)
+                        if i not in (n_idx, q_idx) and kw in c and not any(ex in c for ex in rev_excl)
+                    ),
+                    None,
+                )
                 if r_idx_col is not None:
                     break
             hdr_row = r_idx
@@ -855,6 +949,10 @@ def build_period_meat_loss_analysis(
     matched_rev = 0.0
     matched_loss_won = 0
     matched_parts_cnt = 0
+    cost_matched_buy_won = 0.0
+    cost_matched_rev = 0.0
+    cost_matched_loss_won = 0
+    cost_matched_cnt = 0
     unmatched_sold_parts: list[str] = []
     unmatched_buy_parts: list[str] = []
 
@@ -939,6 +1037,11 @@ def build_period_meat_loss_analysis(
             matched_rev += est_rev
             matched_loss_won += (loss_won or 0)
             matched_parts_cnt += 1
+            if buy_won > 0:
+                cost_matched_buy_won += buy_won
+                cost_matched_rev += est_rev
+                cost_matched_loss_won += (loss_won or 0)
+                cost_matched_cnt += 1
 
         rows.append(
             {
@@ -973,7 +1076,7 @@ def build_period_meat_loss_analysis(
         else:
             df_out["판매비중(%)"] = 0.0
 
-    # 전체 합계 지표 (매입·판매 모두 존재하는 일치 부위 기준 → 미입력 부위 왜곡 차단)
+    # 전체 합계 지표 (매입·판매 모두 존재하는 일치 부위 기준 → 미입력/단가0원 부위 왜곡 차단)
     overall_loss = (
         round(((matched_buy_kg - matched_sold_kg) / matched_buy_kg) * 100.0, 1)
         if (matched_buy_kg > 0 and matched_sold_kg > 0)
@@ -981,18 +1084,18 @@ def build_period_meat_loss_analysis(
     )
     overall_yield = round(100.0 - overall_loss, 1) if overall_loss is not None else None
     overall_actual_cost = (
-        round((matched_buy_won / matched_rev) * 100.0, 1)
-        if (matched_buy_won > 0 and matched_rev > 0)
+        round((cost_matched_buy_won / cost_matched_rev) * 100.0, 1)
+        if (cost_matched_buy_won > 0 and cost_matched_rev > 0)
         else None
     )
     overall_rev_loss = (
-        round((matched_loss_won / matched_rev) * 100.0, 1)
-        if (matched_buy_won > 0 and matched_rev > 0)
+        round((cost_matched_loss_won / cost_matched_rev) * 100.0, 1)
+        if (cost_matched_buy_won > 0 and cost_matched_rev > 0)
         else None
     )
     overall_pure_cost = (
-        round(((matched_buy_won - matched_loss_won) / matched_rev) * 100.0, 1)
-        if (matched_buy_won > 0 and matched_rev > 0)
+        round(((cost_matched_buy_won - cost_matched_loss_won) / cost_matched_rev) * 100.0, 1)
+        if (cost_matched_buy_won > 0 and cost_matched_rev > 0)
         else None
     )
 
@@ -1029,7 +1132,7 @@ def build_period_meat_loss_analysis(
         "matched_buy_won": int(round(matched_buy_won)),
         "matched_sold_kg": round(matched_sold_kg, 1),
         "matched_rev": int(round(matched_rev)),
-        "overall_loss_won": int(matched_loss_won) if matched_parts_cnt > 0 else None,
+        "overall_loss_won": int(cost_matched_loss_won) if cost_matched_cnt > 0 else None,
         "overall_rev_loss_pct": overall_rev_loss,
         "overall_pure_cost_pct": overall_pure_cost,
         "unmatched_sold_parts": unmatched_sold_parts,

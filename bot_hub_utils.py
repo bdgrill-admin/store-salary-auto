@@ -22,7 +22,7 @@ import uuid
 import pandas as pd
 import streamlit as st
 
-from store_registry import get_gspread_client
+from store_registry import get_cached_spreadsheet, col_index_to_letter
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
 
@@ -401,6 +401,17 @@ def get_default_bots_df() -> pd.DataFrame:
 # =========================================================================
 # 3. 구글 시트 일괄 로더 (API 1회 batch_get + 20초 캐시)
 # =========================================================================
+def _safe_write_bot_ws(ws, rows: list[list]) -> None:
+    """ws.clear() 없이 새 데이터를 A1부터 덮어쓴 뒤 잔여 행만 비웁니다."""
+    old_row_cnt = len(ws.get_all_values())
+    max_cols = max((len(r) for r in rows), default=1)
+    ws.update(range_name="A1", values=rows, value_input_option="RAW")
+    new_row_cnt = len(rows)
+    if old_row_cnt > new_row_cnt:
+        end_col = col_index_to_letter(max(max_cols, ws.col_count))
+        ws.batch_clear([f"A{new_row_cnt + 1}:{end_col}{old_row_cnt}"])
+
+
 @st.cache_data(ttl=20, show_spinner=False)
 def load_bot_hub_bundle(db_id: str, auto_seed: bool = True) -> dict:
     """봇_관제상태 · 봇_명령큐 · 봇_실행로그 3개 탭을 단일 batch_get으로 로드합니다."""
@@ -413,8 +424,7 @@ def load_bot_hub_bundle(db_id: str, auto_seed: bool = True) -> dict:
             "seeded": False,
         }
 
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    ss = get_cached_spreadsheet(db_id)
     existing_titles = {ws.title.strip() for ws in ss.worksheets()}
     _ensure_tabs_exist(ss, existing_titles)
 
@@ -580,8 +590,7 @@ def append_bot_log(
     try:
         ss = _ss
         if ss is None:
-            gc = get_gspread_client()
-            ss = gc.open_by_key(db_id)
+            ss = get_cached_spreadsheet(db_id)
             existing_titles = {ws.title.strip() for ws in ss.worksheets()}
             _ensure_tabs_exist(ss, existing_titles)
         ws = ss.worksheet(TAB_BOT_LOGS)
@@ -616,8 +625,7 @@ def toggle_bot_enabled(
     if not db_id or not bot_id:
         return False, "유효한 매장 DB 또는 봇 ID가 없습니다."
 
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    ss = get_cached_spreadsheet(db_id)
     ws = ss.worksheet(TAB_BOT_REGISTRY)
     col_a = ws.col_values(1)
 
@@ -677,13 +685,12 @@ def enqueue_bot_command(
     """
     ss = _ss
     if ss is None:
-        gc = get_gspread_client()
-        ss = gc.open_by_key(db_id)
+        ss = get_cached_spreadsheet(db_id)
         existing_titles = {ws.title.strip() for ws in ss.worksheets()}
         _ensure_tabs_exist(ss, existing_titles)
     ws = ss.worksheet(TAB_BOT_COMMANDS)
 
-    # 동일 대기 명령 중복 방지 (문자 발송은 거래처/내용 파라미터까지 동일할 때만 중복 차단)
+    # 동일 대기 명령 중복 방지 (대상·명령·파라미터가 모두 동일할 때만 중복 차단)
     norm_params = str(params).strip()
     cur_vals = ws.get("A:G")
     for row in cur_vals[1:]:
@@ -693,7 +700,7 @@ def enqueue_bot_command(
         r_params = row[4].strip() if len(row) > 4 else ""
         r_status = row[6].strip() if len(row) > 6 else ""
         if r_target == target_bot_id and r_cmd == command_type and r_status == "대기":
-            if command_type in ("SEND_VENDOR_SMS", "SEND_WAITING_SMS") and r_params != norm_params:
+            if r_params != norm_params:
                 continue
             return r_id, True
 
@@ -735,8 +742,7 @@ def cancel_pending_command(db_id: str, cmd_id: str, requester: str = "대표님(
     """아직 미니 PC가 가져가지 않은 '대기' 명령을 취소합니다."""
     if not db_id or not cmd_id:
         return False
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    ss = get_cached_spreadsheet(db_id)
     ws = ss.worksheet(TAB_BOT_COMMANDS)
     vals = ws.get("A:G")
     for idx, row in enumerate(vals[1:], start=2):
@@ -759,8 +765,7 @@ def prune_completed_commands(db_id: str, keep_recent: int = 30) -> int:
     """완료·실패·취소된 오래된 명령 이력을 정리하고 최근 항목과 진행 중 명령만 남깁니다."""
     if not db_id:
         return 0
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    ss = get_cached_spreadsheet(db_id)
     ws = ss.worksheet(TAB_BOT_COMMANDS)
     vals = ws.get_all_values()
     if len(vals) <= 1:
@@ -779,8 +784,7 @@ def prune_completed_commands(db_id: str, keep_recent: int = 30) -> int:
 
     removed_cnt = len(finished) - keep_recent
     kept = finished[-keep_recent:] + active
-    ws.clear()
-    ws.update(range_name="A1", values=[BOT_COMMAND_HEADERS] + kept, value_input_option="RAW")
+    _safe_write_bot_ws(ws, [BOT_COMMAND_HEADERS] + kept)
     load_bot_hub_bundle.clear()
     return removed_cnt
 
@@ -791,8 +795,7 @@ def save_bot_catalog_config(db_id: str, edited_df: pd.DataFrame) -> int:
     저장 직전 시트의 최신 런타임 상태(실행상태·마지막실행·마지막결과·최근메시지·현재버전·PID_호스트)를
     다시 읽어 병합하므로, 미니 PC 에이전트의 상태 기록을 덮어쓰지 않습니다.
     """
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    ss = get_cached_spreadsheet(db_id)
     existing_titles = {ws.title.strip() for ws in ss.worksheets()}
     _ensure_tabs_exist(ss, existing_titles)
     ws = ss.worksheet(TAB_BOT_REGISTRY)
@@ -867,8 +870,7 @@ def save_bot_catalog_config(db_id: str, edited_df: pd.DataFrame) -> int:
             ]
         )
 
-    ws.clear()
-    ws.update(range_name="A1", values=rows, value_input_option="RAW")
+    _safe_write_bot_ws(ws, rows)
     load_bot_hub_bundle.clear()
     return len(rows) - 1
 

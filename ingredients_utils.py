@@ -18,7 +18,12 @@ from urllib.parse import quote
 import pandas as pd
 import streamlit as st
 
-from store_registry import get_gspread_client
+from store_registry import (
+    get_cached_spreadsheet,
+    get_db_cache_version,
+    bump_db_cache_version,
+    col_index_to_letter,
+)
 from settlement_utils import (
     TAB_ENTRIES,
     ENTRIES_HEADERS,
@@ -227,6 +232,13 @@ def _normalize_orders_df(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def _clean_qty(val):
+    fv = clean_float(val)
+    if abs(fv - round(fv)) < 1e-6:
+        return int(round(fv))
+    return round(fv, 2)
+
+
 def _normalize_ledger_df(df: pd.DataFrame) -> pd.DataFrame:
     if df is None or df.empty:
         return pd.DataFrame(columns=LEDGER_HEADERS)
@@ -236,8 +248,9 @@ def _normalize_ledger_df(df: pd.DataFrame) -> pd.DataFrame:
             out[c] = ""
     out = out[LEDGER_HEADERS].copy()
     for c in ["정산월", "거래처", "매입일자", "전표번호", "구분", "원장품목명", "규격", "품목코드"]:
-        out[c] = out[c].fillna("").astype(str).str.strip()
-    for c in ["수량", "단가", "금액"]:
+        out[c] = out[c].fillna("").astype(str).str.strip().replace({"nan": "", "None": ""})
+    out["수량"] = out["수량"].apply(_clean_qty)
+    for c in ["단가", "금액"]:
         out[c] = out[c].apply(clean_int)
     out = out[out["매입일자"] != ""].reset_index(drop=True)
     return out
@@ -426,9 +439,18 @@ def _join_col_text(frags: list[tuple[float, float, str]]) -> str:
 def _parse_pdf_int(frags: list[tuple[float, float, str]]) -> int:
     s = "".join(t for _, _, t in sorted(frags, key=lambda it: (-round(it[1], 1), it[0])))
     s = s.replace(",", "").replace(" ", "").strip()
-    if not s or not re.match(r"^-?\d+$", s):
+    if not s or not re.match(r"^-?\d+(?:\.\d+)?$", s):
         return 0
-    return int(s)
+    return int(round(float(s)))
+
+
+def _parse_pdf_qty(frags: list[tuple[float, float, str]]):
+    s = "".join(t for _, _, t in sorted(frags, key=lambda it: (-round(it[1], 1), it[0])))
+    s = s.replace(",", "").replace(" ", "").strip()
+    if not s or not re.match(r"^-?\d+(?:\.\d+)?$", s):
+        return 0
+    fv = float(s)
+    return int(round(fv)) if abs(fv - round(fv)) < 1e-6 else round(fv, 2)
 
 
 def parse_haedamsun_pdf(pdf_bytes: bytes, supplier: str = DEFAULT_SUPPLIER) -> dict:
@@ -519,7 +541,7 @@ def parse_haedamsun_pdf(pdf_bytes: bytes, supplier: str = DEFAULT_SUPPLIER) -> d
                     "구분": _join_col_text(cols["gubun"]),
                     "원장품목명": _join_col_text(cols["name"]),
                     "규격": _join_col_text(cols["unit"]),
-                    "수량": _parse_pdf_int(cols["qty"]),
+                    "수량": _parse_pdf_qty(cols["qty"]),
                     "단가": _parse_pdf_int(cols["price"]),
                     "금액": _parse_pdf_int(cols["amt"]),
                     "품목코드": "",
@@ -825,47 +847,83 @@ def _ensure_tab(ss, tab_name: str, headers: list[str], rows: int = 2000):
     return ws
 
 
+def _safe_write_ws_rows(ws, rows: list[list], min_cols: int = 1):
+    """ws.clear() 선행 삭제 없이 A1 덮어쓰기 후 하단 잔여 행만 안전하게 비웁니다."""
+    prev_len = 0
+    prev_cols = 0
+    try:
+        old_vals = ws.get_all_values()
+        prev_len = len(old_vals)
+        prev_cols = max([len(r) for r in old_vals], default=0)
+    except Exception:
+        prev_len = 0
+    ws.update(range_name="A1", values=rows, value_input_option="RAW")
+    new_len = len(rows)
+    col_cnt = max([min_cols] + [len(r) for r in rows]) if rows else min_cols
+    if prev_len > new_len:
+        end_col = col_index_to_letter(max(col_cnt, prev_cols))
+        ws.batch_clear([f"A{new_len + 1}:{end_col}{prev_len}"])
+
+
 @st.cache_data(ttl=120, show_spinner=False)
-def load_ingredients_bundle(db_id: str) -> dict:
-    """식자재 마스터 · 발주내역 · 원장히스토리 3개 탭을 한 번에 로드합니다."""
-    if not db_id:
-        return {
-            "master": get_default_master_df(),
-            "orders": pd.DataFrame(columns=ORDER_HEADERS),
-            "ledger": pd.DataFrame(columns=LEDGER_HEADERS),
-        }
+def _load_ingredients_bundle_cached(db_id: str, cache_ver: int = 0) -> dict:
+    _ = cache_ver
+    ss = get_cached_spreadsheet(db_id)
+    title_map = {ws.title.strip(): ws.title for ws in ss.worksheets()}
+    target_defs = [
+        (TAB_ING_MASTER, MASTER_HEADERS, "master"),
+        (TAB_ING_ORDERS, ORDER_HEADERS, "orders"),
+        (TAB_ING_LEDGER, LEDGER_HEADERS, "ledger"),
+    ]
+    ranges = []
+    present = []
+    for t_nm, hdrs, key in target_defs:
+        if t_nm in title_map:
+            ranges.append(f"'{title_map[t_nm]}'!A:Z")
+            present.append((t_nm, hdrs, key))
+        else:
+            _ensure_tab(ss, t_nm, hdrs)
 
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    raw_map = {}
+    if ranges:
+        res = ss.values_batch_get(ranges)
+        for (_, hdrs, key), vr in zip(present, res.get("valueRanges", [])):
+            vals = vr.get("values", [])
+            if len(vals) > 1:
+                hdr = vals[0]
+                w = len(hdr)
+                padded = [r + [""] * (w - len(r)) if len(r) < w else r[:w] for r in vals[1:]]
+                raw_map[key] = pd.DataFrame(padded, columns=hdr)
 
-    def _read_tab(tab_name: str, headers: list[str]) -> pd.DataFrame:
-        ws = _ensure_tab(ss, tab_name, headers)
-        vals = ws.get_all_values()
-        if len(vals) <= 1:
-            return pd.DataFrame(columns=headers)
-        hdr = vals[0]
-        data = vals[1:]
-        # 길이 맞추기
-        w = len(hdr)
-        padded = [r + [""] * (w - len(r)) if len(r) < w else r[:w] for r in data]
-        return pd.DataFrame(padded, columns=hdr)
-
-    df_master = _normalize_master_df(_read_tab(TAB_ING_MASTER, MASTER_HEADERS))
+    df_master = _normalize_master_df(raw_map.get("master", pd.DataFrame(columns=MASTER_HEADERS)))
     if df_master.empty:
-        # 최초 접속 시 해담썬 1년 데이터 기반 기본 마스터 자동 시드!
         df_master = get_default_master_df()
         try:
             _write_master_raw(ss, df_master)
         except Exception:
             pass
 
-    df_orders = _normalize_orders_df(_read_tab(TAB_ING_ORDERS, ORDER_HEADERS))
-    df_ledger = _normalize_ledger_df(_read_tab(TAB_ING_LEDGER, LEDGER_HEADERS))
+    df_orders = _normalize_orders_df(raw_map.get("orders", pd.DataFrame(columns=ORDER_HEADERS)))
+    df_ledger = _normalize_ledger_df(raw_map.get("ledger", pd.DataFrame(columns=LEDGER_HEADERS)))
     return {
         "master": df_master,
         "orders": df_orders,
         "ledger": df_ledger,
     }
+
+
+def load_ingredients_bundle(db_id: str) -> dict:
+    """식자재 마스터 · 발주내역 · 원장히스토리 3개 탭을 1회 배치 호출로 로드합니다."""
+    if not db_id:
+        return {
+            "master": get_default_master_df(),
+            "orders": pd.DataFrame(columns=ORDER_HEADERS),
+            "ledger": pd.DataFrame(columns=LEDGER_HEADERS),
+        }
+    return _load_ingredients_bundle_cached(db_id, cache_ver=get_db_cache_version(db_id))
+
+
+load_ingredients_bundle.clear = _load_ingredients_bundle_cached.clear
 
 
 def _write_master_raw(ss, df_master: pd.DataFrame):
@@ -889,15 +947,14 @@ def _write_master_raw(ss, df_master: pd.DataFrame):
             str(r["메모"]),
             "TRUE" if bool(r["사용여부"]) else "FALSE",
         ])
-    ws.clear()
-    ws.update(range_name="A1", values=rows, value_input_option="RAW")
+    _safe_write_ws_rows(ws, rows, min_cols=len(MASTER_HEADERS))
 
 
 def save_master_df(db_id: str, df_master: pd.DataFrame):
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    ss = get_cached_spreadsheet(db_id)
     _write_master_raw(ss, df_master)
-    load_ingredients_bundle.clear()
+    _load_ingredients_bundle_cached.clear()
+    bump_db_cache_version(db_id)
 
 
 def append_order_rows(
@@ -914,8 +971,7 @@ def append_order_rows(
     발주 품목 리스트를 식자재_발주내역 시트에 저장하고,
     마스터의 최근발주일을 입고예정일 기준으로 자동 갱신합니다.
     """
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    ss = get_cached_spreadsheet(db_id)
     ws = _ensure_tab(ss, TAB_ING_ORDERS, ORDER_HEADERS, rows=3000)
 
     now_ts = kst_now_str()
@@ -976,13 +1032,13 @@ def append_order_rows(
             _write_master_raw(ss, m_copy)
 
     load_ingredients_bundle.clear()
+    bump_db_cache_version(db_id)
     return order_id, total_exp
 
 
 def update_order_receiving(db_id: str, edited_orders_df: pd.DataFrame):
-    """입고 검수 결과(입고상태 · 실입고수량 · 비고)를 식자재_발주내역 시트에 일괄 반영합니다."""
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    """입고 검수 결과(입고상태 · 실입고수량 · 비고)를 식자재_발주내역 시트에 안전하게 반영합니다."""
+    ss = get_cached_spreadsheet(db_id)
     ws = _ensure_tab(ss, TAB_ING_ORDERS, ORDER_HEADERS, rows=3000)
 
     norm = _normalize_orders_df(edited_orders_df)
@@ -1006,9 +1062,9 @@ def update_order_receiving(db_id: str, edited_orders_df: pd.DataFrame):
             str(r["비고"]),
             str(r["등록시각"]),
         ])
-    ws.clear()
-    ws.update(range_name="A1", values=rows, value_input_option="RAW")
+    _safe_write_ws_rows(ws, rows, min_cols=len(ORDER_HEADERS))
     load_ingredients_bundle.clear()
+    bump_db_cache_version(db_id)
 
 
 def delete_order_rows(
@@ -1052,10 +1108,10 @@ def delete_order_rows(
             changed = True
 
     if changed:
-        gc = get_gspread_client()
-        ss = gc.open_by_key(db_id)
+        ss = get_cached_spreadsheet(db_id)
         _write_master_raw(ss, m_copy)
         load_ingredients_bundle.clear()
+        bump_db_cache_version(db_id)
 
 
 def upsert_ledger_rows(
@@ -1065,19 +1121,19 @@ def upsert_ledger_rows(
     supplier: str = DEFAULT_SUPPLIER,
 ) -> dict:
     """
-    업로드된 원장 PDF 기간([min_date, max_date]) 데이터를 중복 없이 교체 저장하고,
+    업로드된 원장 PDF 기간([min_date, max_date]) 데이터를 중복 없이 안전 교체 저장하고,
     식자재_품목마스터의 최근단가 · 직전단가 · 최근발주일 · 평균주기일 · 연간발주횟수를 자동 갱신합니다.
     """
     if new_ledger_df is None or new_ledger_df.empty:
         return {"saved_rows": 0, "updated_skus": 0}
 
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    ss = get_cached_spreadsheet(db_id)
 
     matched_new = match_ledger_to_master(new_ledger_df, master_df)
     new_clean = _normalize_ledger_df(matched_new[LEDGER_HEADERS])
     min_d = new_clean["매입일자"].min()
     max_d = new_clean["매입일자"].max()
+    sup_aliases = {"해담썬", "식자재"} if supplier in ("해담썬", "식자재") else {supplier}
 
     ws = _ensure_tab(ss, TAB_ING_LEDGER, LEDGER_HEADERS, rows=max(len(new_clean) + 1000, 4000))
     existing_vals = ws.get_all_values()
@@ -1087,7 +1143,7 @@ def upsert_ledger_rows(
         padded = [r + [""] * (w - len(r)) if len(r) < w else r[:w] for r in existing_vals[1:]]
         old_df = _normalize_ledger_df(pd.DataFrame(padded, columns=hdr))
         keep_old = old_df[
-            ~((old_df["거래처"] == supplier) & (old_df["매입일자"] >= min_d) & (old_df["매입일자"] <= max_d))
+            ~(old_df["거래처"].isin(sup_aliases) & (old_df["매입일자"] >= min_d) & (old_df["매입일자"] <= max_d))
         ]
         merged_df = pd.concat([keep_old, new_clean], ignore_index=True)
     else:
@@ -1095,12 +1151,13 @@ def upsert_ledger_rows(
 
     merged_df = merged_df.sort_values(["매입일자", "전표번호"]).reset_index(drop=True)
 
-    # 시트 용량 확보 후 일괄 저장
+    # 시트 용량 확보 후 선행 clear 없이 안전 저장
     if ws.row_count < len(merged_df) + 20:
         ws.resize(rows=len(merged_df) + 200, cols=len(LEDGER_HEADERS) + 2)
 
     rows = [LEDGER_HEADERS]
     for _, r in merged_df.iterrows():
+        q_v = _clean_qty(r["수량"])
         rows.append([
             str(r["정산월"]),
             str(r["거래처"]),
@@ -1109,19 +1166,30 @@ def upsert_ledger_rows(
             str(r["구분"]),
             str(r["원장품목명"]),
             str(r["규격"]),
-            int(r["수량"]),
+            q_v,
             int(r["단가"]),
             int(r["금액"]),
             str(r["품목코드"]),
         ])
-    ws.clear()
-    ws.update(range_name="A1", values=rows, value_input_option="RAW")
+    _safe_write_ws_rows(ws, rows, min_cols=len(LEDGER_HEADERS))
+
+    # 전체 원장 누적 일수 확인 (1개월 PDF 업로드 시 1년 기준 연간발주횟수가 1달치로 축소되지 않도록 보호)
+    span_days = 0
+    try:
+        all_valid_dates = [d for d in merged_df["매입일자"].astype(str).tolist() if re.match(r"^\d{4}-\d{2}-\d{2}$", d)]
+        if len(all_valid_dates) >= 2:
+            span_days = (
+                datetime.date.fromisoformat(max(all_valid_dates)) - datetime.date.fromisoformat(min(all_valid_dates))
+            ).days
+    except Exception:
+        span_days = 0
+    is_full_year_span = span_days >= 300
 
     # 마스터 단가·주기·최근발주일 자동 동기화
     updated_skus = 0
     if master_df is not None and not master_df.empty:
-        m_copy = master_df.copy()
-        pos = merged_df[(merged_df["수량"] > 0) & (merged_df["품목코드"] != "")].copy()
+        m_copy = _normalize_master_df(master_df)
+        pos = merged_df[(merged_df["수량"].apply(clean_float) > 0) & (merged_df["품목코드"] != "")].copy()
         if not pos.empty:
             for idx, r in m_copy.iterrows():
                 code = str(r["품목코드"]).strip()
@@ -1143,17 +1211,19 @@ def upsert_ledger_rows(
                             break
                     m_copy.at[idx, "최근단가"] = last_p
                     m_copy.at[idx, "직전단가"] = prev_p
-                if len(dates) >= 2:
+                if len(dates) >= 2 and is_full_year_span:
                     intervals = [
                         (datetime.date.fromisoformat(dates[i]) - datetime.date.fromisoformat(dates[i - 1])).days
                         for i in range(1, len(dates))
                     ]
                     m_copy.at[idx, "평균주기일"] = round(sum(intervals) / len(intervals), 1)
-                m_copy.at[idx, "연간발주횟수"] = len(dates)
+                prev_freq = clean_int(r.get("연간발주횟수", 0))
+                m_copy.at[idx, "연간발주횟수"] = len(dates) if is_full_year_span else max(prev_freq, len(dates))
                 updated_skus += 1
             _write_master_raw(ss, m_copy)
 
     load_ingredients_bundle.clear()
+    bump_db_cache_version(db_id)
     return {
         "saved_rows": len(new_clean),
         "total_rows": len(merged_df),
