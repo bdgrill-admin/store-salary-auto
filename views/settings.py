@@ -533,7 +533,27 @@ elif active_section == "알림 · 발주 · 소모품":
                     f"✅ [{selected_store}] 영수증 용지 입고 완료({_rp_today.strftime('%Y-%m-%d')}) 반영 및 알림 해제 완료!",
                 )
         with rb2:
-            if not _rp_is_alert:
+            _rp_forced_on = current_cfg.get("receipt_paper_need_order", "FALSE").upper() == "TRUE"
+            if _rp_forced_on:
+                if st.button(
+                    "알림 끄기 (오클릭 취소)",
+                    width="stretch",
+                    key=f"btn_rp_force_off_{selected_store}",
+                    help="마지막 입고일과 누적 실매출은 유지한 채 수동으로 켠 알림만 끕니다.",
+                ):
+                    _still_by_rule = (_rp_last_str != "" and _rp_elapsed_d >= _rp_th_days) or (_rp_cum_val >= _rp_th_sales)
+                    _off_msg = (
+                        f"✅ [{selected_store}] 수동 알림 플래그를 껐지만, 입고 기준(경과일·누적 매출) 도달 상태라 배너는 유지됩니다."
+                        if _still_by_rule
+                        else f"✅ [{selected_store}] 수동 알림을 껐습니다. (마지막 입고일·누적 매출 유지)"
+                    )
+                    _save_partial(
+                        db_id,
+                        selected_store,
+                        {"receipt_paper_need_order": "FALSE"},
+                        _off_msg,
+                    )
+            elif not _rp_is_alert:
                 if st.button("주문 필요 알림 켜기", width="stretch", key=f"btn_rp_force_on_{selected_store}"):
                     _save_partial(
                         db_id,
@@ -542,7 +562,7 @@ elif active_section == "알림 · 발주 · 소모품":
                         "매장 출퇴근기록부 상단에 '카드 영수증 용지 주문 필요' 배너를 표시했습니다.",
                     )
             else:
-                st.caption("입고 완료 버튼 또는 텔레그램 `/용지입고`로 해제됩니다.")
+                st.caption("입고 기준 도달 알림은 입고 완료 버튼 또는 텔레그램 `/용지입고`로 해제됩니다.")
 
     with st.form(f"settings_form_notify_{selected_store}"):
         render_section_banner("텔레그램 봇 토큰 · 업무별 수신 분기", badge="알림 분기", accent="indigo")
