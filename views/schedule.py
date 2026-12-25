@@ -12,6 +12,8 @@ import streamlit as st
 from store_registry import (
     load_all_stores,
     load_store_settings,
+    get_db_cache_version,
+    bump_db_cache_version,
     dispatch_telegram_alert,
 )
 from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
@@ -28,6 +30,7 @@ from schedule_utils import (
     build_kakao_schedule_text,
     generate_schedule_png,
     normalize_time_cell,
+    _clean_text_cell,
 )
 
 APP_BASE_URL = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/"
@@ -63,12 +66,22 @@ st.markdown(
 
 STORES = load_all_stores()
 
+def _refresh_schedule_store():
+    cur_s = st.session_state.get("sched_store_sel")
+    if cur_s in STORES:
+        bump_db_cache_version(STORES[cur_s]["db_id"])
+    else:
+        for _cfg in STORES.values():
+            bump_db_cache_version(_cfg["db_id"])
+
+
 selected_store = render_page_header(
     "주간스케줄",
     list(STORES.keys()),
     store_key="sched_store_sel",
     refresh_key="sched_refresh_btn",
     header_key="page_top_hdr_sched",
+    on_refresh=_refresh_schedule_store,
 )
 
 store_cfg = STORES[selected_store]
@@ -88,7 +101,9 @@ if not render_auth_gate(
     st.stop()
 
 try:
-    active_part_names, df_fixed, df_weekly = load_schedule_bundle(store_cfg["db_id"])
+    active_part_names, df_fixed, df_weekly = load_schedule_bundle(
+        store_cfg["db_id"], cache_ver=get_db_cache_version(store_cfg["db_id"])
+    )
 except Exception as e:
     st.error(f"스케줄 시트 연결 오류: {e}")
     st.stop()
@@ -99,7 +114,7 @@ def build_fixed_template_table(active_names: list, df_fix: pd.DataFrame) -> pd.D
     fix_map = {}
     if df_fix is not None and not df_fix.empty:
         for _, r in df_fix.iterrows():
-            nm = str(r.get("이름", "")).strip()
+            nm = _clean_text_cell(r.get("이름", ""))
             if nm:
                 fix_map[nm] = r.to_dict()
 
@@ -110,17 +125,17 @@ def build_fixed_template_table(active_names: list, df_fix: pd.DataFrame) -> pd.D
         base = fix_map.get(nm, {})
         rows.append({
             "이름": nm,
-            "구분": "고정" if str(base.get("구분", "")).strip() == "고정" else "유동",
+            "구분": "고정" if _clean_text_cell(base.get("구분", "")) == "고정" else "유동",
             **{d: normalize_time_cell(base.get(d, "")) for d in DAY_NAMES},
-            "메모": str(base.get("메모", "")).strip(),
+            "메모": _clean_text_cell(base.get("메모", "")),
         })
     for nm, base in fix_map.items():
         if nm not in seen:
             rows.append({
                 "이름": nm,
-                "구분": "고정" if str(base.get("구분", "")).strip() == "고정" else "유동",
+                "구분": "고정" if _clean_text_cell(base.get("구분", "")) == "고정" else "유동",
                 **{d: normalize_time_cell(base.get(d, "")) for d in DAY_NAMES},
-                "메모": str(base.get("메모", "")).strip(),
+                "메모": _clean_text_cell(base.get("메모", "")),
             })
     return pd.DataFrame(rows, columns=FIXED_HEADERS)
 
@@ -138,9 +153,9 @@ def build_draft_schedule(
       - 'fixed_only': 고정 직원 기본 시간표만 자동 채우기
       - 'merge_requests': 고정 템플릿에 직원 요청(휴무요청 제거 + 시간 변경/유동 신청) 일괄 병합
     """
-    fix_map = {str(r["이름"]).strip(): r.to_dict() for _, r in df_fix_sync.iterrows()} if not df_fix_sync.empty else {}
-    conf_map = {str(r["이름"]).strip(): r.to_dict() for _, r in df_conf_week.iterrows()} if not df_conf_week.empty else {}
-    req_map = {str(r["이름"]).strip(): r.to_dict() for _, r in df_req_week.iterrows()} if not df_req_week.empty else {}
+    fix_map = {_clean_text_cell(r.get("이름", "")): r.to_dict() for _, r in df_fix_sync.iterrows() if _clean_text_cell(r.get("이름", ""))} if not df_fix_sync.empty else {}
+    conf_map = {_clean_text_cell(r.get("이름", "")): r.to_dict() for _, r in df_conf_week.iterrows() if _clean_text_cell(r.get("이름", ""))} if not df_conf_week.empty else {}
+    req_map = {_clean_text_cell(r.get("이름", "")): r.to_dict() for _, r in df_req_week.iterrows() if _clean_text_cell(r.get("이름", ""))} if not df_req_week.empty else {}
 
     all_names = list(active_names)
     for m in (conf_map, req_map, fix_map):
@@ -154,31 +169,25 @@ def build_draft_schedule(
         f_row = fix_map.get(nm, {})
         c_row = conf_map.get(nm, {})
         r_row = req_map.get(nm, {})
-        emp_gubun = "고정" if str(f_row.get("구분", "")).strip() == "고정" else "유동"
+        emp_gubun = "고정" if _clean_text_cell(f_row.get("구분", "")) == "고정" else "유동"
 
         row_dict = {"이름": nm, "구분": emp_gubun}
         if use_existing:
             for d in DAY_NAMES:
                 row_dict[d] = normalize_time_cell(c_row.get(d, ""))
-            row_dict["메모"] = str(c_row.get("메모", "") or r_row.get("메모", "")).strip()
+            row_dict["메모"] = _clean_text_cell(c_row.get("메모", "")) or _clean_text_cell(r_row.get("메모", ""))
         elif mode == "fixed_only":
             for d in DAY_NAMES:
                 row_dict[d] = normalize_time_cell(f_row.get(d, "")) if emp_gubun == "고정" else ""
-            row_dict["메모"] = str(f_row.get("메모", "")).strip()
+            row_dict["메모"] = _clean_text_cell(f_row.get("메모", ""))
         else:
             # merge_requests (or existing when no confirmed schedule yet)
             for d in DAY_NAMES:
                 if r_row:
-                    rv = str(r_row.get(d, "")).strip()
-                    if rv == OFF_REQUEST_TOKEN or rv in ("휴무", "-", "없음"):
-                        row_dict[d] = ""
-                    elif rv:
-                        row_dict[d] = rv
-                    else:
-                        row_dict[d] = ""
+                    row_dict[d] = normalize_time_cell(r_row.get(d, ""))
                 else:
                     row_dict[d] = normalize_time_cell(f_row.get(d, "")) if emp_gubun == "고정" else ""
-            row_dict["메모"] = str(r_row.get("메모", "") or f_row.get("메모", "")).strip()
+            row_dict["메모"] = _clean_text_cell(r_row.get("메모", "")) or _clean_text_cell(f_row.get("메모", ""))
 
         rows.append(row_dict)
 
@@ -301,15 +310,58 @@ with tab_plan:
             req_disp["수정일시"] = req_disp["수정일시"].astype(str).str.slice(5, 16)
             st.dataframe(req_disp, use_container_width=True, hide_index=True, row_height=28)
 
-    # 2) 초안 상태 관리 (버튼으로 고정 채우기 / 직원요청 병합 지원)
+    # 2) 초안 상태 관리 (버튼으로 고정 채우기 / 직원요청 병합 지원 + 신규 입사자 자동 반영)
     draft_state_key = f"sched_draft_df_{selected_store}_{week_str}"
     draft_ver_key = f"sched_draft_ver_{selected_store}_{week_str}"
+    draft_req_sig_key = f"sched_draft_req_sig_{selected_store}_{week_str}"
+    cur_req_sig = tuple(
+        sorted(
+            (
+                _clean_text_cell(r.get("이름", "")),
+                _clean_text_cell(r.get("수정일시", "")),
+            )
+            for _, r in df_req_week.iterrows()
+        )
+    ) if not df_req_week.empty else ()
+
     if draft_ver_key not in st.session_state:
         st.session_state[draft_ver_key] = 0
     if draft_state_key not in st.session_state:
         st.session_state[draft_state_key] = build_draft_schedule(
             active_part_names, df_fixed_synced, df_conf_week, df_req_week, mode="existing"
         )
+        st.session_state[draft_req_sig_key] = cur_req_sig
+    else:
+        existing_draft = st.session_state[draft_state_key]
+        existing_nms = {
+            _clean_text_cell(n)
+            for n in existing_draft["이름"].tolist()
+        } if ("이름" in existing_draft.columns and not existing_draft.empty) else set()
+        new_hires = [nm for nm in active_part_names if nm and nm not in existing_nms]
+        if new_hires:
+            fix_lookup = {
+                _clean_text_cell(r.get("이름", "")): r.to_dict()
+                for _, r in df_fixed_synced.iterrows()
+            } if not df_fixed_synced.empty else {}
+            add_rows = []
+            for nm in new_hires:
+                f_row = fix_lookup.get(nm, {})
+                emp_gubun = "고정" if _clean_text_cell(f_row.get("구분", "")) == "고정" else "유동"
+                add_rows.append({
+                    "이름": nm,
+                    "구분": emp_gubun,
+                    **{d: "" for d in DAY_NAMES},
+                    "메모": "",
+                })
+            st.session_state[draft_state_key] = pd.concat(
+                [existing_draft, pd.DataFrame(add_rows, columns=["이름", "구분", *DAY_NAMES, "메모"])],
+                ignore_index=True,
+            )
+            st.session_state[draft_ver_key] += 1
+            st.info(f"신규 등록 직원 **{', '.join(new_hires)}** 님이 초안 하단에 자동 추가되었습니다. 시간을 입력한 뒤 확정 저장하세요.")
+
+        if cur_req_sig != st.session_state.get(draft_req_sig_key, ()) and cur_req_sig:
+            st.info("새로운 직원 희망 · 휴무 요청이 도착했습니다. 위 요청 현황을 확인한 뒤 **[고정 + 직원요청 자동 병합]** 버튼을 눌러 반영하세요.")
 
     is_confirmed = not df_conf_week.empty
     render_section_banner(
@@ -333,6 +385,7 @@ with tab_plan:
             st.session_state[draft_state_key] = build_draft_schedule(
                 active_part_names, df_fixed_synced, df_conf_week, df_req_week, mode="merge_requests"
             )
+            st.session_state[draft_req_sig_key] = cur_req_sig
             st.session_state[draft_ver_key] += 1
             st.rerun()
     with act_c3:
@@ -340,6 +393,7 @@ with tab_plan:
             st.session_state[draft_state_key] = build_draft_schedule(
                 active_part_names, df_fixed_synced, df_conf_week, df_req_week, mode="existing"
             )
+            st.session_state[draft_req_sig_key] = cur_req_sig
             st.session_state[draft_ver_key] += 1
             st.rerun()
 
@@ -383,7 +437,8 @@ with tab_plan:
         with st.spinner("구글 시트 '주간스케줄' 탭에 확정 저장 중..."):
             save_confirmed_week_schedule(store_cfg["db_id"], week_str, edited_schedule)
             st.session_state[draft_state_key] = edited_schedule.copy()
-            load_schedule_bundle.clear(store_cfg["db_id"])
+            st.session_state[draft_req_sig_key] = cur_req_sig
+            load_schedule_bundle.clear()
             st.success(f"[{store_title}] {sel_week_label} 주간 스케줄이 확정 저장되었습니다.")
             st.rerun()
 
@@ -455,7 +510,7 @@ with tab_fixed:
     if st.button("고정 · 유동 스케줄 템플릿 저장하기", type="primary", use_container_width=True):
         with st.spinner("구글 시트 '주간스케줄_고정' 탭에 저장 중..."):
             save_fixed_templates(store_cfg["db_id"], edited_fixed)
-            load_schedule_bundle.clear(store_cfg["db_id"])
+            load_schedule_bundle.clear()
             st.success("고정 · 유동 스케줄 템플릿이 저장되었습니다.")
             st.rerun()
 

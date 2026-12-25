@@ -63,6 +63,49 @@ def get_cached_spreadsheet(db_id: str):
     return gc.open_by_key(str(db_id).strip())
 
 
+_KST_TZ = datetime.timezone(datetime.timedelta(hours=9))
+
+
+def kst_now() -> datetime.datetime:
+    """항상 한국 표준시(KST, UTC+9) 기준 현재 시각을 반환합니다."""
+    return datetime.datetime.now(_KST_TZ)
+
+
+def kst_today() -> datetime.date:
+    """항상 한국 표준시(KST, UTC+9) 기준 오늘 날짜를 반환합니다."""
+    return kst_now().date()
+
+
+def col_index_to_letter(col_idx: int) -> str:
+    """1-indexed 컬럼 번호를 엑셀/시트 열 문자(A, Z, AA...)로 안전하게 변환합니다."""
+    n = max(1, int(col_idx))
+    letters = []
+    while n > 0:
+        n, rem = divmod(n - 1, 26)
+        letters.append(chr(ord("A") + rem))
+    return "".join(reversed(letters))
+
+
+@st.cache_resource
+def _db_cache_versions() -> dict:
+    """지점(db_id)별 교차 페이지 캐시 무효화 버전 저장소."""
+    return {}
+
+
+def get_db_cache_version(db_id: str) -> int:
+    key = str(db_id or "").strip()
+    return int(_db_cache_versions().get(key, 0))
+
+
+def bump_db_cache_version(db_id: str) -> int:
+    """지정 매장(db_id)의 직원·계약·스케줄·근태 캐시 버전을 올려 다른 화면에도 즉시 반영합니다."""
+    key = str(db_id or "").strip()
+    store = _db_cache_versions()
+    new_ver = int(store.get(key, 0)) + 1
+    store[key] = new_ver
+    return new_ver
+
+
 def get_default_stores() -> dict:
     return {
         "분당그릴": {

@@ -9,7 +9,12 @@
 from urllib.parse import unquote
 import streamlit as st
 
-from store_registry import load_all_stores, load_store_settings, MASTER_DB_ID
+from store_registry import (
+    load_all_stores,
+    load_store_settings,
+    get_db_cache_version,
+    MASTER_DB_ID,
+)
 from ui_styles import apply_base_theme, render_section_banner
 from schedule_utils import (
     DAY_NAMES,
@@ -72,7 +77,9 @@ st.markdown(
 )
 
 try:
-    active_part_names, df_fixed, df_weekly = load_schedule_bundle(target_db_id)
+    active_part_names, df_fixed, df_weekly = load_schedule_bundle(
+        target_db_id, cache_ver=get_db_cache_version(target_db_id)
+    )
 except Exception as e:
     st.error(f"스케줄 정보를 불러오는 중 오류가 발생했습니다: {e}")
     st.stop()
@@ -143,22 +150,27 @@ with st.container(border=True):
         dt = week_dates[idx]
         is_wknd = idx >= 5
         fixed_val = normalize_time_cell(emp_fixed_row.get(d, "")) if is_fixed_emp else ""
-        prev_val = str(prev_req_row.get(d, "")).strip() if prev_req_row else ""
+        prev_val = normalize_time_cell(prev_req_row.get(d, ""), preserve_off_token=True) if prev_req_row else ""
+
+        base_presets = list(WEEKEND_TIME_PRESETS if is_wknd else WEEKDAY_TIME_PRESETS)
+        if is_fixed_emp and fixed_val:
+            # 고정 근무일이면 '❌휴무요청'을 맨 앞 옵션으로 노출해 직관적으로 선택 가능
+            presets = [OFF_REQUEST_TOKEN] + [x for x in base_presets if x != "휴무"]
+        else:
+            presets = base_presets
 
         # 초기 표시값 결정: 기존 제출값 우선 -> 없으면 고정 템플릿 -> 없으면 휴무
         if prev_req_row:
-            init_val = prev_val if prev_val else "휴무"
+            if prev_val:
+                init_val = prev_val
+            elif is_fixed_emp and fixed_val:
+                init_val = OFF_REQUEST_TOKEN
+            else:
+                init_val = "휴무"
         elif fixed_val:
             init_val = fixed_val
         else:
             init_val = "휴무"
-
-        base_presets = list(WEEKEND_TIME_PRESETS if is_wknd else WEEKDAY_TIME_PRESETS)
-        if is_fixed_emp and fixed_val:
-            # 고정 근무일이면 '❌휴무요청'을 맨 앞 옵션 중 하나로 노출해 직관적으로 선택 가능
-            presets = [OFF_REQUEST_TOKEN] + [x for x in base_presets if x != "휴무"]
-        else:
-            presets = base_presets
 
         if init_val in presets:
             def_opt_idx = presets.index(init_val)
@@ -213,7 +225,7 @@ with st.container(border=True):
     if st.button("다음 주 희망 스케줄 제출하기", type="primary", use_container_width=True):
         with st.spinner("매니저에게 스케줄 요청을 저장하는 중..."):
             upsert_employee_request(target_db_id, week_str, sel_emp, chosen_days, memo_in)
-            load_schedule_bundle.clear(target_db_id)
+            load_schedule_bundle.clear()
 
         summary_parts = []
         for idx, d in enumerate(DAY_NAMES):

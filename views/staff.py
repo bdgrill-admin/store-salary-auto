@@ -15,7 +15,10 @@ import streamlit as st
 from store_registry import (
     load_all_stores,
     load_store_settings,
-    get_gspread_client,
+    get_cached_spreadsheet,
+    get_db_cache_version,
+    bump_db_cache_version,
+    kst_today,
     dispatch_telegram_alert,
 )
 from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
@@ -85,9 +88,9 @@ def format_ssn(ssn_str):
 
 
 @st.cache_data(ttl=120, show_spinner="직원 명부를 불러오는 중...")
-def load_staff_sheets(db_id: str):
-    gc = get_gspread_client()
-    db_ss = gc.open_by_key(db_id)
+def load_staff_sheets(db_id: str, cache_ver: int = 0):
+    _ = cache_ver
+    db_ss = get_cached_spreadsheet(db_id)
 
     raw_map = {"파트타임": [], "정규직": []}
     try:
@@ -234,35 +237,59 @@ def _ensure_tab_headers(ws, expected_cols: list) -> list:
     return headers
 
 
-def update_single_staff_row(db_id: str, tab_name: str, expected_cols: list, sheet_row: int, updated_dict: dict):
-    """직원 1명의 행만 구글 시트에 즉시 반영합니다 (전체 시트 덮어쓰기 없음)."""
-    gc = get_gspread_client()
-    db_ss = gc.open_by_key(db_id)
+def update_single_staff_row(
+    db_id: str,
+    tab_name: str,
+    expected_cols: list,
+    sheet_row: int,
+    updated_dict: dict,
+    expected_name: str = "",
+):
+    """직원 1명의 행만 구글 시트에 즉시 반영합니다 (행 밀림 방지 검증 포함, 전체 덮어쓰기 없음)."""
+    db_ss = get_cached_spreadsheet(db_id)
     ws = db_ss.worksheet(tab_name)
     headers = _ensure_tab_headers(ws, expected_cols)
-    cur_vals = ws.row_values(sheet_row)
+    all_rows = ws.get_all_values()
+    name_idx = headers.index("이름") if "이름" in headers else None
+
+    target_row = sheet_row
+    cur_vals = all_rows[target_row - 1] if 2 <= target_row <= len(all_rows) else []
+    if expected_name and name_idx is not None:
+        cur_nm = cur_vals[name_idx].strip() if len(cur_vals) > name_idx else ""
+        if cur_nm != expected_name.strip():
+            matches = [
+                (idx, r)
+                for idx, r in enumerate(all_rows[1:], start=2)
+                if len(r) > name_idx and r[name_idx].strip() == expected_name.strip()
+            ]
+            if len(matches) != 1:
+                raise RuntimeError(
+                    f"'{expected_name}' 직원의 시트 위치가 변경되었거나 동명이인이 존재합니다. 새로고침 후 다시 수정해 주세요."
+                )
+            target_row, cur_vals = matches[0]
+
     row_out = []
     for idx, h in enumerate(headers):
         if h in updated_dict:
             row_out.append(str(updated_dict[h]))
         else:
             row_out.append(cur_vals[idx] if idx < len(cur_vals) else "")
-    ws.update(range_name=f"A{sheet_row}", values=[row_out], value_input_option="RAW")
+    ws.update(range_name=f"A{target_row}", values=[row_out], value_input_option="RAW")
+    bump_db_cache_version(db_id)
 
 
 def append_single_staff_row(db_id: str, tab_name: str, expected_cols: list, new_dict: dict):
     """신규 직원 1명의 행만 구글 시트 하단에 추가합니다."""
-    gc = get_gspread_client()
-    db_ss = gc.open_by_key(db_id)
+    db_ss = get_cached_spreadsheet(db_id)
     ws = db_ss.worksheet(tab_name)
     headers = _ensure_tab_headers(ws, expected_cols)
     row_out = [str(new_dict.get(h, "")) for h in headers]
     ws.append_row(row_out, value_input_option="RAW")
+    bump_db_cache_version(db_id)
 
 
 def save_staff_tabs(db_id: str, df_part_edited: pd.DataFrame, df_reg_edited: pd.DataFrame):
-    gc = get_gspread_client()
-    db_ss = gc.open_by_key(db_id)
+    db_ss = get_cached_spreadsheet(db_id)
 
     p_ws = db_ss.worksheet("파트타임")
     for c in PART_COLS:
@@ -329,42 +356,55 @@ if not render_auth_gate(
 ):
     st.stop()
 
-df_part, df_reg = load_staff_sheets(store_cfg["db_id"])
+df_part, df_reg = load_staff_sheets(
+    store_cfg["db_id"], cache_ver=get_db_cache_version(store_cfg["db_id"])
+)
 
 st.caption("Step 1. 먼저 직원을 등록(파트타임/정규직)한 뒤 → Step 2. 하단 전자 근로계약서에서 해당 직원을 선택하면 기본정보가 자동으로 연동됩니다.")
 
-today_dt = datetime.date.today()
+today_dt = kst_today()
 alert_threshold_days = int(app_cfg.get("health_alert_days", "30") or 30)
 health_alerts = []
+health_missing = []
 
 for gubun_label, df_chk in [("파트타임", df_part), ("정규직", df_reg)]:
     if df_chk.empty:
         continue
     for _, r in df_chk.iterrows():
         nm = str(r.get("이름", "")).strip()
+        act_nm = str(r.get("실근무자", "")).strip()
         st_val = str(r.get("상태", "재직")).strip()
         exp_str = str(r.get("보건증만료일", "")).strip()
-        if not nm or st_val == "퇴사" or not exp_str:
+        if not nm or st_val == "퇴사":
+            continue
+        disp_nm = f"{act_nm} (예금주: {nm})" if (act_nm and act_nm != nm) else nm
+        if not exp_str:
+            health_missing.append(f"❔ **[{gubun_label}] {disp_nm}** 님: 보건증 만료일 **미등록**")
             continue
         try:
             exp_dt = datetime.date.fromisoformat(exp_str[:10])
             d_left = (exp_dt - today_dt).days
             if d_left < 0:
-                health_alerts.append(f"🚨 **[{gubun_label}] {nm}** 님: 보건증 유효기간이 **{abs(d_left)}일 경과**했습니다! (만료일: `{exp_str}`)")
+                health_alerts.append(f"🚨 **[{gubun_label}] {disp_nm}** 님: 보건증 유효기간이 **{abs(d_left)}일 경과**했습니다! (만료일: `{exp_str}`)")
             elif d_left <= alert_threshold_days:
-                health_alerts.append(f"⚠️ **[{gubun_label}] {nm}** 님: 보건증 만료 **D-{d_left}** 입니다. 갱신을 안내해 주세요. (만료일: `{exp_str}`)")
+                health_alerts.append(f"⚠️ **[{gubun_label}] {disp_nm}** 님: 보건증 만료 **D-{d_left}** 입니다. 갱신을 안내해 주세요. (만료일: `{exp_str}`)")
         except Exception:
-            pass
+            health_missing.append(f"❔ **[{gubun_label}] {disp_nm}** 님: 보건증 만료일 형식 확인 필요 (`{exp_str}`)")
 
-if health_alerts:
+if health_alerts or health_missing:
     with st.container(border=True):
         al_c1, al_c2 = st.columns([3.2, 1.0], vertical_alignment="center")
         with al_c1:
-            st.error(f"🏥 **보건증 갱신/만료 확인이 필요한 재직 직원이 {len(health_alerts)}명 있습니다!**")
-            for ha in health_alerts:
-                st.markdown(f"- {ha}")
+            if health_alerts:
+                st.error(f"🏥 **보건증 갱신/만료 확인이 필요한 재직 직원이 {len(health_alerts)}명 있습니다!**")
+                for ha in health_alerts:
+                    st.markdown(f"- {ha}")
+            if health_missing:
+                st.warning(f"보건증 만료일 **미등록 · 형식 확인 필요** 재직 직원: **{len(health_missing)}명**")
+                for hm in health_missing:
+                    st.markdown(f"- {hm}")
         with al_c2:
-            if st.button("📲 텔레그램으로 갱신 명단 알림 전송", use_container_width=True):
+            if health_alerts and st.button("📲 텔레그램으로 갱신 명단 알림 전송", use_container_width=True):
                 bot_token = app_cfg.get("telegram_bot_token", "").strip()
                 owner_id = app_cfg.get("telegram_chat_id", "").strip()
                 mgr_id = app_cfg.get("manager_telegram_chat_id", "").strip()
@@ -614,7 +654,18 @@ with st.container(border=True):
                             "보건증만료일": _norm_date_text(e_health),
                         }
                         with st.spinner("저장 중..."):
-                            update_single_staff_row(store_cfg["db_id"], "정규직", REG_COLS, sheet_r, upd_dict)
+                            try:
+                                update_single_staff_row(
+                                    store_cfg["db_id"],
+                                    "정규직",
+                                    REG_COLS,
+                                    sheet_r,
+                                    upd_dict,
+                                    expected_name=old_name,
+                                )
+                            except Exception as _st_err:
+                                st.error(str(_st_err))
+                                st.stop()
                         st.session_state["staff_saved_banner"] = f"[정규직] {e_name.strip()} 님 정보가 저장되었습니다. (계산급여: {calc_v:,}원)"
                     else:
                         upd_dict = {
@@ -633,14 +684,25 @@ with st.container(border=True):
                             "보건증만료일": _norm_date_text(e_health),
                         }
                         with st.spinner("저장 중..."):
-                            update_single_staff_row(store_cfg["db_id"], "파트타임", PART_COLS, sheet_r, upd_dict)
+                            try:
+                                update_single_staff_row(
+                                    store_cfg["db_id"],
+                                    "파트타임",
+                                    PART_COLS,
+                                    sheet_r,
+                                    upd_dict,
+                                    expected_name=old_name,
+                                )
+                            except Exception as _st_err:
+                                st.error(str(_st_err))
+                                st.stop()
                             notify_single_part_wage_change(e_name.strip(), old_wage, int(e_wage), app_cfg, selected_store)
                         st.session_state["staff_saved_banner"] = f"[파트타임] {e_name.strip()} 님 정보가 저장되었습니다."
 
                     st.session_state["staff_sel_ver"] = sel_ver + 1
                     st.session_state["staff_prev_p_id"] = None
                     st.session_state["staff_prev_r_id"] = None
-                    load_staff_sheets.clear(store_cfg["db_id"])
+                    load_staff_sheets.clear()
                     st.rerun()
     else:
         emp_type_choice = st.radio("등록할 직원 구분", ["파트타임 (시급제)", "정규직 (월급제)"], horizontal=True, key=f"new_emp_type_{selected_store}")
@@ -648,7 +710,7 @@ with st.container(border=True):
 
         with st.form("new_staff_unified_form", clear_on_submit=True, border=False):
             fc1, fc2, fc3, fc4 = st.columns([1.0, 1.1, 1.1, 1.0])
-            new_join_date = fc1.date_input("입사일자", value=datetime.date.today())
+            new_join_date = fc1.date_input("입사일자", value=kst_today())
             new_name = fc2.text_input("이름 (계좌 예금주명)*", placeholder="예: 홍길동")
             new_actual = fc3.text_input("실근무자 이름 (선택)", placeholder="본인 근무 시 빈칸")
             if is_reg_new:
@@ -725,7 +787,7 @@ with st.container(border=True):
                         notify_new_part_staff(clean_nm, join_str, int(new_wage), new_memo.strip(), app_cfg, selected_store, real_name=new_actual.strip())
 
                     st.session_state["staff_saved_banner"] = f"[{clean_nm}] 님이 신규 등록되었습니다! 아래 전자 근로계약서에서 직원을 선택해 계약서를 발급하세요."
-                    load_staff_sheets.clear(store_cfg["db_id"])
+                    load_staff_sheets.clear()
                     st.rerun()
 
 # ==============================================================================
@@ -740,7 +802,8 @@ from contract_utils import (
 )
 
 @st.cache_data(ttl=120, show_spinner=False)
-def load_contracts_cached(db_id: str):
+def load_contracts_cached(db_id: str, cache_ver: int = 0):
+    _ = cache_ver
     return load_all_contracts(st.secrets, db_id=db_id)
 
 
@@ -979,7 +1042,7 @@ with st.expander("+ 새 근로계약서 링크 생성하기 (직원 선택 필�
                     "연소근로자여부": "Y" if c_is_minor else "N",
                 }
                 new_cid = create_new_contract(st.secrets, payload, db_id=store_cfg["db_id"])
-                load_contracts_cached.clear(store_cfg["db_id"])
+                bump_db_cache_version(store_cfg["db_id"])
                 sign_url = build_contract_sign_url(new_cid, selected_store)
                 extra_tags = []
                 if c_is_minor:
@@ -992,7 +1055,9 @@ with st.expander("+ 새 근로계약서 링크 생성하기 (직원 선택 필�
 
 st.markdown("#### 발급 및 서명 완료 목록")
 try:
-    all_contracts = load_contracts_cached(store_cfg["db_id"])
+    all_contracts = load_contracts_cached(
+        store_cfg["db_id"], cache_ver=get_db_cache_version(store_cfg["db_id"])
+    )
     if not all_contracts:
         st.info("아직 발급된 전자 근로계약서가 없습니다.")
     else:
@@ -1035,7 +1100,6 @@ try:
                         with b_col2:
                             if st.button("대기 삭제", key=f"del_c_{selected_store}_{cid_val}", use_container_width=True):
                                 if delete_contract_by_id(st.secrets, cid_val, db_id=store_cfg["db_id"]):
-                                    load_contracts_cached.clear(store_cfg["db_id"])
                                     st.toast(f"[{emp_nm}] 님의 서명대기 계약서를 삭제했습니다.")
                                     st.rerun()
                                 else:

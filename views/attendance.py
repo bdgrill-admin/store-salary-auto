@@ -13,7 +13,9 @@ import streamlit as st
 from store_registry import (
     load_all_stores,
     load_store_settings,
-    get_gspread_client,
+    get_cached_spreadsheet,
+    get_db_cache_version,
+    bump_db_cache_version,
     dispatch_telegram_alert,
 )
 from ui_styles import apply_base_theme, render_section_banner
@@ -625,9 +627,9 @@ def send_telegram_notice(app_cfg: dict, store_key: str, text: str):
 
 
 @st.cache_data(ttl=20, show_spinner="근태 데이터를 불러오는 중...")
-def load_db_sheets(db_id: str):
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+def load_db_sheets(db_id: str, cache_ver: int = 0):
+    _ = cache_ver
+    ss = get_cached_spreadsheet(db_id)
     titles = [s.title.strip() for s in ss.worksheets()]
 
     target_tabs = [t for t in ["파트타임", "정규직", "통합근태DB", "주간스케줄"] if t in titles]
@@ -652,7 +654,7 @@ def load_db_sheets(db_id: str):
     df_emp = parse_rows(values_map.get("파트타임", []))
     df_reg = parse_rows(values_map.get("정규직", []))
     df_att = parse_rows(values_map.get("통합근태DB", []), with_row_num=True)
-    if not df_att.empty:
+    if not df_att.empty and "날짜" in df_att.columns and "이름" in df_att.columns:
         df_att = df_att[(df_att["날짜"] != "") & (df_att["이름"] != "")].copy()
     df_sched = parse_rows(values_map.get("주간스케줄", []))
 
@@ -660,9 +662,9 @@ def load_db_sheets(db_id: str):
 
 
 @st.cache_data(ttl=60, show_spinner=False)
-def load_regular_changes(db_id: str) -> pd.DataFrame:
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+def load_regular_changes(db_id: str, cache_ver: int = 0) -> pd.DataFrame:
+    _ = cache_ver
+    ss = get_cached_spreadsheet(db_id)
     rows = []
     try:
         rows = ss.values_get("'정규직근태변동'!A:Z").get("values", [])
@@ -684,8 +686,7 @@ def load_regular_changes(db_id: str) -> pd.DataFrame:
 
 
 def _get_or_create_reg_change_ws(db_id: str):
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    ss = get_cached_spreadsheet(db_id)
     titles = [s.title.strip() for s in ss.worksheets()]
     if "정규직근태변동" in titles:
         return ss.worksheet("정규직근태변동")
@@ -701,9 +702,23 @@ def _get_or_create_reg_change_ws(db_id: str):
     return ws
 
 
+def _resolve_verified_row(ws, expected_row: int, match_pairs: list):
+    """캐시된 행 번호가 밀렸을 경우를 대비해 실제 시트 값으로 행 위치를 재검증합니다."""
+    rows = ws.get_all_values()
+    if 2 <= expected_row <= len(rows):
+        cur_r = rows[expected_row - 1]
+        if all((len(cur_r) > col_i and cur_r[col_i].strip() == exp_v) for col_i, exp_v in match_pairs):
+            return expected_row, cur_r
+    for idx, cur_r in enumerate(rows[1:], start=2):
+        if all((len(cur_r) > col_i and cur_r[col_i].strip() == exp_v) for col_i, exp_v in match_pairs):
+            return idx, cur_r
+    return None, None
+
+
 def append_regular_change(db_id: str, app_cfg: dict, store_key: str, row_values: list):
     ws = _get_or_create_reg_change_ws(db_id)
-    ws.append_row(row_values, value_input_option="USER_ENTERED")
+    ws.append_row(row_values, value_input_option="RAW")
+    bump_db_cache_version(db_id)
 
     store_title = app_cfg.get("store_title", store_key).strip() or store_key
     msg = (
@@ -716,9 +731,27 @@ def append_regular_change(db_id: str, app_cfg: dict, store_key: str, row_values:
     send_telegram_notice(app_cfg, store_key, msg)
 
 
-def update_regular_change(db_id: str, app_cfg: dict, store_key: str, sheet_row: int, row_values: list):
+def update_regular_change(
+    db_id: str,
+    app_cfg: dict,
+    store_key: str,
+    sheet_row: int,
+    row_values: list,
+    expected_date: str = "",
+    expected_name: str = "",
+    expected_type: str = "",
+):
     ws = _get_or_create_reg_change_ws(db_id)
-    ws.update(range_name=f"A{sheet_row}:G{sheet_row}", values=[row_values], value_input_option="USER_ENTERED")
+    if expected_date and expected_name:
+        pairs = [(0, expected_date.strip()), (1, expected_name.strip())]
+        if expected_type:
+            pairs.append((2, expected_type.strip()))
+        resolved_r, _ = _resolve_verified_row(ws, sheet_row, pairs)
+        if resolved_r is None:
+            raise RuntimeError("대상 내역이 다른 사용자에 의해 변경 또는 삭제되었습니다. 새로고침 후 다시 시도해 주세요.")
+        sheet_row = resolved_r
+    ws.update(range_name=f"A{sheet_row}:G{sheet_row}", values=[row_values], value_input_option="RAW")
+    bump_db_cache_version(db_id)
 
     store_title = app_cfg.get("store_title", store_key).strip() or store_key
     msg = (
@@ -731,9 +764,27 @@ def update_regular_change(db_id: str, app_cfg: dict, store_key: str, sheet_row: 
     send_telegram_notice(app_cfg, store_key, msg)
 
 
-def delete_regular_change(db_id: str, app_cfg: dict, store_key: str, sheet_row: int, summary_str: str):
+def delete_regular_change(
+    db_id: str,
+    app_cfg: dict,
+    store_key: str,
+    sheet_row: int,
+    summary_str: str,
+    expected_date: str = "",
+    expected_name: str = "",
+    expected_type: str = "",
+):
     ws = _get_or_create_reg_change_ws(db_id)
+    if expected_date and expected_name:
+        pairs = [(0, expected_date.strip()), (1, expected_name.strip())]
+        if expected_type:
+            pairs.append((2, expected_type.strip()))
+        resolved_r, _ = _resolve_verified_row(ws, sheet_row, pairs)
+        if resolved_r is None:
+            raise RuntimeError("삭제할 내역이 이미 변경 또는 삭제되었습니다. 새로고침 후 다시 시도해 주세요.")
+        sheet_row = resolved_r
     ws.delete_rows(sheet_row)
+    bump_db_cache_version(db_id)
 
     store_title = app_cfg.get("store_title", store_key).strip() or store_key
     msg = f"🗑️ [{store_title} 정규직 근태변동 삭제]\n• 삭제된 내역: {summary_str}"
@@ -768,7 +819,9 @@ with st.container(key="att_top_header"):
         selected_store = st.selectbox("매장 선택", list(STORES.keys()), index=0, label_visibility="collapsed")
     with h_col3:
         if st.button("새로고침", use_container_width=True):
-            st.cache_data.clear()
+            _cur_s = st.session_state.get("att_store_sel")
+            for _cfg in STORES.values():
+                bump_db_cache_version(_cfg["db_id"])
             st.rerun()
 
     date_widget_key = f"att_sel_date_{selected_store}"
@@ -790,7 +843,9 @@ store_cfg = STORES[selected_store]
 app_cfg = load_store_settings(store_cfg["db_id"], selected_store)
 
 try:
-    df_emp, df_reg, df_att, df_sched = load_db_sheets(store_cfg["db_id"])
+    df_emp, df_reg, df_att, df_sched = load_db_sheets(
+        store_cfg["db_id"], cache_ver=get_db_cache_version(store_cfg["db_id"])
+    )
 except Exception as e:
     st.error(f"구글 시트 연결 오류: {e}")
     st.stop()
@@ -802,20 +857,24 @@ health_alert_days = int(app_cfg.get("health_alert_days", "30") or 30)
 
 today_dt = kst_today()
 health_alerts = []
+health_missing = []
 emp_health_warning_map = {}
 
 for gubun_label, df_chk in [("파트타임", df_emp), ("정규직", df_reg)]:
-    if df_chk is None or df_chk.empty or "보건증만료일" not in df_chk.columns:
+    if df_chk is None or df_chk.empty:
         continue
     for _, r in df_chk.iterrows():
         reg_nm = str(r.get("이름", "")).strip()
         act_nm = str(r.get("실근무자", "")).strip()
         memo_nm = str(r.get("메모", "")).strip()
         st_val = str(r.get("상태", "재직")).strip()
-        exp_str = str(r.get("보건증만료일", "")).strip()
-        if not reg_nm or st_val == "퇴사" or not exp_str:
+        exp_str = str(r.get("보건증만료일", "")).strip() if "보건증만료일" in df_chk.columns else ""
+        if not reg_nm or st_val == "퇴사":
             continue
         disp_nm = act_nm or (memo_nm if (gubun_label == "파트타임" and memo_nm and "퇴사" not in memo_nm and len(memo_nm) <= 5) else reg_nm)
+        if not exp_str:
+            health_missing.append(f"❔ **[{gubun_label}] {disp_nm}** 님: 보건증 만료일 **미등록**")
+            continue
         try:
             exp_dt = datetime.date.fromisoformat(exp_str[:10])
             d_left = (exp_dt - today_dt).days
@@ -828,14 +887,14 @@ for gubun_label, df_chk in [("파트타임", df_emp), ("정규직", df_reg)]:
                 health_alerts.append(msg)
                 emp_health_warning_map[disp_nm] = f"⚠️ **{disp_nm}** 님, 보건증 만료일이 **{d_left}일** 남았습니다({exp_str}). 미리 보건소에서 갱신해 주세요!"
         except Exception:
-            pass
+            health_missing.append(f"❔ **[{gubun_label}] {disp_nm}** 님: 보건증 만료일 형식 확인 필요 (`{exp_str}`)")
 
 if health_alerts:
     auto_send_daily_health_telegram(selected_store, app_cfg, health_alerts)
 
 # 매니저 미승인 파트타임 근태 집계
 pending_att_df = (
-    df_att[df_att["매니저확인"].astype(str).str.upper() != "TRUE"].copy()
+    df_att[df_att["매니저확인"].astype(str).str.strip().str.upper() != "TRUE"].copy()
     if (df_att is not None and not df_att.empty and "매니저확인" in df_att.columns)
     else pd.DataFrame()
 )
@@ -851,7 +910,12 @@ def open_health_dialog():
         st.warning(f"보건증 갱신 또는 만료 확인이 필요한 재직 직원이 **{len(health_alerts)}명** 있습니다.")
         for ha in health_alerts:
             st.markdown(f"- {ha}")
-        st.caption("직원이 새 보건증을 제출하면 '직원관리' 메뉴에서 보건증 만료일을 갱신해 주세요.")
+    if health_missing:
+        st.info(f"보건증 만료일이 미등록되었거나 날짜 형식이 잘못된 재직 직원이 **{len(health_missing)}명** 있습니다.")
+        for hm in health_missing:
+            st.markdown(f"- {hm}")
+    if health_alerts or health_missing:
+        st.caption("직원이 새 보건증을 제출하면 '직원관리' 메뉴에서 보건증 만료일을 입력·갱신해 주세요.")
     else:
         st.success("현재 재직 중인 모든 직원의 보건증이 유효합니다.")
 
@@ -905,12 +969,7 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
             st.success("🎉 모든 근태 기록이 확인 완료되었습니다.")
         else:
             with st.form(key=f"dlg_mgr_approve_form_{selected_store}", border=False):
-                select_all = st.checkbox(
-                    f"전체 선택 (총 {len(pending_att_df)}건)",
-                    value=True,
-                    key=f"dlg_chk_all_{selected_store}",
-                )
-                st.divider()
+                st.caption(f"체크된 항목만 승인됩니다. (미확인 총 {len(pending_att_df)}건)")
                 row_checks = []
                 for _, r in pending_att_df.iterrows():
                     chk_label = (
@@ -923,7 +982,15 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
                         value=True,
                         key=f"dlg_chk_app_{selected_store}_{r['_sheet_row']}",
                     )
-                    row_checks.append((checked, int(r["_sheet_row"]), str(r.get("비고", ""))))
+                    row_checks.append((
+                        checked,
+                        int(r["_sheet_row"]),
+                        str(r.get("날짜", "")).strip(),
+                        str(r.get("이름", "")).strip(),
+                        str(r.get("시작시간", "")).strip(),
+                        str(r.get("종료시간", "")).strip(),
+                        str(r.get("비고", "")),
+                    ))
 
                 submitted_approve = st.form_submit_button(
                     "✅ 선택한 내역 일괄 확인 완료",
@@ -932,36 +999,48 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
                 )
 
             if submitted_approve:
-                approve_targets = [
-                    (r_num, old_n)
-                    for checked, r_num, old_n in row_checks
-                    if (select_all or checked)
-                ]
+                approve_targets = [t for t in row_checks if t[0]]
                 if not approve_targets:
                     st.warning("승인할 항목을 1개 이상 선택해 주세요.")
                 else:
                     with st.spinner("일괄 승인 처리 중..."):
-                        gc = get_gspread_client()
-                        ws = gc.open_by_key(store_cfg["db_id"]).worksheet("통합근태DB")
+                        ws = get_cached_spreadsheet(store_cfg["db_id"]).worksheet("통합근태DB")
+                        all_rows = ws.get_all_values()
                         now_s = kst_now().strftime("%m/%d %H:%M:%S")
                         now_f = kst_now().strftime("%Y-%m-%d %H:%M:%S")
-                        batch_payload = [
-                            {
-                                "range": f"H{r_num}:J{r_num}",
-                                "values": [["TRUE", f"{old_n}\n[{now_s}] 매니저 확인 완료".strip(), now_f]],
-                            }
-                            for r_num, old_n in approve_targets
-                        ]
-                        ws.batch_update(batch_payload, value_input_option="RAW")
-                        st.session_state["edited_banner"] = f"✅ 파트타임 근태 {len(approve_targets)}건이 일괄 확인 완료되었습니다."
-                        load_db_sheets.clear(store_cfg["db_id"])
+                        batch_payload = []
+                        skipped_cnt = 0
+                        for _, r_num, exp_dt, exp_nm, exp_s, exp_e, old_n in approve_targets:
+                            resolved = None
+                            if 2 <= r_num <= len(all_rows):
+                                cr = all_rows[r_num - 1]
+                                if len(cr) >= 5 and cr[0].strip() == exp_dt and cr[1].strip() == exp_nm and cr[3].strip() == exp_s and cr[4].strip() == exp_e:
+                                    resolved = (r_num, cr[8] if len(cr) > 8 else old_n)
+                            if resolved is None:
+                                for idx, cr in enumerate(all_rows[1:], start=2):
+                                    if len(cr) >= 5 and cr[0].strip() == exp_dt and cr[1].strip() == exp_nm and cr[3].strip() == exp_s and cr[4].strip() == exp_e:
+                                        resolved = (idx, cr[8] if len(cr) > 8 else old_n)
+                                        break
+                            if resolved is None:
+                                skipped_cnt += 1
+                                continue
+                            tgt_row, cur_note = resolved
+                            batch_payload.append({
+                                "range": f"H{tgt_row}:J{tgt_row}",
+                                "values": [["TRUE", f"{cur_note}\n[{now_s}] 매니저 확인 완료".strip(), now_f]],
+                            })
+                        if batch_payload:
+                            ws.batch_update(batch_payload, value_input_option="RAW")
+                        bump_db_cache_version(store_cfg["db_id"])
+                        skip_msg = f" (변경/삭제된 {skipped_cnt}건 제외)" if skipped_cnt else ""
+                        st.session_state["edited_banner"] = f"✅ 파트타임 근태 {len(batch_payload)}건이 확인 완료되었습니다.{skip_msg}"
                         st.rerun()
 
     with t_unapp:
         if not df_att.empty:
             approved_day = df_att[
                 (df_att["날짜"] == cur_date_str)
-                & (df_att["매니저확인"].astype(str).str.upper() == "TRUE")
+                & (df_att["매니저확인"].astype(str).str.strip().str.upper() == "TRUE")
             ]
             if approved_day.empty:
                 st.caption(f"{cur_date_str}에 승인 완료된 기록이 없습니다.")
@@ -980,7 +1059,15 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
                             value=False,
                             key=f"dlg_chk_unapp_{selected_store}_{r['_sheet_row']}",
                         )
-                        unapp_checks.append((chk, int(r["_sheet_row"]), str(r.get("비고", ""))))
+                        unapp_checks.append((
+                            chk,
+                            int(r["_sheet_row"]),
+                            str(r.get("날짜", "")).strip(),
+                            str(r.get("이름", "")).strip(),
+                            str(r.get("시작시간", "")).strip(),
+                            str(r.get("종료시간", "")).strip(),
+                            str(r.get("비고", "")),
+                        ))
 
                     submitted_unapp = st.form_submit_button(
                         "🔓 선택한 내역 승인 해제",
@@ -988,25 +1075,41 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
                     )
 
                 if submitted_unapp:
-                    unapp_targets = [(r_num, old_n) for chk, r_num, old_n in unapp_checks if chk]
+                    unapp_targets = [t for t in unapp_checks if t[0]]
                     if not unapp_targets:
                         st.warning("승인 해제할 항목을 선택해 주세요.")
                     else:
                         with st.spinner("승인 해제 처리 중..."):
-                            gc = get_gspread_client()
-                            ws = gc.open_by_key(store_cfg["db_id"]).worksheet("통합근태DB")
+                            ws = get_cached_spreadsheet(store_cfg["db_id"]).worksheet("통합근태DB")
+                            all_rows = ws.get_all_values()
                             now_s = kst_now().strftime("%m/%d %H:%M:%S")
                             now_f = kst_now().strftime("%Y-%m-%d %H:%M:%S")
-                            batch_payload = [
-                                {
-                                    "range": f"H{r_num}:J{r_num}",
-                                    "values": [["FALSE", f"{old_n}\n[{now_s}] 매니저 확인 해제".strip(), now_f]],
-                                }
-                                for r_num, old_n in unapp_targets
-                            ]
-                            ws.batch_update(batch_payload, value_input_option="RAW")
-                            st.session_state["edited_banner"] = f"🔓 {len(unapp_targets)}건 승인이 해제되었습니다."
-                            load_db_sheets.clear(store_cfg["db_id"])
+                            batch_payload = []
+                            skipped_cnt = 0
+                            for _, r_num, exp_dt, exp_nm, exp_s, exp_e, old_n in unapp_targets:
+                                resolved = None
+                                if 2 <= r_num <= len(all_rows):
+                                    cr = all_rows[r_num - 1]
+                                    if len(cr) >= 5 and cr[0].strip() == exp_dt and cr[1].strip() == exp_nm and cr[3].strip() == exp_s and cr[4].strip() == exp_e:
+                                        resolved = (r_num, cr[8] if len(cr) > 8 else old_n)
+                                if resolved is None:
+                                    for idx, cr in enumerate(all_rows[1:], start=2):
+                                        if len(cr) >= 5 and cr[0].strip() == exp_dt and cr[1].strip() == exp_nm and cr[3].strip() == exp_s and cr[4].strip() == exp_e:
+                                            resolved = (idx, cr[8] if len(cr) > 8 else old_n)
+                                            break
+                                if resolved is None:
+                                    skipped_cnt += 1
+                                    continue
+                                tgt_row, cur_note = resolved
+                                batch_payload.append({
+                                    "range": f"H{tgt_row}:J{tgt_row}",
+                                    "values": [["FALSE", f"{cur_note}\n[{now_s}] 매니저 확인 해제".strip(), now_f]],
+                                })
+                            if batch_payload:
+                                ws.batch_update(batch_payload, value_input_option="RAW")
+                            bump_db_cache_version(store_cfg["db_id"])
+                            skip_msg = f" (변경/삭제된 {skipped_cnt}건 제외)" if skipped_cnt else ""
+                            st.session_state["edited_banner"] = f"🔓 {len(batch_payload)}건 승인이 해제되었습니다.{skip_msg}"
                             st.rerun()
 
     with t_reg:
@@ -1084,12 +1187,13 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
                         now_f,
                     ]
                     append_regular_change(store_cfg["db_id"], app_cfg, selected_store, row_vals)
-                    load_regular_changes.clear(store_cfg["db_id"])
                     st.session_state[rc_ver_key] += 1
                     st.session_state["edited_banner"] = f"✅ [{reg_emp}] {reg_date.strftime('%m/%d')} {reg_type} ({reg_unit_saved}) 기록 완료!"
                     st.rerun()
 
-            df_rc = load_regular_changes(store_cfg["db_id"])
+            df_rc = load_regular_changes(
+                store_cfg["db_id"], cache_ver=get_db_cache_version(store_cfg["db_id"])
+            )
             if not df_rc.empty and "발생일" in df_rc.columns:
                 cur_s, cur_e = get_payroll_period(kst_today(), start_day=payroll_start_day)
                 df_rc["발생일_dt"] = pd.to_datetime(df_rc["발생일"], errors="coerce").dt.date
@@ -1185,23 +1289,39 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
                                         str(target_rc.get("정산반영여부", "대기")),
                                         now_f,
                                     ]
-                                    update_regular_change(store_cfg["db_id"], app_cfg, selected_store, target_rc_row, upd_vals)
-                                    load_regular_changes.clear(store_cfg["db_id"])
-                                    st.session_state["edited_banner"] = "✅ 정규직 근태변동 수정 내용이 반영되었습니다."
-                                    st.rerun()
+                                    try:
+                                        update_regular_change(
+                                            store_cfg["db_id"],
+                                            app_cfg,
+                                            selected_store,
+                                            target_rc_row,
+                                            upd_vals,
+                                            expected_date=str(target_rc.get("발생일", "")),
+                                            expected_name=str(target_rc.get("이름", "")),
+                                            expected_type=str(target_rc.get("구분", "")),
+                                        )
+                                        st.session_state["edited_banner"] = "✅ 정규직 근태변동 수정 내용이 반영되었습니다."
+                                        st.rerun()
+                                    except Exception as _rc_err:
+                                        st.error(str(_rc_err))
                         with b_del_rc:
                             if st.button("🗑️ 내역 삭제", use_container_width=True, key=f"dlg_btn_del_rc_{selected_store}_{target_rc_row}"):
                                 with st.spinner("내역 삭제 중..."):
-                                    delete_regular_change(
-                                        store_cfg["db_id"],
-                                        app_cfg,
-                                        selected_store,
-                                        target_rc_row,
-                                        rc_labels[sel_rc_idx],
-                                    )
-                                    load_regular_changes.clear(store_cfg["db_id"])
-                                    st.session_state["edited_banner"] = "🗑️ 선택한 정규직 근태변동 내역이 삭제되었습니다."
-                                    st.rerun()
+                                    try:
+                                        delete_regular_change(
+                                            store_cfg["db_id"],
+                                            app_cfg,
+                                            selected_store,
+                                            target_rc_row,
+                                            rc_labels[sel_rc_idx],
+                                            expected_date=str(target_rc.get("발생일", "")),
+                                            expected_name=str(target_rc.get("이름", "")),
+                                            expected_type=str(target_rc.get("구분", "")),
+                                        )
+                                        st.session_state["edited_banner"] = "🗑️ 선택한 정규직 근태변동 내역이 삭제되었습니다."
+                                        st.rerun()
+                                    except Exception as _rc_err:
+                                        st.error(str(_rc_err))
 
 
 # ==============================================================================
@@ -1210,7 +1330,11 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
 qb1, qb2 = st.columns(2)
 with qb1:
     if health_alerts:
-        if st.button(f"▲ 보건증 갱신 {len(health_alerts)}명 확인", key="qbtn_health_alert", width="stretch"):
+        miss_tag = f" · 미등록 {len(health_missing)}명" if health_missing else ""
+        if st.button(f"▲ 보건증 갱신 {len(health_alerts)}명{miss_tag} 확인", key="qbtn_health_alert", width="stretch"):
+            open_health_dialog()
+    elif health_missing:
+        if st.button(f"보건증 미등록 {len(health_missing)}명 확인", key="qbtn_health_missing", width="stretch"):
             open_health_dialog()
     else:
         if st.button("보건증 정상 (0명)", key="qbtn_health_idle", width="stretch"):
@@ -1528,21 +1652,69 @@ with left_col:
 
         dt_s = datetime.datetime.combine(sel_date, start_t)
         dt_e = datetime.datetime.combine(sel_date, end_t)
-        if dt_e < dt_s:
+        wrapped_overnight = dt_e < dt_s
+        if wrapped_overnight:
             dt_e += datetime.timedelta(days=1)
         diff_mins = int((dt_e - dt_s).total_seconds() // 60)
         hm_str = mins_to_hm(diff_mins)
         dec_hours = round(diff_mins / 60.0, 2)
 
+        # 비정상 시간(14시간 초과·00:00 미입력 의심) 및 중복/겹침 시간대 체크
+        abnormal_block_msg = ""
+        midnight_confirm_needed = False
+        overlap_block_msg = ""
+        if is_emp_selected and diff_mins > 0:
+            if wrapped_overnight and diff_mins > 14 * 60:
+                abnormal_block_msg = (
+                    f"시작({start_t.strftime('%H:%M')})·종료({end_t.strftime('%H:%M')}) 기준 "
+                    f"**{hm_str}** 근무로 계산됩니다. 시작·종료 시간이 바뀌지 않았는지 확인해 주세요."
+                )
+            elif wrapped_overnight and end_t == datetime.time(0, 0) and start_t >= datetime.time(12, 0):
+                midnight_confirm_needed = True
+
+            if mode == "신규 등록" and not df_att.empty and "날짜" in df_att.columns and "이름" in df_att.columns:
+                same_day_emp = df_att[(df_att["날짜"] == date_str) & (df_att["이름"] == real_emp_name)]
+                for _, er in same_day_emp.iterrows():
+                    es_txt = str(er.get("시작시간", "")).strip()
+                    ee_txt = str(er.get("종료시간", "")).strip()
+                    try:
+                        ex_s = datetime.datetime.combine(sel_date, datetime.datetime.strptime(es_txt, "%H:%M").time())
+                        ex_e = datetime.datetime.combine(sel_date, datetime.datetime.strptime(ee_txt, "%H:%M").time())
+                        if ex_e <= ex_s:
+                            ex_e += datetime.timedelta(days=1)
+                        if dt_s < ex_e and ex_s < dt_e:
+                            overlap_block_msg = (
+                                f"같은 날 **{real_emp_name}** 님의 기존 기록(**{es_txt}~{ee_txt}**)과 시간이 겹칩니다. "
+                                f"수정이 필요하면 상단 **1. 일 근무현황**에서 기존 기록을 체크해 주세요."
+                            )
+                            break
+                    except Exception:
+                        if es_txt == start_t.strftime("%H:%M") and ee_txt == end_t.strftime("%H:%M"):
+                            overlap_block_msg = (
+                                f"같은 날 **{real_emp_name}** 님의 동일 기록(**{es_txt}~{ee_txt}**)이 이미 있습니다."
+                            )
+                            break
+
         # 이름 선택 후에만 상태 바 표시 (미선택 시 중복 안내 제거)
+        midnight_ok = True
         if is_emp_selected:
-            if diff_mins > 0:
+            if abnormal_block_msg:
+                st.error(abnormal_block_msg)
+            elif overlap_block_msg:
+                st.error(overlap_block_msg)
+            elif diff_mins > 0:
                 st.markdown(
                     f'<div class="att-status-pill" style="background:#ECFDF5; border:1px solid #A7F3D0; color:#065F46;">'
                     f'<span>✓ 계산된 근무시간: {hm_str} ({mins_to_korean(diff_mins)})</span>'
                     f'<span style="font-size:0.78rem; color:#047857;">{start_t.strftime("%H:%M")} ~ {end_t.strftime("%H:%M")}</span></div>',
                     unsafe_allow_html=True,
                 )
+                if midnight_confirm_needed:
+                    midnight_ok = st.checkbox(
+                        "종료시간 00:00(자정 퇴근)이 맞습니다. (입력을 빠뜨린 게 아닙니다)",
+                        value=False,
+                        key=f"chk_mid_ok_{w_key_sfx}",
+                    )
             else:
                 st.markdown(
                     '<div class="att-status-pill" style="background:#FFFBEB; border:1px solid #FDE68A; color:#92400E;">'
@@ -1574,6 +1746,9 @@ with left_col:
             is_emp_selected
             and (not is_locked)
             and (diff_mins > 0)
+            and (not abnormal_block_msg)
+            and (not overlap_block_msg)
+            and midnight_ok
             and (mode == "신규 등록" or len(edit_reason.strip()) > 0)
         )
         btn_label = "출퇴근 시간 저장하기" if mode == "신규 등록" else "수정 내역 반영하기"
@@ -1585,36 +1760,53 @@ with left_col:
             with st.spinner("출퇴근 기록을 저장하는 중..."):
                 now_full = kst_now().strftime("%Y-%m-%d %H:%M:%S")
                 now_short = kst_now().strftime("%m/%d %H:%M:%S")
-                gc = get_gspread_client()
-                ws = gc.open_by_key(store_cfg["db_id"]).worksheet("통합근태DB")
+                ws = get_cached_spreadsheet(store_cfg["db_id"]).worksheet("통합근태DB")
 
                 s_str = start_t.strftime("%H:%M")
                 e_str = end_t.strftime("%H:%M")
 
                 if mode == "기존 수정":
+                    exp_old_dt = str(old_record.get("날짜", date_str)).strip()
+                    exp_old_nm = str(old_record.get("이름", real_emp_name)).strip()
+                    exp_old_s = str(old_record.get("시작시간", "")).strip()
+                    exp_old_e = str(old_record.get("종료시간", "")).strip()
+                    resolved_r, cur_r = _resolve_verified_row(
+                        ws,
+                        int(target_sheet_row),
+                        [(0, exp_old_dt), (1, exp_old_nm), (3, exp_old_s), (4, exp_old_e)],
+                    )
+                    if resolved_r is None:
+                        st.error("수정하려는 기록이 이미 변경 또는 삭제되었습니다. 새로고침 후 다시 선택해 주세요.")
+                        st.stop()
+                    if len(cur_r) > 7 and cur_r[7].strip().upper() == "TRUE":
+                        st.error("매니저 확인이 방금 완료되어 수정할 수 없습니다. 매니저에게 확인 해제를 요청하세요.")
+                        st.stop()
+
                     logs = []
-                    if str(old_record.get("시작시간", "")) != s_str:
-                        logs.append(f"[{now_short}] 시작시간 변경: {old_record.get('시작시간')} → {s_str}")
-                    if str(old_record.get("종료시간", "")) != e_str:
-                        logs.append(f"[{now_short}] 종료시간 변경: {old_record.get('종료시간')} → {e_str}")
+                    if str(old_record.get("근무타임", "")).strip() != shift_type:
+                        logs.append(f"[{now_short}] 근무타임 변경: {old_record.get('근무타임')} → {shift_type}")
+                    if exp_old_s != s_str:
+                        logs.append(f"[{now_short}] 시작시간 변경: {exp_old_s} → {s_str}")
+                    if exp_old_e != e_str:
+                        logs.append(f"[{now_short}] 종료시간 변경: {exp_old_e} → {e_str}")
                     logs.append(f"[{now_short}] 수정사유: {edit_reason.strip()}")
 
-                    prev_note = memo_val.strip()
+                    prev_note = (cur_r[8] if len(cur_r) > 8 else memo_val).strip()
                     new_note = f"{prev_note}\n" + "\n".join(logs) if prev_note else "\n".join(logs)
 
-                    row_values = [date_str, real_emp_name, shift_type, s_str, e_str, hm_str, dec_hours, "FALSE", new_note, now_full]
-                    ws.update(range_name=f"A{target_sheet_row}:J{target_sheet_row}", values=[row_values], value_input_option="USER_ENTERED")
+                    row_values = [date_str, real_emp_name, shift_type, s_str, e_str, hm_str, str(dec_hours), "FALSE", new_note, now_full]
+                    ws.update(range_name=f"A{resolved_r}:J{resolved_r}", values=[row_values], value_input_option="RAW")
 
-                    st.session_state["last_edited_sheet_row"] = target_sheet_row
+                    st.session_state["last_edited_sheet_row"] = resolved_r
                     st.session_state["edited_banner"] = f"✅ [{real_emp_name}] 님의 근무 기록({s_str}~{e_str}) 수정이 완료되었습니다."
                 else:
-                    row_values = [date_str, real_emp_name, shift_type, s_str, e_str, hm_str, dec_hours, "FALSE", memo_val.strip(), now_full]
-                    ws.append_row(row_values, value_input_option="USER_ENTERED")
+                    row_values = [date_str, real_emp_name, shift_type, s_str, e_str, hm_str, str(dec_hours), "FALSE", memo_val.strip(), now_full]
+                    ws.append_row(row_values, value_input_option="RAW")
                     st.session_state["last_edited_sheet_row"] = None
                     st.session_state["edited_banner"] = f"✅ [{real_emp_name}] 님의 근무 기록({s_str}~{e_str})이 저장되었습니다."
 
                 st.session_state["reset_emp_selector"] = True
-                load_db_sheets.clear(store_cfg["db_id"])
+                bump_db_cache_version(store_cfg["db_id"])
                 st.rerun()
 
 with right_col:

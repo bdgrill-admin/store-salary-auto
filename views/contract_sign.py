@@ -17,6 +17,7 @@ import streamlit as st
 from PIL import Image, ImageDraw, ImageFont
 from store_registry import (
     load_all_stores,
+    kst_today,
     MASTER_DB_ID,
     DEFAULT_CONTRACT_FOLDER_ID,
 )
@@ -324,7 +325,7 @@ with st.form("contract_sign_submit_form"):
         rrn = st.text_input("주민등록번호 (급여·세무신고용)", value=pre_rrn, placeholder="앞 6자리 - 뒤 7자리 입력")
         bank = st.selectbox("입금 은행명", BANK_OPTIONS, index=bank_idx)
         account = st.text_input("계좌번호 (숫자만 또는 하이픈 포함)", value=pre_account, placeholder="예: 123456-01-123456")
-        health_date = st.date_input("보건증 제출(예정)일", value=datetime.date.today())
+        health_date = st.date_input("보건증 제출(예정)일", value=kst_today())
 
     with col2:
         phone = st.text_input("연락처 (휴대폰)", value=pre_phone, placeholder="예: 010-1234-5678")
@@ -408,7 +409,10 @@ if submitted:
     else:
         with st.spinner("근로계약서 PDF 생성 및 교부 처리 중입니다. 잠시만 기다려 주세요..."):
             latest_check = get_contract_by_id(st.secrets, cid, db_id=target_db_id)
-            if latest_check and latest_check.get("상태") == "서명완료":
+            if not latest_check:
+                st.error("해당 계약서가 삭제되었거나 찾을 수 없습니다. 매니저에게 새 링크 발급을 요청해 주세요.")
+                st.stop()
+            if latest_check.get("상태") == "서명완료":
                 st.rerun()
 
             if sign_method.startswith("✍️"):
@@ -435,7 +439,7 @@ if submitted:
             }
             pdf_bytes, filename, drive_link, email_ok, email_msg = complete_employee_signature(
                 st.secrets,
-                contract,
+                latest_check,
                 emp_inputs,
                 sign_img,
                 guardian_img,

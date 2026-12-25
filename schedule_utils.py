@@ -16,7 +16,11 @@ import pandas as pd
 import streamlit as st
 from PIL import Image, ImageDraw, ImageFont
 
-from store_registry import get_gspread_client
+from store_registry import (
+    get_cached_spreadsheet,
+    bump_db_cache_version,
+    col_index_to_letter,
+)
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
 DAY_NAMES = ["월", "화", "수", "목", "금", "토", "일"]
@@ -87,13 +91,13 @@ def _extract_active_part_names(rows: list) -> list:
 
 
 @st.cache_data(ttl=20, show_spinner="주간 스케줄 데이터를 불러오는 중...")
-def load_schedule_bundle(db_id: str):
+def load_schedule_bundle(db_id: str, cache_ver: int = 0):
     """
     1회의 values_batch_get으로 파트타임 명부, 주간스케줄_고정, 주간스케줄을 한 번에 로드합니다.
     반환: (active_part_names: list, df_fixed: DataFrame, df_weekly: DataFrame)
     """
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    _ = cache_ver
+    ss = get_cached_spreadsheet(db_id)
     titles = [ws.title.strip() for ws in ss.worksheets()]
 
     target_tabs = [t for t in ["파트타임", "주간스케줄_고정", "주간스케줄"] if t in titles]
@@ -160,11 +164,24 @@ def _clean_text_cell(val) -> str:
     return s
 
 
+def _safe_replace_sheet_rows(ws, header_row: list, data_rows: list, prev_row_count: int):
+    """ws.clear() 선행 삭제 없이 먼저 A1에 덮어쓴 뒤, 남는 하단 잔여 행만 안전하게 비웁니다."""
+    all_rows = [header_row] + data_rows
+    col_count = max([len(header_row)] + [len(r) for r in all_rows]) if all_rows else 1
+    end_col = col_index_to_letter(col_count)
+    ws.update(range_name="A1", values=all_rows, value_input_option="RAW")
+    new_len = len(all_rows)
+    if prev_row_count > new_len:
+        ws.batch_clear([f"A{new_len + 1}:{end_col}{prev_row_count}"])
+
+
 def save_fixed_templates(db_id: str, df_fixed_edited: pd.DataFrame):
-    """'주간스케줄_고정' 탭 전체를 RAW 모드로 저장합니다."""
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    """'주간스케줄_고정' 탭 전체를 안전하게(선행 clear 없음) RAW 모드로 저장합니다."""
+    ss = get_cached_spreadsheet(db_id)
     ws = _get_or_create_ws(ss, "주간스케줄_고정", FIXED_HEADERS)
+
+    existing_rows = ws.get_all_values()
+    prev_len = len(existing_rows)
 
     clean = df_fixed_edited.copy()
     for c in FIXED_HEADERS:
@@ -178,40 +195,40 @@ def save_fixed_templates(db_id: str, df_fixed_edited: pd.DataFrame):
     for d in DAY_NAMES:
         clean[d] = clean[d].apply(normalize_time_cell)
 
-    ws.clear()
-    ws.update(range_name="A1", values=[FIXED_HEADERS] + clean.values.tolist(), value_input_option="RAW")
+    _safe_replace_sheet_rows(ws, FIXED_HEADERS, clean.values.tolist(), prev_len)
+    bump_db_cache_version(db_id)
 
 
 def upsert_employee_request(db_id: str, week_str: str, emp_name: str, day_values: dict, memo: str = ""):
     """직원이 제출한 특정 주차의 희망/예외 스케줄('직원요청')을 저장(덮어쓰기)합니다."""
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    ss = get_cached_spreadsheet(db_id)
     ws = _get_or_create_ws(ss, "주간스케줄", WEEKLY_HEADERS)
 
     rows = ws.get_all_values()
     now_str = kst_now().strftime("%Y-%m-%d %H:%M:%S")
+    clean_emp = _clean_text_cell(emp_name)
     new_row = [
         week_str,
         "직원요청",
-        _clean_text_cell(emp_name),
-        *[normalize_time_cell(day_values.get(d, "")) for d in DAY_NAMES],
+        clean_emp,
+        *[normalize_time_cell(day_values.get(d, ""), preserve_off_token=True) for d in DAY_NAMES],
         _clean_text_cell(memo),
         now_str,
     ]
 
+    # 중복 요청 행이 존재하더라도 조회(iloc[-1])와 일치하도록 마지막 매칭 행을 갱신합니다.
     found_row_idx = None
     for idx, r in enumerate(rows[1:], start=2):
         if (
             len(r) >= 3
             and r[0].strip() == week_str
             and r[1].strip() == "직원요청"
-            and r[2].strip() == emp_name.strip()
+            and r[2].strip() == clean_emp
         ):
             found_row_idx = idx
-            break
 
     if found_row_idx:
-        end_col = chr(ord("A") + len(WEEKLY_HEADERS) - 1)
+        end_col = col_index_to_letter(len(WEEKLY_HEADERS))
         ws.update(
             range_name=f"A{found_row_idx}:{end_col}{found_row_idx}",
             values=[new_row],
@@ -219,20 +236,26 @@ def upsert_employee_request(db_id: str, week_str: str, emp_name: str, day_values
         )
     else:
         ws.append_row(new_row, value_input_option="RAW")
+    bump_db_cache_version(db_id)
 
 
 def save_confirmed_week_schedule(db_id: str, week_str: str, df_confirmed: pd.DataFrame):
-    """특정 주차의 '확정' 스케줄을 저장합니다 (다른 주차 및 '직원요청' 행은 그대로 보존)."""
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    """특정 주차의 '확정' 스케줄을 안전하게 저장합니다 (다른 주차·직원요청·추가컬럼 보존, 선행 clear 없음)."""
+    ss = get_cached_spreadsheet(db_id)
     ws = _get_or_create_ws(ss, "주간스케줄", WEEKLY_HEADERS)
 
     existing_rows = ws.get_all_values()
+    prev_len = len(existing_rows)
+    header_row = list(existing_rows[0]) if existing_rows and existing_rows[0] else list(WEEKLY_HEADERS)
+    if len(header_row) < len(WEEKLY_HEADERS):
+        header_row = list(WEEKLY_HEADERS)
+    row_width = len(header_row)
+
     kept_rows = []
-    if len(existing_rows) >= 2:
+    if prev_len >= 2:
         for r in existing_rows[1:]:
-            padded = r + [""] * max(0, len(WEEKLY_HEADERS) - len(r))
-            padded = padded[: len(WEEKLY_HEADERS)]
+            padded = r + [""] * max(0, row_width - len(r))
+            padded = padded[:row_width]
             if padded[0].strip() == week_str and padded[1].strip() == "확정":
                 continue
             if any(x.strip() for x in padded):
@@ -246,14 +269,13 @@ def save_confirmed_week_schedule(db_id: str, week_str: str, df_confirmed: pd.Dat
             continue
         day_vals = [normalize_time_cell(row.get(d, "")) for d in DAY_NAMES]
         memo_v = _clean_text_cell(row.get("메모", ""))
-        new_rows.append([week_str, "확정", nm, *day_vals, memo_v, now_str])
+        base_vals = [week_str, "확정", nm, *day_vals, memo_v, now_str]
+        if len(base_vals) < row_width:
+            base_vals.extend([""] * (row_width - len(base_vals)))
+        new_rows.append(base_vals)
 
-    ws.clear()
-    ws.update(
-        range_name="A1",
-        values=[WEEKLY_HEADERS] + kept_rows + new_rows,
-        value_input_option="RAW",
-    )
+    _safe_replace_sheet_rows(ws, header_row, kept_rows + new_rows, prev_len)
+    bump_db_cache_version(db_id)
 
 
 def _is_lunch_shift(time_str: str) -> bool:
@@ -264,8 +286,10 @@ def _is_lunch_shift(time_str: str) -> bool:
     return int(m.group(1)) < 15
 
 
-def normalize_time_cell(val) -> str:
+def normalize_time_cell(val, preserve_off_token: bool = False) -> str:
     s = _clean_text_cell(val)
+    if preserve_off_token and s == OFF_REQUEST_TOKEN:
+        return OFF_REQUEST_TOKEN
     if s in ("", "-", "휴무", "없음", OFF_REQUEST_TOKEN):
         return ""
     return s
@@ -283,7 +307,7 @@ def summarize_daily_staff(df_week: pd.DataFrame) -> dict:
         dinner_list = []
         if df_week is not None and not df_week.empty and d in df_week.columns:
             for _, r in df_week.iterrows():
-                nm = str(r.get("이름", "")).strip()
+                nm = _clean_text_cell(r.get("이름", ""))
                 t_val = normalize_time_cell(r.get(d, ""))
                 if not nm or not t_val:
                     continue
@@ -393,7 +417,7 @@ def generate_schedule_png(store_title: str, monday: datetime.date, df_confirmed:
     rows_data = []
     if df_confirmed is not None and not df_confirmed.empty:
         for _, r in df_confirmed.iterrows():
-            nm = str(r.get("이름", "")).strip()
+            nm = _clean_text_cell(r.get("이름", ""))
             if not nm:
                 continue
             vals = [normalize_time_cell(r.get(d, "")) for d in DAY_NAMES]

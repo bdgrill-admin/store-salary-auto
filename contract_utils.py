@@ -26,6 +26,10 @@ from store_registry import (
     DEFAULT_CONTRACT_FOLDER_ID,
     get_secret,
     get_default_store_settings,
+    get_cached_spreadsheet,
+    bump_db_cache_version,
+    kst_now,
+    col_index_to_letter,
     dispatch_telegram_alert,
 )
 
@@ -95,9 +99,7 @@ def load_runtime_settings(
     target_db_id = (db_id or DB_SPREADSHEET_ID).strip() or DB_SPREADSHEET_ID
     try:
         if ss is None:
-            creds = get_google_creds(secrets_dict)
-            gc = gspread.authorize(creds)
-            ss = gc.open_by_key(target_db_id)
+            ss = get_cached_spreadsheet(target_db_id)
         titles = [ws.title.strip() for ws in ss.worksheets()]
         if "환경설정" in titles:
             ws = ss.worksheet("환경설정")
@@ -119,9 +121,9 @@ def _get_cached_gc(secrets_dict):
 
 
 def get_contract_worksheet(secrets_dict, db_id: str = None):
+    _ = secrets_dict
     target_db_id = (db_id or DB_SPREADSHEET_ID).strip() or DB_SPREADSHEET_ID
-    gc = _get_cached_gc(secrets_dict)
-    ss = gc.open_by_key(target_db_id)
+    ss = get_cached_spreadsheet(target_db_id)
     try:
         ws = ss.worksheet("근로계약서")
         first_row = ws.row_values(1)
@@ -134,9 +136,9 @@ def get_contract_worksheet(secrets_dict, db_id: str = None):
 
 
 def load_all_contracts(secrets_dict, db_id: str = None):
+    _ = secrets_dict
     target_db_id = (db_id or DB_SPREADSHEET_ID).strip() or DB_SPREADSHEET_ID
-    gc = _get_cached_gc(secrets_dict)
-    ss = gc.open_by_key(target_db_id)
+    ss = get_cached_spreadsheet(target_db_id)
     try:
         rows = ss.values_get("'근로계약서'!A:AI").get("values", [])
     except Exception:
@@ -162,19 +164,23 @@ def get_contract_by_id(secrets_dict, contract_id: str, db_id: str = None):
 
 
 def delete_contract_by_id(secrets_dict, contract_id: str, db_id: str = None) -> bool:
-    ws, _ = get_contract_worksheet(secrets_dict, db_id=db_id)
+    target_db_id = (db_id or DB_SPREADSHEET_ID).strip() or DB_SPREADSHEET_ID
+    ws, _ = get_contract_worksheet(secrets_dict, db_id=target_db_id)
     rows = ws.get_all_values()
     for idx, r in enumerate(rows[1:], start=2):
         if r and str(r[0]).strip() == str(contract_id).strip():
             ws.delete_rows(idx)
+            bump_db_cache_version(target_db_id)
             return True
     return False
 
 
 def create_new_contract(secrets_dict, data: dict, db_id: str = None) -> str:
-    ws, _ = get_contract_worksheet(secrets_dict, db_id=db_id)
-    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    cid = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+    target_db_id = (db_id or DB_SPREADSHEET_ID).strip() or DB_SPREADSHEET_ID
+    ws, _ = get_contract_worksheet(secrets_dict, db_id=target_db_id)
+    now_dt = kst_now()
+    now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    cid = now_dt.strftime("%Y%m%d%H%M%S")
     row = [
         cid,
         data.get("계약유형", "기간의 정함이 없는 경우"),
@@ -229,7 +235,7 @@ def extract_birth_and_age_from_rrn(rrn_str: str, ref_date: datetime.date = None)
         else:
             year = (2000 + yy) if yy <= 26 else (1900 + yy)
         b_date = datetime.date(year, mm, dd)
-        today = ref_date or datetime.date.today()
+        today = ref_date or kst_now().date()
         age = today.year - b_date.year - ((today.month, today.day) < (b_date.month, b_date.day))
         return f"{year}.{mm:02d}.{dd:02d}", age
     except Exception:
@@ -302,7 +308,7 @@ def generate_contract_pdf(
     phone = contract.get("연락처", "")
     cctv_agree = contract.get("CCTV동의", "동의함")
     health_date = contract.get("보건증제출일", "")
-    sign_dt = contract.get("서명일시", datetime.datetime.now().strftime("%Y-%m-%d"))
+    sign_dt = contract.get("서명일시", kst_now().strftime("%Y-%m-%d"))
     sign_date_parts = sign_dt.split(" ")[0].split("-")
     sy, sm, sd = (sign_date_parts + ["", "", ""])[:3]
 
@@ -774,33 +780,74 @@ def _sync_employee_sheet(ss, merged: dict, emp_inputs: dict):
     if not rows:
         ws.append_row(headers, value_input_option="RAW")
 
-    name_idx = headers.index("이름") if "이름" in headers else (1 if "입사일자" in headers else 0)
-    found_idx = None
-    existing_dict = {}
+    if "이름" not in headers:
+        raise ValueError(f"'{tab_name}' 시트 헤더에 '이름' 컬럼이 없습니다.")
+    name_idx = headers.index("이름")
+    actual_idx = headers.index("실근무자") if "실근무자" in headers else None
+    status_idx = headers.index("상태") if "상태" in headers else None
 
+    # 재직 행(이름 또는 실근무자 일치)을 최우선으로 찾고, 없을 때만 퇴사 행을 재입사로 복구합니다.
+    active_match = None
+    retired_match = None
     for idx, r in enumerate(rows[1:], start=2):
-        if len(r) > name_idx and r[name_idx].strip() == emp_name:
-            found_idx = idx
-            existing_dict = {headers[j]: (r[j].strip() if j < len(r) else "") for j in range(len(headers)) if headers[j]}
+        r_nm = r[name_idx].strip() if len(r) > name_idx else ""
+        r_act = r[actual_idx].strip() if (actual_idx is not None and len(r) > actual_idx) else ""
+        if emp_name not in (r_nm, r_act):
+            continue
+        r_st = r[status_idx].strip() if (status_idx is not None and len(r) > status_idx) else "재직"
+        row_dict = {headers[j]: (r[j].strip() if j < len(r) else "") for j in range(len(headers)) if headers[j]}
+        if r_st != "퇴사":
+            active_match = (idx, row_dict)
             break
+        if retired_match is None:
+            retired_match = (idx, row_dict)
+
+    is_rehire = False
+    if active_match:
+        found_idx, existing_dict = active_match
+    elif retired_match:
+        found_idx, existing_dict = retired_match
+        is_rehire = True
+    else:
+        found_idx, existing_dict = None, {}
 
     updated_dict = dict(existing_dict)
-    updated_dict["이름"] = emp_name
+    # 실근무자 별칭으로 매칭된 경우 기존 예금주(이름)와 실근무자를 보존합니다.
+    if not existing_dict:
+        updated_dict["이름"] = emp_name
+    elif existing_dict.get("실근무자", "").strip() == emp_name and existing_dict.get("이름", "").strip() != emp_name:
+        updated_dict["실근무자"] = emp_name
+    else:
+        updated_dict["이름"] = emp_name
+
     updated_dict["주민번호"] = rrn
     updated_dict["은행명"] = bank
     updated_dict["계좌번호"] = acct
     updated_dict["이메일"] = email
-    updated_dict["입사일자"] = existing_dict.get("입사일자") or s_date
-    updated_dict["상태"] = existing_dict.get("상태") or "재직"
+    if is_rehire:
+        updated_dict["입사일자"] = s_date or existing_dict.get("입사일자", "")
+        if "퇴사일자" in headers:
+            updated_dict["퇴사일자"] = ""
+        updated_dict["상태"] = "재직"
+    else:
+        updated_dict["입사일자"] = existing_dict.get("입사일자") or s_date
+        updated_dict["상태"] = existing_dict.get("상태") or "재직"
     updated_dict["메모"] = existing_dict.get("메모", "")
     updated_dict["텔레그램ID"] = existing_dict.get("텔레그램ID", "")
     if "보건증만료일" in headers:
-        updated_dict["보건증만료일"] = existing_dict.get("보건증만료일") or calc_expiry
+        cur_exp = str(existing_dict.get("보건증만료일", "")).strip()
+        if not cur_exp:
+            updated_dict["보건증만료일"] = calc_expiry
+        elif calc_expiry and calc_expiry > cur_exp[:10]:
+            updated_dict["보건증만료일"] = calc_expiry
 
     if is_regular:
         updated_dict["계약급여"] = pay_val
         raw_tax = str(existing_dict.get("제세금", "0")).replace(",", "").strip()
-        tax_int = int(float(raw_tax)) if raw_tax.replace(".", "").isdigit() else 0
+        try:
+            tax_int = int(float(raw_tax)) if raw_tax else 0
+        except ValueError:
+            tax_int = 0
         updated_dict["제세금"] = tax_int
         updated_dict["계산급여"] = max(0, pay_val - tax_int)
         if "최종급여" in headers:
@@ -808,8 +855,8 @@ def _sync_employee_sheet(ss, merged: dict, emp_inputs: dict):
     else:
         updated_dict["시급"] = pay_val
 
-    new_row = [updated_dict.get(h, "") for h in headers]
-    end_col_letter = chr(ord("A") + len(headers) - 1)
+    new_row = [str(updated_dict.get(h, "")) for h in headers]
+    end_col_letter = col_index_to_letter(len(headers))
 
     if found_idx:
         ws.update(range_name=f"A{found_idx}:{end_col_letter}{found_idx}", values=[new_row], value_input_option="RAW")
@@ -827,12 +874,14 @@ def complete_employee_signature(
     folder_id: str = None,
     store_name: str = "분당그릴",
 ):
-    ws, ss = get_contract_worksheet(secrets_dict, db_id=db_id)
-    runtime_cfg = load_runtime_settings(secrets_dict, ss=ss, db_id=db_id, store_name=store_name)
+    target_db_id = (db_id or DB_SPREADSHEET_ID).strip() or DB_SPREADSHEET_ID
+    ws, ss = get_contract_worksheet(secrets_dict, db_id=target_db_id)
+    runtime_cfg = load_runtime_settings(secrets_dict, ss=ss, db_id=target_db_id, store_name=store_name)
 
     row_idx = contract["_row_idx"]
-    sign_dt = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    date_tag = datetime.datetime.now().strftime("%Y%m%d")
+    now_dt = kst_now()
+    sign_dt = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    date_tag = now_dt.strftime("%Y%m%d")
 
     merged = dict(contract)
     merged.update(emp_inputs)
@@ -858,17 +907,21 @@ def complete_employee_signature(
         pdf_bytes,
         runtime_cfg=runtime_cfg,
         folder_id=folder_id,
-        db_id=db_id,
+        db_id=target_db_id,
     )
     merged["드라이브PDF링크"] = drive_link
 
     updated_row = [merged.get(h, "") for h in CONTRACT_HEADERS]
     ws.update(range_name=f"A{row_idx}:AI{row_idx}", values=[updated_row], value_input_option="RAW")
 
+    sync_warn = ""
     try:
         _sync_employee_sheet(ss, merged, emp_inputs)
-    except Exception:
-        pass
+    except Exception as sync_exc:
+        sync_warn = str(sync_exc)
+        print(f"[contract_utils] _sync_employee_sheet failed for {emp_name}: {sync_exc}")
+
+    bump_db_cache_version(target_db_id)
 
     email_ok, email_msg = send_contract_email(
         secrets_dict,
@@ -877,17 +930,18 @@ def complete_employee_signature(
         filename,
         pdf_bytes,
         runtime_cfg=runtime_cfg,
-        db_id=db_id,
+        db_id=target_db_id,
     )
 
     store_title = runtime_cfg.get("store_title", store_name).strip() or store_name
     extra_info = f" ({', '.join(tags)})" if tags else ""
+    sync_line = f"\n• ⚠️ 직원명부 자동연동 실패: {sync_warn} (직원관리에서 직접 확인 필요)" if sync_warn else "\n• 직원명부 자동연동 완료"
     tele_text = (
         f"📝 [{store_title} 전자 근로계약서{extra_info} 서명 완료]\n"
         f"• 직원명: {emp_name} ({merged.get('계약유형')})\n"
         f"• 근무조건: {merged.get('임금구분')} {merged.get('금액')}원 / {merged.get('근로개시일')} 입사\n"
         f"• 이메일 교부: {email_msg}\n"
-        f"• 구글 드라이브 저장 완료"
+        f"• 구글 드라이브 저장 완료{sync_line}"
     )
     dispatch_telegram_alert(runtime_cfg, "tg_target_contract", tele_text, default_target="모두")
 
