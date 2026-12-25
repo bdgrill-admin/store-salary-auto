@@ -36,7 +36,7 @@ import requests
 import streamlit as st
 
 from bot_hub_utils import AGENT_BOT_ID, enqueue_bot_command
-from store_registry import get_gspread_client
+from store_registry import get_cached_spreadsheet
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
 
@@ -162,16 +162,40 @@ def get_waiting_ticket_url(store_name: str, wait_id: str, app_cfg: dict | None =
     return f"{base}{sep}{urlencode({'ticket': wait_id})}"
 
 
-def _ensure_waiting_ws(ss):
+@st.cache_resource(ttl=1800)
+def _waiting_ws_map() -> dict[str, object]:
+    return {}
+
+
+@st.cache_resource
+def _purged_waiting_days() -> set[str]:
+    return set()
+
+
+@st.cache_resource
+def _waiting_last_good_map() -> dict[str, pd.DataFrame]:
+    return {}
+
+
+def _ensure_waiting_ws(ss, force: bool = False):
+    db_key = str(getattr(ss, "id", "") or "")
+    ws_map = _waiting_ws_map()
+    if not force and db_key and db_key in ws_map:
+        return ws_map[db_key]
+
     existing = {ws.title.strip(): ws for ws in ss.worksheets()}
     if TAB_WAITING in existing:
         ws = existing[TAB_WAITING]
         first_row = ws.row_values(1)
         if not first_row or first_row[0].strip() != WAITING_HEADERS[0]:
             ws.update(range_name="A1:M1", values=[WAITING_HEADERS], value_input_option="RAW")
+        if db_key:
+            ws_map[db_key] = ws
         return ws
     ws = ss.add_worksheet(title=TAB_WAITING, rows=1000, cols=len(WAITING_HEADERS))
     ws.update(range_name="A1:M1", values=[WAITING_HEADERS], value_input_option="RAW")
+    if db_key:
+        ws_map[db_key] = ws
     return ws
 
 
@@ -196,51 +220,70 @@ def _rows_to_df(raw_vals: list[list[str]]) -> pd.DataFrame:
 
 
 def auto_purge_old_waiting_phones(db_id: str, today_str: str | None = None, _ws=None, _raw_vals=None) -> int:
-    """전일 이전 웨이팅 기록의 고객 연락처를 '(파기완료)'로 자동 마스킹합니다."""
+    """전일 이전 웨이팅 기록의 고객 연락처를 '(파기완료)'로 자동 마스킹합니다 (서버 전체 1일 1회)."""
     if not db_id:
         return 0
     tdy = today_str or kst_today_str()
-    cache_flag = f"_wait_purged_{db_id}_{tdy}"
-    if st.session_state.get(cache_flag):
+    purge_key = f"{db_id}:{tdy}"
+    purged_set = _purged_waiting_days()
+    if purge_key in purged_set:
         return 0
 
     try:
-        ws = _ws
-        if ws is None:
-            gc = get_gspread_client()
-            ss = gc.open_by_key(db_id)
-            ws = _ensure_waiting_ws(ss)
-        raw_vals = _raw_vals if _raw_vals is not None else ws.get("A:M")
+        ss = get_cached_spreadsheet(db_id)
+        raw_vals = _raw_vals if _raw_vals is not None else ss.values_get(f"'{TAB_WAITING}'!A:M").get("values", [])
         updates = []
         for idx, row in enumerate(raw_vals[1:], start=2):
             r_date = str(row[1]).strip() if len(row) > 1 else ""
             r_phone = str(row[7]).strip() if len(row) > 7 else ""
             if r_date and r_date < tdy and r_phone and any(ch.isdigit() for ch in r_phone):
-                updates.append({"range": f"H{idx}", "values": [["(파기완료)"]]})
+                updates.append({"range": f"'{TAB_WAITING}'!H{idx}", "values": [["(파기완료)"]]})
         if updates:
-            ws.batch_update(updates, value_input_option="RAW")
-        st.session_state[cache_flag] = True
+            ss.values_batch_update({"valueInputOption": "RAW", "data": updates})
+        purged_set.add(purge_key)
         return len(updates)
     except Exception:
         return 0
 
 
-@st.cache_data(ttl=6, show_spinner=False)
+def _fetch_waiting_rows_fast(db_id: str) -> tuple[object, list[list[str]]]:
+    """메타데이터/탭확인 없이 단 1회 values_get으로 웨이팅현황을 조회합니다 (미생성 시에만 자동 생성)."""
+    ss = get_cached_spreadsheet(db_id)
+    try:
+        raw_vals = ss.values_get(f"'{TAB_WAITING}'!A:M").get("values", [])
+        return ss, raw_vals
+    except Exception as err:
+        err_low = str(err).lower()
+        if "unable to parse range" in err_low or "not found" in err_low or "400" in err_low:
+            ws = _ensure_waiting_ws(ss, force=True)
+            return ss, ws.get("A:M")
+        raise
+
+
+@st.cache_data(ttl=15, show_spinner=False)
 def load_waiting_today(db_id: str, today_str: str | None = None) -> pd.DataFrame:
-    """오늘 날짜의 웨이팅 목록을 로드합니다 (전일 연락처 자동 파기 동반)."""
+    """오늘 날짜의 웨이팅 목록을 단 1회 Read 요청으로 로드합니다 (429 발생 시 직전 정상 데이터 유지)."""
     if not db_id:
         return pd.DataFrame(columns=WAITING_HEADERS + ["_sheet_row"])
     tdy = today_str or kst_today_str()
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
-    ws = _ensure_waiting_ws(ss)
-    raw_vals = ws.get("A:M")
-    auto_purge_old_waiting_phones(db_id, today_str=tdy, _ws=ws, _raw_vals=raw_vals)
-    df = _rows_to_df(raw_vals)
-    if df.empty:
-        return df
-    sub = df[df["날짜"] == tdy].sort_values(["대기번호", "_sheet_row"]).reset_index(drop=True)
-    return sub
+    snap_key = f"{db_id}:{tdy}"
+    snap_map = _waiting_last_good_map()
+    try:
+        _, raw_vals = _fetch_waiting_rows_fast(db_id)
+        auto_purge_old_waiting_phones(db_id, today_str=tdy, _raw_vals=raw_vals)
+        df = _rows_to_df(raw_vals)
+        if df.empty:
+            snap_map[snap_key] = df
+            return df
+        sub = df[df["날짜"] == tdy].sort_values(["대기번호", "_sheet_row"]).reset_index(drop=True)
+        snap_map[snap_key] = sub
+        return sub
+    except Exception as err:
+        if "429" in str(err) or "quota" in str(err).lower():
+            cached = snap_map.get(snap_key)
+            if cached is not None:
+                return cached.copy()
+        raise
 
 
 def get_active_waiting_count(db_id: str) -> int:
@@ -300,10 +343,8 @@ def register_waiting_entry(
     if source == "수기" and "[현장]" not in clean_memo:
         clean_memo = f"[현장] {clean_memo}".strip()
 
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    ss, raw_vals = _fetch_waiting_rows_fast(db_id)
     ws = _ensure_waiting_ws(ss)
-    raw_vals = ws.get("A:M")
     df_all = _rows_to_df(raw_vals)
     df_today = df_all[df_all["날짜"] == today_str].copy() if not df_all.empty else pd.DataFrame(columns=WAITING_HEADERS)
 
@@ -352,10 +393,8 @@ def update_waiting_status(
     if not db_id or not wait_id:
         return None
     now_hms = kst_now().strftime("%H:%M:%S")
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    ss, raw_vals = _fetch_waiting_rows_fast(db_id)
     ws = _ensure_waiting_ws(ss)
-    raw_vals = ws.get("A:M")
 
     target_row_num = None
     target_row = None

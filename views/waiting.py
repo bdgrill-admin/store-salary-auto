@@ -4,7 +4,7 @@
 [역할] 매장 카운터/홀 태블릿 전용 통합 콘솔
        (상단: 실시간 계좌입금 · 지역화폐 내역 / 하단: 간결한 1줄형 실시간 웨이팅 리스트)
 [주요 기능]
-  1. 상단 — 실시간 계좌입금 · 지역화폐(성남사랑상품권) 내역 상시 표시 (12초 자동갱신, 원클릭 확인)
+  1. 상단 — 실시간 계좌입금 · 지역화폐(성남사랑상품권) 내역 상시 표시 (20초 자동갱신)
   2. 하단 — 간결한 1줄형 실시간 웨이팅 리스트 (10초 자동갱신, 전체 전화번호 대형 표시, 우측 즉시 호출/입장)
   3. 신규 입금·지역화폐 또는 신규 웨이팅 유입 시 브라우저 2음 차임벨('딩-동') 알림
 ================================================================================
@@ -22,7 +22,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from store_registry import (
-    get_gspread_client,
+    get_cached_spreadsheet,
     load_all_stores,
     load_store_settings,
     update_store_setting_keys,
@@ -561,17 +561,29 @@ def _play_tablet_chime(nonce: str):
 # ==============================================================================
 # 실시간 계좌입금 · 지역화폐 데이터 로더 및 확인 처리
 # ==============================================================================
-@st.cache_data(ttl=10, show_spinner=False)
+@st.cache_resource
+def _pay_last_good_map() -> dict[str, pd.DataFrame]:
+    return {}
+
+
+@st.cache_data(ttl=20, show_spinner=False)
 def load_payment_log_only(db_key: str) -> pd.DataFrame:
-    """'입금확인로그' 단일 탭만 10초 캐시로 경량 조회."""
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_key)
+    """'입금확인로그' 단일 탭만 단 1회 Read 요청(20초 캐시)으로 경량 조회합니다."""
+    snap_map = _pay_last_good_map()
+    ss = get_cached_spreadsheet(db_key)
     try:
         rows = ss.values_get("'입금확인로그'!A:Z").get("values", [])
-    except Exception:
+    except Exception as err:
+        if "429" in str(err) or "quota" in str(err).lower():
+            cached = snap_map.get(db_key)
+            if cached is not None:
+                return cached.copy()
+            raise
         return pd.DataFrame()
     if len(rows) < 2:
-        return pd.DataFrame()
+        empty_df = pd.DataFrame()
+        snap_map[db_key] = empty_df
+        return empty_df
     headers = [c.strip() for c in rows[0]]
     out = []
     for idx, r in enumerate(rows[1:], start=2):
@@ -579,7 +591,9 @@ def load_payment_log_only(db_key: str) -> pd.DataFrame:
         if any(row_d.values()):
             row_d["_sheet_row"] = idx
             out.append(row_d)
-    return pd.DataFrame(out)
+    df_out = pd.DataFrame(out)
+    snap_map[db_key] = df_out
+    return df_out
 
 
 def _prepare_payment_log_df(raw_df: pd.DataFrame) -> pd.DataFrame:
@@ -688,9 +702,9 @@ if flash_msg:
 
 
 # ==============================================================================
-# [상단 1] 실시간 계좌입금 · 지역화폐 내역 (간결형 상시 노출 · 12초 자동갱신)
+# [상단 1] 실시간 계좌입금 · 지역화폐 내역 (간결형 상시 노출 · 20초 자동갱신)
 # ==============================================================================
-@st.fragment(run_every="12s")
+@st.fragment(run_every="20s")
 def render_inline_payment_board():
     now_kst = kst_now()
     today_dt = now_kst.date()
@@ -788,7 +802,7 @@ def render_inline_payment_board():
         with c_head:
             _md_html(
                 f"""
-                <div class="pay-bar-head" title="12초 자동갱신 · {now_hm_s}">
+                <div class="pay-bar-head" title="20초 자동갱신 · {now_hm_s}">
                     <span class="pay-live-dot"></span>
                     <span class="pay-bar-title">실시간 입금 · 지역화폐</span>
                     <span class="pay-pill pay-pill-bank">🏦 입금 {bank_cnt}건 · {bank_sum:,}원</span>
@@ -818,7 +832,7 @@ def render_inline_payment_board():
 
         if view_pay_df.empty:
             empty_lbl = (
-                "오늘 수신된 계좌입금 · 지역화폐 내역이 아직 없습니다. (결제 수신 시 12초 내 자동 표시)"
+                "오늘 수신된 계좌입금 · 지역화폐 내역이 아직 없습니다. (결제 수신 시 20초 내 자동 표시)"
                 if scope_val == "오늘"
                 else f"선택한 기간({scope_val})에 기록된 계좌입금 · 지역화폐 내역이 없습니다."
             )
@@ -891,13 +905,16 @@ if show_pay_board:
 # ==============================================================================
 # [하단 2] 실시간 웨이팅 리스트 (간결한 1줄형 · 10초 자동갱신)
 # ==============================================================================
-@st.fragment(run_every="10s")
+@st.fragment(run_every="15s")
 def render_live_waiting_board():
     today_str = kst_today_str()
     now_dt = kst_now()
     try:
         df_today = load_waiting_today(db_id, today_str)
     except Exception as e:
+        if "429" in str(e) or "quota" in str(e).lower():
+            st.info("구글 시트 조회가 일시적으로 몰려 잠시 대기 중입니다. 15초 후 자동으로 다시 불러옵니다.")
+            return
         st.error(f"웨이팅 시트 로드 오류: {e}")
         return
 
@@ -937,7 +954,7 @@ def render_live_waiting_board():
                 <span class="wait-cnt-pill wait-cnt-called">{call_pill_txt}</span>
                 <span class="wait-cnt-sub">· 완료 {len(seated_df)}팀 · 취소/노쇼 {len(closed_df)}팀</span>
             </div>
-            <div class="wait-cnt-sub">10초 자동갱신 · {now_dt.strftime("%H:%M:%S")}</div>
+            <div class="wait-cnt-sub">15초 자동갱신 · {now_dt.strftime("%H:%M:%S")}</div>
         </div>
         """
     )

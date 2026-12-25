@@ -106,7 +106,7 @@ qr_b64 = base64.b64encode(qr_png).decode("ascii") if qr_png else ""
 logo_full_b64, logo_seal_b64 = load_brand_logos_b64()
 
 
-@st.fragment(run_every="15s")
+@st.fragment(run_every="20s")
 def render_kiosk_fragment():
     app_cfg = load_store_settings(db_id, store_name)
     store_title = str(app_cfg.get("store_title") or store_name).strip()

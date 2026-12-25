@@ -56,6 +56,13 @@ def get_gspread_client():
     return gspread.authorize(creds)
 
 
+@st.cache_resource(ttl=1800, show_spinner=False)
+def get_cached_spreadsheet(db_id: str):
+    """스프레드시트 메타데이터 중복 조회(Read Quota 소모)를 막기 위해 핸들을 30분 캐시합니다."""
+    gc = get_gspread_client()
+    return gc.open_by_key(str(db_id).strip())
+
+
 def get_default_stores() -> dict:
     return {
         "분당그릴": {
@@ -75,8 +82,7 @@ def load_all_stores(include_inactive: bool = False) -> dict:
     """기준 시트의 '매장목록' 탭에서 등록된 지점 정보를 불러옵니다."""
     stores = get_default_stores()
     try:
-        gc = get_gspread_client()
-        ss = gc.open_by_key(MASTER_DB_ID)
+        ss = get_cached_spreadsheet(MASTER_DB_ID)
         rows = ss.values_get("'매장목록'!A:G").get("values", [])
         if len(rows) < 2:
             return stores
@@ -234,8 +240,7 @@ def load_store_settings(db_id: str, store_name: str = "분당그릴") -> dict:
     """해당 지점 DB의 '환경설정' 탭에서 설정값을 로드합니다."""
     cfg = get_default_store_settings(store_name)
     try:
-        gc = get_gspread_client()
-        ss = gc.open_by_key(db_id)
+        ss = get_cached_spreadsheet(db_id)
         rows = ss.values_get("'환경설정'!A:C").get("values", [])
         for r in rows[1:]:
             if len(r) >= 2 and r[0].strip() and r[1].strip() != "":

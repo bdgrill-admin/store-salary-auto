@@ -412,7 +412,7 @@ def _render_compact_brand_header(use_full_logo: bool = False):
         )
 
 
-@st.fragment(run_every="10s")
+@st.fragment(run_every="15s")
 def render_live_ticket_view(wait_id: str):
     today_str = kst_today_str()
     _render_compact_brand_header(use_full_logo=False)
@@ -555,7 +555,7 @@ def render_live_ticket_view(wait_id: str):
                         st.session_state.pop("_pub_confirm_cancel", None)
                         st.rerun()
         st.markdown(
-            f'<div class="bg-quiet-note">10초마다 자동으로 갱신됩니다 (최근 확인 {now_hm})<br/>'
+            f'<div class="bg-quiet-note">15초마다 자동으로 갱신됩니다 (최근 확인 {now_hm})<br/>'
             f"호출 문자 수신 후 5분 내 미입장 시 다음 순서로 넘어갈 수 있습니다.</div>",
             unsafe_allow_html=True,
         )
