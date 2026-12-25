@@ -214,8 +214,18 @@ def get_default_store_settings(store_name: str = "분당그릴") -> dict:
         "bot_repo_url": "https://github.com/bdgrill-admin/bdgrill-mini-bots.git",
         "bot_repo_branch": "main",
         "bot_auto_pull": "TRUE",
-        "bot_poll_interval_sec": "15",
+        "bot_poll_interval_sec": "5",
         "bot_offline_alert_min": "10",
+        # 9. 현장 QR · 태블릿 웨이팅 및 솔라피 발신 기본값
+        "waiting_open": "TRUE",
+        "waiting_sms_enabled": "TRUE",
+        "solapi_sender_phone": "",
+        "waiting_time_notice": "",
+        "waiting_close_msg": "",
+        # 10. 식자재 발주처 · 거래원장 수신처
+        "haedamsun_contact": "",
+        "haedamsun_phone": "010-3299-9461",
+        "ledger_email": "bdgrill0524@gmail.com",
     }
 
 
