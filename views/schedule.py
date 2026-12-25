@@ -69,10 +69,10 @@ STORES = load_all_stores()
 def _refresh_schedule_store():
     cur_s = st.session_state.get("sched_store_sel")
     if cur_s in STORES:
-        bump_db_cache_version(STORES[cur_s]["db_id"])
+        bump_db_cache_version(STORES[cur_s]["db_id"], clear_settings=True)
     else:
         for _cfg in STORES.values():
-            bump_db_cache_version(_cfg["db_id"])
+            bump_db_cache_version(_cfg["db_id"], clear_settings=True)
 
 
 selected_store = render_page_header(
@@ -312,6 +312,7 @@ with tab_plan:
 
     # 2) 초안 상태 관리 (버튼으로 고정 채우기 / 직원요청 병합 지원 + 신규 입사자 자동 반영)
     draft_state_key = f"sched_draft_df_{selected_store}_{week_str}"
+    draft_live_key = f"sched_draft_live_{selected_store}_{week_str}"
     draft_ver_key = f"sched_draft_ver_{selected_store}_{week_str}"
     draft_req_sig_key = f"sched_draft_req_sig_{selected_store}_{week_str}"
     cur_req_sig = tuple(
@@ -327,16 +328,19 @@ with tab_plan:
     if draft_ver_key not in st.session_state:
         st.session_state[draft_ver_key] = 0
     if draft_state_key not in st.session_state:
-        st.session_state[draft_state_key] = build_draft_schedule(
+        init_df = build_draft_schedule(
             active_part_names, df_fixed_synced, df_conf_week, df_req_week, mode="existing"
         )
+        st.session_state[draft_state_key] = init_df
+        st.session_state[draft_live_key] = init_df.copy()
         st.session_state[draft_req_sig_key] = cur_req_sig
     else:
-        existing_draft = st.session_state[draft_state_key]
+        # 편집 중이던 셀 값(draft_live_key)을 보존한 상태에서 신규 입사자 행만 하단에 합칩니다.
+        base_draft = st.session_state.get(draft_live_key, st.session_state[draft_state_key])
         existing_nms = {
             _clean_text_cell(n)
-            for n in existing_draft["이름"].tolist()
-        } if ("이름" in existing_draft.columns and not existing_draft.empty) else set()
+            for n in base_draft["이름"].tolist()
+        } if ("이름" in base_draft.columns and not base_draft.empty) else set()
         new_hires = [nm for nm in active_part_names if nm and nm not in existing_nms]
         if new_hires:
             fix_lookup = {
@@ -353,12 +357,14 @@ with tab_plan:
                     **{d: "" for d in DAY_NAMES},
                     "메모": "",
                 })
-            st.session_state[draft_state_key] = pd.concat(
-                [existing_draft, pd.DataFrame(add_rows, columns=["이름", "구분", *DAY_NAMES, "메모"])],
+            merged_draft = pd.concat(
+                [base_draft, pd.DataFrame(add_rows, columns=["이름", "구분", *DAY_NAMES, "메모"])],
                 ignore_index=True,
             )
+            st.session_state[draft_state_key] = merged_draft
+            st.session_state[draft_live_key] = merged_draft.copy()
             st.session_state[draft_ver_key] += 1
-            st.info(f"신규 등록 직원 **{', '.join(new_hires)}** 님이 초안 하단에 자동 추가되었습니다. 시간을 입력한 뒤 확정 저장하세요.")
+            st.info(f"신규 등록 직원 **{', '.join(new_hires)}** 님이 초안 하단에 자동 추가되었습니다. (편집 중이던 시간은 그대로 유지됩니다)")
 
         if cur_req_sig != st.session_state.get(draft_req_sig_key, ()) and cur_req_sig:
             st.info("새로운 직원 희망 · 휴무 요청이 도착했습니다. 위 요청 현황을 확인한 뒤 **[고정 + 직원요청 자동 병합]** 버튼을 눌러 반영하세요.")
@@ -375,24 +381,30 @@ with tab_plan:
     act_c1, act_c2, act_c3 = st.columns([1.1, 1.3, 1.1])
     with act_c1:
         if st.button("고정 스케줄 자동 채우기", use_container_width=True, key=f"btn_fill_fixed_{selected_store}_{week_str}"):
-            st.session_state[draft_state_key] = build_draft_schedule(
+            new_df = build_draft_schedule(
                 active_part_names, df_fixed_synced, df_conf_week, df_req_week, mode="fixed_only"
             )
+            st.session_state[draft_state_key] = new_df
+            st.session_state[draft_live_key] = new_df.copy()
             st.session_state[draft_ver_key] += 1
             st.rerun()
     with act_c2:
         if st.button("고정 + 직원요청 자동 병합", type="secondary", use_container_width=True, key=f"btn_merge_req_{selected_store}_{week_str}", help="고정 직원의 기본 근무표에 링크로 접수된 휴무·변경 요청을 자동 병합합니다."):
-            st.session_state[draft_state_key] = build_draft_schedule(
+            new_df = build_draft_schedule(
                 active_part_names, df_fixed_synced, df_conf_week, df_req_week, mode="merge_requests"
             )
+            st.session_state[draft_state_key] = new_df
+            st.session_state[draft_live_key] = new_df.copy()
             st.session_state[draft_req_sig_key] = cur_req_sig
             st.session_state[draft_ver_key] += 1
             st.rerun()
     with act_c3:
         if st.button("저장된 확정본 다시 불러오기", use_container_width=True, key=f"btn_reload_conf_{selected_store}_{week_str}"):
-            st.session_state[draft_state_key] = build_draft_schedule(
+            new_df = build_draft_schedule(
                 active_part_names, df_fixed_synced, df_conf_week, df_req_week, mode="existing"
             )
+            st.session_state[draft_state_key] = new_df
+            st.session_state[draft_live_key] = new_df.copy()
             st.session_state[draft_req_sig_key] = cur_req_sig
             st.session_state[draft_ver_key] += 1
             st.rerun()
@@ -425,6 +437,7 @@ with tab_plan:
         key=f"sched_editor_{selected_store}_{week_str}_{st.session_state[draft_ver_key]}",
         column_config=col_cfg,
     )
+    st.session_state[draft_live_key] = edited_schedule.copy()
 
     # 테이블 바로 위 플레이스홀더에 실시간 계산된 요일별 인원 카드 주입
     daily_summary = summarize_daily_staff(edited_schedule)
@@ -437,6 +450,7 @@ with tab_plan:
         with st.spinner("구글 시트 '주간스케줄' 탭에 확정 저장 중..."):
             save_confirmed_week_schedule(store_cfg["db_id"], week_str, edited_schedule)
             st.session_state[draft_state_key] = edited_schedule.copy()
+            st.session_state[draft_live_key] = edited_schedule.copy()
             st.session_state[draft_req_sig_key] = cur_req_sig
             load_schedule_bundle.clear()
             st.success(f"[{store_title}] {sel_week_label} 주간 스케줄이 확정 저장되었습니다.")

@@ -819,9 +819,7 @@ with st.container(key="att_top_header"):
         selected_store = st.selectbox("매장 선택", list(STORES.keys()), index=0, label_visibility="collapsed")
     with h_col3:
         if st.button("새로고침", use_container_width=True):
-            _cur_s = st.session_state.get("att_store_sel")
-            for _cfg in STORES.values():
-                bump_db_cache_version(_cfg["db_id"])
+            bump_db_cache_version(STORES[selected_store]["db_id"], clear_settings=True)
             st.rerun()
 
     date_widget_key = f"att_sel_date_{selected_store}"
@@ -850,10 +848,17 @@ except Exception as e:
     st.error(f"구글 시트 연결 오류: {e}")
     st.stop()
 
+def _safe_cfg_int(val, default: int, min_v: int = 1) -> int:
+    try:
+        return max(min_v, int(float(val or default)))
+    except Exception:
+        return default
+
+
 active_mgr_pin = app_cfg.get("manager_pin") or store_cfg["manager_pin"]
-payroll_start_day = int(app_cfg.get("payroll_start_day", "5") or 5)
-time_step_sec = int(app_cfg.get("att_time_step_min", "10") or 10) * 60
-health_alert_days = int(app_cfg.get("health_alert_days", "30") or 30)
+payroll_start_day = _safe_cfg_int(app_cfg.get("payroll_start_day", "5"), 5, 1)
+time_step_sec = _safe_cfg_int(app_cfg.get("att_time_step_min", "10"), 10, 1) * 60
+health_alert_days = _safe_cfg_int(app_cfg.get("health_alert_days", "30"), 30, 1)
 
 today_dt = kst_today()
 health_alerts = []
@@ -1010,21 +1015,41 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
                         now_f = kst_now().strftime("%Y-%m-%d %H:%M:%S")
                         batch_payload = []
                         skipped_cnt = 0
+                        used_rows = set()
                         for _, r_num, exp_dt, exp_nm, exp_s, exp_e, old_n in approve_targets:
                             resolved = None
-                            if 2 <= r_num <= len(all_rows):
+                            if 2 <= r_num <= len(all_rows) and r_num not in used_rows:
                                 cr = all_rows[r_num - 1]
-                                if len(cr) >= 5 and cr[0].strip() == exp_dt and cr[1].strip() == exp_nm and cr[3].strip() == exp_s and cr[4].strip() == exp_e:
+                                cr_app = cr[7].strip().upper() if len(cr) > 7 else ""
+                                if (
+                                    len(cr) >= 5
+                                    and cr[0].strip() == exp_dt
+                                    and cr[1].strip() == exp_nm
+                                    and cr[3].strip() == exp_s
+                                    and cr[4].strip() == exp_e
+                                    and cr_app != "TRUE"
+                                ):
                                     resolved = (r_num, cr[8] if len(cr) > 8 else old_n)
                             if resolved is None:
                                 for idx, cr in enumerate(all_rows[1:], start=2):
-                                    if len(cr) >= 5 and cr[0].strip() == exp_dt and cr[1].strip() == exp_nm and cr[3].strip() == exp_s and cr[4].strip() == exp_e:
+                                    if idx in used_rows:
+                                        continue
+                                    cr_app = cr[7].strip().upper() if len(cr) > 7 else ""
+                                    if (
+                                        len(cr) >= 5
+                                        and cr[0].strip() == exp_dt
+                                        and cr[1].strip() == exp_nm
+                                        and cr[3].strip() == exp_s
+                                        and cr[4].strip() == exp_e
+                                        and cr_app != "TRUE"
+                                    ):
                                         resolved = (idx, cr[8] if len(cr) > 8 else old_n)
                                         break
                             if resolved is None:
                                 skipped_cnt += 1
                                 continue
                             tgt_row, cur_note = resolved
+                            used_rows.add(tgt_row)
                             batch_payload.append({
                                 "range": f"H{tgt_row}:J{tgt_row}",
                                 "values": [["TRUE", f"{cur_note}\n[{now_s}] 매니저 확인 완료".strip(), now_f]],
@@ -1086,21 +1111,41 @@ def open_manager_dialog(cur_sel_date: datetime.date, cur_date_str: str):
                             now_f = kst_now().strftime("%Y-%m-%d %H:%M:%S")
                             batch_payload = []
                             skipped_cnt = 0
+                            used_rows = set()
                             for _, r_num, exp_dt, exp_nm, exp_s, exp_e, old_n in unapp_targets:
                                 resolved = None
-                                if 2 <= r_num <= len(all_rows):
+                                if 2 <= r_num <= len(all_rows) and r_num not in used_rows:
                                     cr = all_rows[r_num - 1]
-                                    if len(cr) >= 5 and cr[0].strip() == exp_dt and cr[1].strip() == exp_nm and cr[3].strip() == exp_s and cr[4].strip() == exp_e:
+                                    cr_app = cr[7].strip().upper() if len(cr) > 7 else ""
+                                    if (
+                                        len(cr) >= 5
+                                        and cr[0].strip() == exp_dt
+                                        and cr[1].strip() == exp_nm
+                                        and cr[3].strip() == exp_s
+                                        and cr[4].strip() == exp_e
+                                        and cr_app == "TRUE"
+                                    ):
                                         resolved = (r_num, cr[8] if len(cr) > 8 else old_n)
                                 if resolved is None:
                                     for idx, cr in enumerate(all_rows[1:], start=2):
-                                        if len(cr) >= 5 and cr[0].strip() == exp_dt and cr[1].strip() == exp_nm and cr[3].strip() == exp_s and cr[4].strip() == exp_e:
+                                        if idx in used_rows:
+                                            continue
+                                        cr_app = cr[7].strip().upper() if len(cr) > 7 else ""
+                                        if (
+                                            len(cr) >= 5
+                                            and cr[0].strip() == exp_dt
+                                            and cr[1].strip() == exp_nm
+                                            and cr[3].strip() == exp_s
+                                            and cr[4].strip() == exp_e
+                                            and cr_app == "TRUE"
+                                        ):
                                             resolved = (idx, cr[8] if len(cr) > 8 else old_n)
                                             break
                                 if resolved is None:
                                     skipped_cnt += 1
                                     continue
                                 tgt_row, cur_note = resolved
+                                used_rows.add(tgt_row)
                                 batch_payload.append({
                                     "range": f"H{tgt_row}:J{tgt_row}",
                                     "values": [["FALSE", f"{cur_note}\n[{now_s}] 매니저 확인 해제".strip(), now_f]],
@@ -1672,9 +1717,11 @@ with left_col:
             elif wrapped_overnight and end_t == datetime.time(0, 0) and start_t >= datetime.time(12, 0):
                 midnight_confirm_needed = True
 
-            if mode == "신규 등록" and not df_att.empty and "날짜" in df_att.columns and "이름" in df_att.columns:
+            if not df_att.empty and "날짜" in df_att.columns and "이름" in df_att.columns:
                 same_day_emp = df_att[(df_att["날짜"] == date_str) & (df_att["이름"] == real_emp_name)]
                 for _, er in same_day_emp.iterrows():
+                    if mode == "기존 수정" and int(er.get("_sheet_row", -1)) == int(target_sheet_row):
+                        continue
                     es_txt = str(er.get("시작시간", "")).strip()
                     ee_txt = str(er.get("종료시간", "")).strip()
                     try:
@@ -1684,8 +1731,8 @@ with left_col:
                             ex_e += datetime.timedelta(days=1)
                         if dt_s < ex_e and ex_s < dt_e:
                             overlap_block_msg = (
-                                f"같은 날 **{real_emp_name}** 님의 기존 기록(**{es_txt}~{ee_txt}**)과 시간이 겹칩니다. "
-                                f"수정이 필요하면 상단 **1. 일 근무현황**에서 기존 기록을 체크해 주세요."
+                                f"같은 날 **{real_emp_name}** 님의 다른 기록(**{es_txt}~{ee_txt}**)과 시간이 겹칩니다. "
+                                f"수정이 필요하면 상단 **1. 일 근무현황**에서 해당 기록을 체크해 주세요."
                             )
                             break
                     except Exception:

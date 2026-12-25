@@ -742,12 +742,19 @@ def send_contract_email(
         return False, str(e)
 
 
+def _format_rrn_clean(raw_rrn: str) -> str:
+    digits = re.sub(r"\D", "", str(raw_rrn or "").strip())
+    if len(digits) == 13:
+        return f"{digits[:6]}-{digits[6:]}"
+    return str(raw_rrn or "").strip()
+
+
 def _sync_employee_sheet(ss, merged: dict, emp_inputs: dict):
     emp_name = merged.get("직원명", "").strip()
     if not emp_name:
         return
     pay_val = int(float(str(merged.get("금액", "0")).replace(",", "") or 0))
-    rrn = emp_inputs.get("주민번호", "") or merged.get("주민번호", "")
+    rrn = _format_rrn_clean(emp_inputs.get("주민번호", "") or merged.get("주민번호", ""))
     bank = emp_inputs.get("은행명", "") or merged.get("은행명", "")
     acct = emp_inputs.get("계좌번호", "") or merged.get("계좌번호", "")
     email = emp_inputs.get("이메일", "") or merged.get("이메일", "")
@@ -797,16 +804,17 @@ def _sync_employee_sheet(ss, merged: dict, emp_inputs: dict):
         r_st = r[status_idx].strip() if (status_idx is not None and len(r) > status_idx) else "재직"
         row_dict = {headers[j]: (r[j].strip() if j < len(r) else "") for j in range(len(headers)) if headers[j]}
         if r_st != "퇴사":
-            active_match = (idx, row_dict)
+            active_match = (idx, row_dict, r)
             break
         if retired_match is None:
-            retired_match = (idx, row_dict)
+            retired_match = (idx, row_dict, r)
 
     is_rehire = False
+    matched_raw_row = []
     if active_match:
-        found_idx, existing_dict = active_match
+        found_idx, existing_dict, matched_raw_row = active_match
     elif retired_match:
-        found_idx, existing_dict = retired_match
+        found_idx, existing_dict, matched_raw_row = retired_match
         is_rehire = True
     else:
         found_idx, existing_dict = None, {}
@@ -835,10 +843,17 @@ def _sync_employee_sheet(ss, merged: dict, emp_inputs: dict):
     updated_dict["메모"] = existing_dict.get("메모", "")
     updated_dict["텔레그램ID"] = existing_dict.get("텔레그램ID", "")
     if "보건증만료일" in headers:
+        # 기존에 유효한(미만료) 보건증 만료일이 등록돼 있으면 재계약 기본값(오늘+1년)으로 덮어쓰지 않고 보존합니다.
         cur_exp = str(existing_dict.get("보건증만료일", "")).strip()
-        if not cur_exp:
-            updated_dict["보건증만료일"] = calc_expiry
-        elif calc_expiry and calc_expiry > cur_exp[:10]:
+        need_exp_fill = not cur_exp
+        if cur_exp:
+            try:
+                cur_exp_dt = datetime.date.fromisoformat(cur_exp[:10])
+                if cur_exp_dt < kst_now().date() and calc_expiry and calc_expiry > cur_exp[:10]:
+                    need_exp_fill = True
+            except Exception:
+                need_exp_fill = True
+        if need_exp_fill and calc_expiry:
             updated_dict["보건증만료일"] = calc_expiry
 
     if is_regular:
@@ -855,7 +870,10 @@ def _sync_employee_sheet(ss, merged: dict, emp_inputs: dict):
     else:
         updated_dict["시급"] = pay_val
 
-    new_row = [str(updated_dict.get(h, "")) for h in headers]
+    new_row = [
+        str(updated_dict.get(h, "")) if h else (matched_raw_row[j] if j < len(matched_raw_row) else "")
+        for j, h in enumerate(headers)
+    ]
     end_col_letter = col_index_to_letter(len(headers))
 
     if found_idx:
@@ -910,6 +928,19 @@ def complete_employee_signature(
         db_id=target_db_id,
     )
     merged["드라이브PDF링크"] = drive_link
+
+    # 드라이브 업로드 중 다른 서명대기 행 삭제로 행 번호가 밀렸을 가능성에 대비해 계약ID를 재검증합니다.
+    target_cid = str(contract.get("계약ID", "")).strip()
+    if target_cid:
+        cur_c_rows = ws.get_all_values()
+        if not (2 <= row_idx <= len(cur_c_rows) and cur_c_rows[row_idx - 1] and cur_c_rows[row_idx - 1][0].strip() == target_cid):
+            re_idx = next(
+                (i for i, r in enumerate(cur_c_rows[1:], start=2) if r and r[0].strip() == target_cid),
+                None,
+            )
+            if re_idx is None:
+                raise RuntimeError(f"계약ID({target_cid}) 행을 찾을 수 없어 서명 저장이 중단되었습니다.")
+            row_idx = re_idx
 
     updated_row = [merged.get(h, "") for h in CONTRACT_HEADERS]
     ws.update(range_name=f"A{row_idx}:AI{row_idx}", values=[updated_row], value_input_option="RAW")

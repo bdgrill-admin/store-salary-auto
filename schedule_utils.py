@@ -114,7 +114,11 @@ def load_schedule_bundle(db_id: str, cache_ver: int = 0):
         if len(rows) >= 2:
             headers = [c.strip() for c in rows[0]]
             for r in rows[1:]:
-                d = {headers[j]: (r[j].strip() if j < len(r) else "") for j in range(len(headers)) if headers[j]}
+                d = {
+                    headers[j]: (_clean_text_cell(r[j]) if j < len(r) else "")
+                    for j in range(len(headers))
+                    if headers[j]
+                }
                 if any(d.values()):
                     out.append(d)
         df = pd.DataFrame(out)
@@ -164,15 +168,23 @@ def _clean_text_cell(val) -> str:
     return s
 
 
-def _safe_replace_sheet_rows(ws, header_row: list, data_rows: list, prev_row_count: int):
-    """ws.clear() 선행 삭제 없이 먼저 A1에 덮어쓴 뒤, 남는 하단 잔여 행만 안전하게 비웁니다."""
+def _safe_replace_sheet_rows(ws, header_row: list, data_rows: list, prev_row_count: int, prev_col_count: int = 0):
+    """ws.clear() 선행 삭제 없이 먼저 A1에 덮어쓴 뒤, 남는 하단·우측 잔여 셀만 안전하게 비웁니다."""
     all_rows = [header_row] + data_rows
     col_count = max([len(header_row)] + [len(r) for r in all_rows]) if all_rows else 1
-    end_col = col_index_to_letter(col_count)
     ws.update(range_name="A1", values=all_rows, value_input_option="RAW")
     new_len = len(all_rows)
+    clear_ranges = []
+    max_col = max(col_count, int(prev_col_count or 0))
     if prev_row_count > new_len:
-        ws.batch_clear([f"A{new_len + 1}:{end_col}{prev_row_count}"])
+        end_col = col_index_to_letter(max_col)
+        clear_ranges.append(f"A{new_len + 1}:{end_col}{prev_row_count}")
+    if prev_col_count > col_count and new_len >= 1:
+        extra_start = col_index_to_letter(col_count + 1)
+        extra_end = col_index_to_letter(prev_col_count)
+        clear_ranges.append(f"{extra_start}1:{extra_end}{new_len}")
+    if clear_ranges:
+        ws.batch_clear(clear_ranges)
 
 
 def save_fixed_templates(db_id: str, df_fixed_edited: pd.DataFrame):
@@ -182,6 +194,7 @@ def save_fixed_templates(db_id: str, df_fixed_edited: pd.DataFrame):
 
     existing_rows = ws.get_all_values()
     prev_len = len(existing_rows)
+    prev_cols = max([len(r) for r in existing_rows], default=0)
 
     clean = df_fixed_edited.copy()
     for c in FIXED_HEADERS:
@@ -195,7 +208,7 @@ def save_fixed_templates(db_id: str, df_fixed_edited: pd.DataFrame):
     for d in DAY_NAMES:
         clean[d] = clean[d].apply(normalize_time_cell)
 
-    _safe_replace_sheet_rows(ws, FIXED_HEADERS, clean.values.tolist(), prev_len)
+    _safe_replace_sheet_rows(ws, FIXED_HEADERS, clean.values.tolist(), prev_len, prev_cols)
     bump_db_cache_version(db_id)
 
 
@@ -246,6 +259,7 @@ def save_confirmed_week_schedule(db_id: str, week_str: str, df_confirmed: pd.Dat
 
     existing_rows = ws.get_all_values()
     prev_len = len(existing_rows)
+    prev_cols = max([len(r) for r in existing_rows], default=0)
     header_row = list(existing_rows[0]) if existing_rows and existing_rows[0] else list(WEEKLY_HEADERS)
     if len(header_row) < len(WEEKLY_HEADERS):
         header_row = list(WEEKLY_HEADERS)
@@ -274,7 +288,7 @@ def save_confirmed_week_schedule(db_id: str, week_str: str, df_confirmed: pd.Dat
             base_vals.extend([""] * (row_width - len(base_vals)))
         new_rows.append(base_vals)
 
-    _safe_replace_sheet_rows(ws, header_row, kept_rows + new_rows, prev_len)
+    _safe_replace_sheet_rows(ws, header_row, kept_rows + new_rows, prev_len, prev_cols)
     bump_db_cache_version(db_id)
 
 

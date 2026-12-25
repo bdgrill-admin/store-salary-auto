@@ -32,6 +32,9 @@ from store_registry import (
     load_store_settings,
     get_secret,
     get_gspread_client,
+    get_cached_spreadsheet,
+    get_db_cache_version,
+    bump_db_cache_version,
     dispatch_telegram_alert,
     send_telegram_target,
 )
@@ -282,9 +285,10 @@ def fetch_and_calculate_salary(
     high_tax_threshold: int,
     ongoing_start: datetime.date = None,
     ongoing_end: datetime.date = None,
+    cache_ver: int = 0,
 ):
-    gc = get_gspread_client()
-    db_ss = gc.open_by_key(db_id)
+    _ = cache_ver
+    db_ss = get_cached_spreadsheet(db_id)
     titles = [s.title.strip() for s in db_ss.worksheets()]
 
     reg_change_tab = (
@@ -1294,6 +1298,7 @@ with tab_calc:
             base_date = st.date_input(f"정산 기준일 (매월 {payroll_start_day}일 기준)", value=today_kst)
         with ctrl_2:
             if st.button("시트 새로고침", width="stretch"):
+                bump_db_cache_version(store_cfg["db_id"], clear_settings=True)
                 st.cache_data.clear()
                 for k in list(st.session_state.keys()):
                     if k.startswith((
@@ -1318,6 +1323,7 @@ with tab_calc:
             high_tax_threshold,
             ongoing_s,
             ongoing_e,
+            cache_ver=get_db_cache_version(store_cfg["db_id"]),
         )
 
         # 상단 컨트롤 카드 안에 반응형으로 집계 기간 + 파트타임 실시간 합계(미승인 포함) 표시

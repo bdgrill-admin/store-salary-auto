@@ -97,12 +97,17 @@ def get_db_cache_version(db_id: str) -> int:
     return int(_db_cache_versions().get(key, 0))
 
 
-def bump_db_cache_version(db_id: str) -> int:
+def bump_db_cache_version(db_id: str, clear_settings: bool = False) -> int:
     """지정 매장(db_id)의 직원·계약·스케줄·근태 캐시 버전을 올려 다른 화면에도 즉시 반영합니다."""
     key = str(db_id or "").strip()
     store = _db_cache_versions()
     new_ver = int(store.get(key, 0)) + 1
     store[key] = new_ver
+    if clear_settings:
+        try:
+            load_store_settings.clear()
+        except Exception:
+            pass
     return new_ver
 
 
@@ -155,13 +160,16 @@ def load_all_stores(include_inactive: bool = False) -> dict:
 
 
 def save_all_stores(stores_dict: dict):
-    """기준 시트('분당그릴' DB)의 '매장목록' 탭에 전체 지점 정보를 RAW 모드로 저장합니다."""
-    gc = get_gspread_client()
-    ss = gc.open_by_key(MASTER_DB_ID)
+    """기준 시트('분당그릴' DB)의 '매장목록' 탭에 전체 지점 정보를 안전하게(선행 clear 없음) RAW 모드로 저장합니다."""
+    ss = get_cached_spreadsheet(MASTER_DB_ID)
     titles = [ws.title.strip() for ws in ss.worksheets()]
+    prev_len = 0
     if "매장목록" in titles:
         ws = ss.worksheet("매장목록")
-        ws.clear()
+        try:
+            prev_len = len(ws.get_all_values())
+        except Exception:
+            prev_len = 0
     else:
         ws = ss.add_worksheet(title="매장목록", rows=50, cols=len(STORE_LIST_HEADERS))
 
@@ -180,16 +188,10 @@ def save_all_stores(stores_dict: dict):
         ])
 
     ws.update(range_name="A1", values=rows, value_input_option="RAW")
-
-
-def update_store_setting_keys(db_id: str, updates: dict, store_name: str = "분당그릴"):
-    """기존 '환경설정' 탭의 나머지 키를 보존한 채 지정 키만 병합 저장합니다."""
-    cur_cfg = load_store_settings(db_id, store_name)
-    merged = dict(cur_cfg)
-    for k, v in (updates or {}).items():
-        merged[str(k)] = str(v)
-    save_store_settings(db_id, merged)
-    load_store_settings.clear()
+    if prev_len > len(rows):
+        end_col = col_index_to_letter(len(STORE_LIST_HEADERS))
+        ws.batch_clear([f"A{len(rows) + 1}:{end_col}{prev_len}"])
+    load_all_stores.clear()
 
 
 def get_default_store_settings(store_name: str = "분당그릴") -> dict:
@@ -299,33 +301,36 @@ def load_store_settings(db_id: str, store_name: str = "분당그릴") -> dict:
 
 
 def save_store_settings(db_id: str, new_cfg: dict):
-    """해당 지점 DB의 '환경설정' 탭에 RAW 모드로 영구 저장합니다."""
-    gc = get_gspread_client()
-    ss = gc.open_by_key(db_id)
+    """해당 지점 DB의 '환경설정' 탭에 안전하게(선행 clear 없음) RAW 모드로 영구 저장합니다."""
+    ss = get_cached_spreadsheet(db_id)
     titles = [ws.title.strip() for ws in ss.worksheets()]
     merged = {}
+    prev_len = 0
     if "환경설정" in titles:
         ws = ss.worksheet("환경설정")
         try:
             old_rows = ws.get("A:C")
+            prev_len = len(old_rows)
             for r in old_rows[1:]:
                 if len(r) >= 2 and str(r[0]).strip():
                     merged[str(r[0]).strip()] = str(r[1]).strip()
         except Exception:
-            pass
-        ws.clear()
+            prev_len = 0
     else:
         ws = ss.add_worksheet(title="환경설정", rows=100, cols=4)
 
     for k, v in new_cfg.items():
         merged[str(k)] = str(v)
 
-    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now_str = kst_now().strftime("%Y-%m-%d %H:%M:%S")
     rows = [["설정키", "설정값", "최종수정일시"]]
     for k, v in merged.items():
         rows.append([str(k), str(v), now_str])
 
     ws.update(range_name="A1", values=rows, value_input_option="RAW")
+    if prev_len > len(rows):
+        ws.batch_clear([f"A{len(rows) + 1}:C{prev_len}"])
+    load_store_settings.clear()
 
 
 def update_store_setting_keys(db_id: str, updates: dict, store_name: str = "분당그릴"):

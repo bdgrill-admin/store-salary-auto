@@ -244,13 +244,17 @@ def update_single_staff_row(
     sheet_row: int,
     updated_dict: dict,
     expected_name: str = "",
+    expected_join_date: str = "",
+    expected_status: str = "",
 ):
-    """직원 1명의 행만 구글 시트에 즉시 반영합니다 (행 밀림 방지 검증 포함, 전체 덮어쓰기 없음)."""
+    """직원 1명의 행만 구글 시트에 즉시 반영합니다 (행 밀림·동명이인 구분 검증 포함, 전체 덮어쓰기 없음)."""
     db_ss = get_cached_spreadsheet(db_id)
     ws = db_ss.worksheet(tab_name)
     headers = _ensure_tab_headers(ws, expected_cols)
     all_rows = ws.get_all_values()
     name_idx = headers.index("이름") if "이름" in headers else None
+    join_idx = headers.index("입사일자") if "입사일자" in headers else None
+    status_idx = headers.index("상태") if "상태" in headers else None
 
     target_row = sheet_row
     cur_vals = all_rows[target_row - 1] if 2 <= target_row <= len(all_rows) else []
@@ -262,6 +266,17 @@ def update_single_staff_row(
                 for idx, r in enumerate(all_rows[1:], start=2)
                 if len(r) > name_idx and r[name_idx].strip() == expected_name.strip()
             ]
+            if len(matches) > 1 and (expected_join_date or expected_status):
+                narrowed = []
+                for idx, r in matches:
+                    r_join = r[join_idx].strip() if (join_idx is not None and len(r) > join_idx) else ""
+                    r_stat = r[status_idx].strip() if (status_idx is not None and len(r) > status_idx) else "재직"
+                    if (not expected_join_date or r_join == expected_join_date.strip()) and (
+                        not expected_status or r_stat == expected_status.strip()
+                    ):
+                        narrowed.append((idx, r))
+                if len(narrowed) == 1:
+                    matches = narrowed
             if len(matches) != 1:
                 raise RuntimeError(
                     f"'{expected_name}' 직원의 시트 위치가 변경되었거나 동명이인이 존재합니다. 새로고침 후 다시 수정해 주세요."
@@ -332,12 +347,22 @@ def save_staff_tabs(db_id: str, df_part_edited: pd.DataFrame, df_reg_edited: pd.
     r_ws.update(range_name="A1", values=[REG_COLS] + clean_r.values.tolist(), value_input_option="RAW")
 
 
+def _refresh_staff_store():
+    cur_s = st.session_state.get("staff_store_sel")
+    if cur_s in STORES:
+        bump_db_cache_version(STORES[cur_s]["db_id"], clear_settings=True)
+    else:
+        for _cfg in STORES.values():
+            bump_db_cache_version(_cfg["db_id"], clear_settings=True)
+
+
 selected_store = render_page_header(
     "직원관리",
     list(STORES.keys()),
     store_key="staff_store_sel",
     refresh_key="staff_refresh_btn",
     header_key="page_top_hdr_staff",
+    on_refresh=_refresh_staff_store,
 )
 
 store_cfg = STORES[selected_store]
@@ -363,7 +388,10 @@ df_part, df_reg = load_staff_sheets(
 st.caption("Step 1. 먼저 직원을 등록(파트타임/정규직)한 뒤 → Step 2. 하단 전자 근로계약서에서 해당 직원을 선택하면 기본정보가 자동으로 연동됩니다.")
 
 today_dt = kst_today()
-alert_threshold_days = int(app_cfg.get("health_alert_days", "30") or 30)
+try:
+    alert_threshold_days = max(1, int(float(app_cfg.get("health_alert_days", "30") or 30)))
+except Exception:
+    alert_threshold_days = 30
 health_alerts = []
 health_missing = []
 
@@ -662,6 +690,8 @@ with st.container(border=True):
                                     sheet_r,
                                     upd_dict,
                                     expected_name=old_name,
+                                    expected_join_date=str(active_edit_row.get("입사일자", "")).strip(),
+                                    expected_status=cur_status,
                                 )
                             except Exception as _st_err:
                                 st.error(str(_st_err))
@@ -692,6 +722,8 @@ with st.container(border=True):
                                     sheet_r,
                                     upd_dict,
                                     expected_name=old_name,
+                                    expected_join_date=str(active_edit_row.get("입사일자", "")).strip(),
+                                    expected_status=cur_status,
                                 )
                             except Exception as _st_err:
                                 st.error(str(_st_err))
@@ -897,7 +929,7 @@ with st.expander("+ 새 근로계약서 링크 생성하기 (직원 선택 필�
         default_pay_type = prefill.get("임금구분", "시급")
         default_pay_amt = prefill.get("금액", 12000 if default_pay_type == "시급" else 3000000)
 
-        default_start_date = _dt.date.today()
+        default_start_date = kst_today()
         raw_sdate = prefill.get("근로개시일", "")
         if raw_sdate:
             try:
@@ -966,11 +998,15 @@ with st.expander("+ 새 근로계약서 링크 생성하기 (직원 선택 필�
                 value=app_cfg.get("default_work_end", "22:00"),
                 key=f"new_c_w_end_{k_sfx}",
             )
+            try:
+                _def_brk = min(180, max(0, int(float(app_cfg.get("default_break_min", "30") or 30))))
+            except Exception:
+                _def_brk = 30
             c_break = st.number_input(
                 "휴게시간 (분)",
                 min_value=0,
                 max_value=180,
-                value=int(app_cfg.get("default_break_min", "30") or 30),
+                value=_def_brk,
                 step=10,
                 key=f"new_c_break_{k_sfx}",
             )
