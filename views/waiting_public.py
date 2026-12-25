@@ -685,6 +685,7 @@ with st.container(border=True):
                         from_phone=from_phone,
                         ticket_url=t_url,
                         notify_ops_room=True,
+                        app_cfg=app_cfg,
                     )
             st.query_params["ticket"] = ticket["대기ID"]
             st.rerun()

@@ -438,9 +438,10 @@ def enqueue_waiting_sms(
     ticket_url: str = "",
     notify_order_room: bool = False,
     notify_ops_room: bool = False,
+    app_cfg: dict | None = None,
 ) -> tuple[bool, str]:
     """
-    집 미니PC 관제 허브(봇_명령큐: SEND_WAITING_SMS)를 통해 솔라피 문자를 발송 요청합니다.
+    집 미니PC 관제 허브(봇_명령큐: SEND_WAITING_SMS)를 통해 솔라피 알림톡(승인 후 ON) 또는 문자를 발송 요청합니다.
     event_type: 'registered' | 'called' | 'recalled'
     """
     should_notify_ops = bool(notify_ops_room or notify_order_room)
@@ -452,9 +453,10 @@ def enqueue_waiting_sms(
     party = int(ticket.get("인원수", 1) or 1)
     baby = str(ticket.get("유아의자", "N")).strip().upper() == "Y"
     memo = str(ticket.get("비고", "") or "").strip()
+    wait_id_str = str(ticket.get("대기ID", "")).strip()
+    ahead_txt = "바로 다음 순서" if teams_ahead == 0 else f"앞 대기 {teams_ahead}팀"
 
     if event_type == "registered":
-        ahead_txt = "바로 다음 순서" if teams_ahead == 0 else f"앞 대기 {teams_ahead}팀"
         link_line = f"\n실시간 순서 확인: {ticket_url}" if ticket_url else ""
         sms_text = (
             f"[{store_name}] 웨이팅 {num}번 접수 완료!\n"
@@ -462,27 +464,55 @@ def enqueue_waiting_sms(
             f"차례가 되면 문자로 안내드립니다.{link_line}"
         )
         subj = f"[{store_name}] 웨이팅 {num}번 접수 안내"
+        ata_vars = {
+            "#{store_name}": store_name,
+            "#{wait_num}": str(num),
+            "#{guest_name}": name_with_nim,
+            "#{party_size}": str(party),
+            "#{ahead_txt}": ahead_txt,
+            "#{wait_id}": wait_id_str,
+        }
+        tpl_key = "solapi_tpl_wait_reg"
     elif event_type == "recalled":
         sms_text = (
             f"[{store_name}] 웨이팅 {num}번({name_with_nim}) 입장 재호출!\n"
             f"곧 다음 순서로 넘어갈 예정입니다. 지금 바로 카운터로 와주세요. ({store_phone})"
         )
         subj = f"[{store_name}] 웨이팅 {num}번 재호출"
+        ata_vars = {
+            "#{store_name}": store_name,
+            "#{wait_num}": str(num),
+            "#{guest_name}": name_with_nim,
+            "#{store_phone}": store_phone,
+        }
+        tpl_key = "solapi_tpl_wait_recall"
     else:
         sms_text = (
             f"[{store_name}] 웨이팅 {num}번({name_with_nim}) 지금 입장 차례입니다!\n"
             f"5분 내 매장 카운터로 와주세요. ({store_phone})"
         )
         subj = f"[{store_name}] 웨이팅 {num}번 입장 호출"
+        ata_vars = {
+            "#{store_name}": store_name,
+            "#{wait_num}": str(num),
+            "#{guest_name}": name_with_nim,
+            "#{store_phone}": store_phone,
+        }
+        tpl_key = "solapi_tpl_wait_call"
 
     if not is_valid_mobile_digits(digits) and not should_notify_ops:
         return False, "유효한 휴대폰 번호 없음"
+
+    cfg = app_cfg or {}
+    ata_enabled = str(cfg.get("waiting_alimtalk_enabled", "FALSE")).strip().upper() == "TRUE"
+    pf_id = str(cfg.get("solapi_kakao_pfid", "") or "").strip()
+    template_id = str(cfg.get(tpl_key, "") or "").strip()
 
     payload = {
         "db_id": db_id,
         "store_name": store_name,
         "event_type": event_type,
-        "wait_id": str(ticket.get("대기ID", "")),
+        "wait_id": wait_id_str,
         "wait_num": num,
         "name": name,
         "party_size": party,
@@ -492,6 +522,10 @@ def enqueue_waiting_sms(
         "from_phone": str(from_phone or "").strip(),
         "subject": subj,
         "sms_text": sms_text,
+        "alimtalk_enabled": bool(ata_enabled and pf_id and template_id),
+        "pf_id": pf_id,
+        "template_id": template_id,
+        "variables": ata_vars,
         "notify_ops_room": should_notify_ops,
         "total_active": int(total_active or 0),
     }

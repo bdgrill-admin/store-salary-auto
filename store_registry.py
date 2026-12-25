@@ -222,10 +222,15 @@ def get_default_store_settings(store_name: str = "분당그릴") -> dict:
         "bot_auto_pull": "TRUE",
         "bot_poll_interval_sec": "5",
         "bot_offline_alert_min": "10",
-        # 9. 현장 QR · 태블릿 웨이팅 및 솔라피 발신 기본값
+        # 9. 현장 QR · 태블릿 웨이팅 및 솔라피 발신/카카오 알림톡 기본값
         "waiting_open": "TRUE",
         "waiting_sms_enabled": "TRUE",
         "solapi_sender_phone": "",
+        "waiting_alimtalk_enabled": "FALSE",
+        "solapi_kakao_pfid": "KA01PF261225061853202yUAHSTb3dLi",
+        "solapi_tpl_wait_reg": "KA01TP261225063316409tbjE6jdmqOB",
+        "solapi_tpl_wait_call": "KA01TP261225063708982OB0bo3JlDNg",
+        "solapi_tpl_wait_recall": "KA01TP2612250638003748ck0Y2rF6Ll",
         "waiting_time_notice": "",
         "waiting_close_msg": "",
         # 10. 식자재 발주처 · 거래원장 수신처

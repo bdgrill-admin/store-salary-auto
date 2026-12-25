@@ -357,6 +357,30 @@ elif active_section == "웨이팅 · 입금":
                 placeholder=f"현재 현장 웨이팅 접수가 마감되었습니다. 입장 가능 여부는 매장 직원에게 문의해 주세요. ({current_cfg.get('store_phone', '031-713-0342')})",
             )
 
+            st.divider()
+            in_ata_on = st.checkbox(
+                "카카오 알림톡 우선 발송 사용 (건당 13원 · 솔라피 템플릿 '승인' 완료 후 체크하세요 / 미수신·오류 시 자동 문자 대체)",
+                value=(str(current_cfg.get("waiting_alimtalk_enabled", "FALSE")).strip().upper() == "TRUE"),
+            )
+            at1, at2 = st.columns(2)
+            in_kakao_pfid = at1.text_input(
+                "카카오 발신프로필 ID (pfId)",
+                value=str(current_cfg.get("solapi_kakao_pfid", "KA01PF261225061853202yUAHSTb3dLi") or ""),
+            )
+            in_tpl_reg = at2.text_input(
+                "접수 완료 템플릿 ID",
+                value=str(current_cfg.get("solapi_tpl_wait_reg", "KA01TP261225063316409tbjE6jdmqOB") or ""),
+            )
+            at3, at4 = st.columns(2)
+            in_tpl_call = at3.text_input(
+                "입장 호출 템플릿 ID",
+                value=str(current_cfg.get("solapi_tpl_wait_call", "KA01TP261225063708982OB0bo3JlDNg") or ""),
+            )
+            in_tpl_recall = at4.text_input(
+                "재호출 템플릿 ID",
+                value=str(current_cfg.get("solapi_tpl_wait_recall", "KA01TP2612250638003748ck0Y2rF6Ll") or ""),
+            )
+
         render_section_banner("실시간 계좌입금 · 지역화폐 모니터링", badge="영업시간 · 잔액제거", accent="emerald")
         with st.container(border=True):
             pay_c1, pay_c2 = st.columns([1.5, 1.0])
@@ -429,6 +453,11 @@ elif active_section == "웨이팅 · 입금":
                     "waiting_open": "TRUE" if in_waiting_open else "FALSE",
                     "waiting_sms_enabled": "TRUE" if in_waiting_sms else "FALSE",
                     "solapi_sender_phone": in_solapi_sender.strip(),
+                    "waiting_alimtalk_enabled": "TRUE" if in_ata_on else "FALSE",
+                    "solapi_kakao_pfid": in_kakao_pfid.strip(),
+                    "solapi_tpl_wait_reg": in_tpl_reg.strip(),
+                    "solapi_tpl_wait_call": in_tpl_call.strip(),
+                    "solapi_tpl_wait_recall": in_tpl_recall.strip(),
                     "waiting_time_notice": in_wait_notice.strip() or DEFAULT_WAIT_TIME_NOTICE,
                     "waiting_close_msg": in_wait_close_msg.strip(),
                     "payment_telegram_chat_id": in_pay_tg_chat_id.strip(),

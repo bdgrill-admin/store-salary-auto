@@ -199,6 +199,7 @@ def render_kiosk_fragment():
                         from_phone=from_phone,
                         ticket_url=t_url,
                         notify_ops_room=True,
+                        app_cfg=app_cfg,
                     )
                 st.session_state["_kiosk_last_receipt"] = {
                     "nonce": sub_ts,

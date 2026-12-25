@@ -1050,6 +1050,7 @@ def render_live_waiting_board():
                                     ticket=t_row,
                                     store_phone=store_phone,
                                     from_phone=from_phone,
+                                    app_cfg=app_cfg,
                                 )
                             st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 호출 문자를 발송 요청했습니다."
                             st.rerun()
@@ -1080,6 +1081,7 @@ def render_live_waiting_board():
                                     ticket=t_row,
                                     store_phone=store_phone,
                                     from_phone=from_phone,
+                                    app_cfg=app_cfg,
                                 )
                             st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 재호출 문자를 요청했습니다."
                             st.rerun()
@@ -1150,6 +1152,7 @@ with st.expander("➕ 현장 수기 등록 (태블릿·QR 사용이 어려운 �
                         from_phone=from_phone,
                         ticket_url=t_url,
                         notify_ops_room=True,
+                        app_cfg=app_cfg,
                     )
                 st.session_state["wait_flash_msg"] = (
                     f"이미 대기 중인 번호입니다 (#{int(ticket['대기번호']):02d} {ticket['성함']})."
