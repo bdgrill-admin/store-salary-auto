@@ -6,6 +6,8 @@
   <meta name="robots" content="noindex, nofollow" />
   <meta name="theme-color" content="#FAF8F4" />
   <title>분당그릴 실시간 웨이팅</title>
+  <link rel="preconnect" href="https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app" crossorigin />
+  <link rel="dns-prefetch" href="https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app" />
   <link rel="icon" type="image/png" href="../img/favicon.png" />
   <link rel="apple-touch-icon" href="../img/logo-seal.png" />
   <meta property="og:type" content="website" />
@@ -23,6 +25,7 @@
       height: 100dvh;
       overflow: hidden;
       background: #FAF8F4;
+      font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
       -webkit-text-size-adjust: 100%;
     }
     .frame-wrap {
@@ -44,23 +47,142 @@
       display: block;
       background: #FAF8F4;
     }
+    /* 카카오톡 인앱 브라우저 클릭 즉시(0.1초) 노출되는 브랜드 대기표 스플래시 */
+    .splash {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: #FAF8F4;
+      transition: opacity 0.28s ease;
+    }
+    .splash.hide {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .splash-card {
+      width: 100%;
+      max-width: 340px;
+      background: #FFFFFF;
+      border: 1px solid #CFC5B6;
+      border-top: 2.5px solid #1C1A17;
+      padding: 26px 22px 24px 22px;
+      text-align: center;
+      box-shadow: 0 6px 20px rgba(28, 26, 23, 0.05);
+    }
+    .splash-seal {
+      width: 38px;
+      height: 38px;
+      object-fit: contain;
+      display: block;
+      margin: 0 auto 8px auto;
+    }
+    .splash-brand {
+      font-size: 1.15rem;
+      font-weight: 800;
+      color: #1C1A17;
+      letter-spacing: 0.02em;
+    }
+    .splash-num {
+      font-size: 2.35rem;
+      font-weight: 800;
+      color: #A32920;
+      margin: 10px 0 4px 0;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+    }
+    .splash-num small {
+      font-size: 1.05rem;
+      color: #1C1A17;
+      margin-left: 2px;
+    }
+    .splash-msg {
+      font-size: 0.85rem;
+      color: #4A453E;
+      font-weight: 600;
+      margin-top: 8px;
+      line-height: 1.5;
+    }
+    .splash-bar {
+      width: 100%;
+      height: 3px;
+      background: #EAE3D7;
+      overflow: hidden;
+      margin-top: 16px;
+      position: relative;
+    }
+    .splash-bar::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: -40%;
+      width: 45%;
+      height: 100%;
+      background: #A32920;
+      animation: slideBar 1.15s ease-in-out infinite;
+    }
+    @keyframes slideBar {
+      0% { left: -45%; }
+      100% { left: 105%; }
+    }
   </style>
 </head>
 <body>
   <div class="frame-wrap">
     <iframe id="waitFrame" title="분당그릴 실시간 웨이팅" allow="clipboard-write"></iframe>
   </div>
+  <div class="splash" id="waitSplash">
+    <div class="splash-card">
+      <img class="splash-seal" src="../img/logo-seal.png" alt="분당그릴" />
+      <div class="splash-brand" id="spBrand">분당그릴</div>
+      <div class="splash-num" id="spNum" style="display:none;"></div>
+      <div class="splash-msg" id="spMsg">실시간 대기 현황을 불러오고 있습니다...</div>
+      <div class="splash-bar"></div>
+    </div>
+  </div>
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search);
       var store = params.get("store") || "분당그릴";
       var ticket = params.get("ticket") || "";
+      var spBrand = document.getElementById("spBrand");
+      var spNum = document.getElementById("spNum");
+      var spMsg = document.getElementById("spMsg");
+      if (spBrand) spBrand.textContent = store;
+      if (ticket) {
+        var parts = ticket.split("-");
+        if (parts.length >= 2 && /^\d+$/.test(parts[1]) && spNum) {
+          spNum.innerHTML = parts[1] + "<small>번</small>";
+          spNum.style.display = "block";
+        }
+        if (spMsg) spMsg.textContent = "내 앞 실시간 대기 순서를 확인하고 있습니다...";
+      }
+
       var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting=" + encodeURIComponent(store);
       if (ticket) {
         target += "&ticket=" + encodeURIComponent(ticket);
       }
-      target += "&embed=true&embed_options=light_theme";
-      document.getElementById("waitFrame").src = target;
+      target += "&embed=true&embed_options=light_theme,hide_loading_screen";
+
+      var frame = document.getElementById("waitFrame");
+      var splash = document.getElementById("waitSplash");
+      var dismissed = false;
+      function hideSplash() {
+        if (dismissed || !splash) return;
+        dismissed = true;
+        splash.classList.add("hide");
+        setTimeout(function () {
+          if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
+        }, 350);
+      }
+      frame.addEventListener("load", function () {
+        setTimeout(hideSplash, 900);
+      });
+      setTimeout(hideSplash, 4200);
+      frame.src = target;
     })();
   </script>
 </body>

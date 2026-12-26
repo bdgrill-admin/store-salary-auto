@@ -545,6 +545,26 @@ def enqueue_waiting_sms(
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
+def load_seal_logo_b64() -> str:
+    """모바일 QR·대기표 경량 로딩용: 인장 로고(logo-seal.png)만 빠르게 인코딩합니다."""
+    seal_p = Path(__file__).resolve().parent / "docs" / "img" / "logo-seal.png"
+    if not seal_p.exists():
+        return ""
+    raw = seal_p.read_bytes()
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(raw)) as im:
+            im.thumbnail((110, 110), Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            im.save(out, format="PNG", optimize=True)
+            raw = out.getvalue()
+    except Exception:
+        pass
+    return base64.b64encode(raw).decode("ascii")
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
 def load_brand_logos_b64() -> tuple[str, str]:
     """공식 홈페이지(docs/img/)의 분당그릴 풀로고와 인장 로고를 최적화된 PNG base64로 반환합니다."""
     base_dir = Path(__file__).resolve().parent / "docs" / "img"

@@ -36,7 +36,7 @@ from waiting_utils import (
     is_valid_mobile_digits,
     kst_now,
     kst_today_str,
-    load_brand_logos_b64,
+    load_seal_logo_b64,
     load_waiting_today,
     normalize_phone,
     register_waiting_entry,
@@ -48,7 +48,7 @@ st.markdown(
     """
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
     <style>
         :root {
             --bg: #FAF8F4;
@@ -324,14 +324,12 @@ st.markdown(
 
 def _resolve_store() -> tuple[str, dict]:
     raw_param = str(st.query_params.get("waiting", "") or st.query_params.get("store", "")).strip()
-    all_stores_map = load_all_stores(include_inactive=True)
+    decoded = unquote(raw_param).strip() if raw_param else ""
+    if not decoded or decoded in ("1", "true", "default", "분당그릴"):
+        return "분당그릴", {"db_id": MASTER_DB_ID}
 
-    if raw_param and raw_param.lower() not in ("1", "true", "default"):
-        cand = raw_param
-        if cand not in all_stores_map:
-            decoded = unquote(raw_param).strip()
-            if decoded in all_stores_map:
-                cand = decoded
+    all_stores_map = load_all_stores(include_inactive=True)
+    for cand in (raw_param, decoded):
         if cand in all_stores_map:
             return cand, all_stores_map[cand]
 
@@ -355,7 +353,7 @@ waiting_open = str(app_cfg.get("waiting_open", "TRUE")).strip().upper() != "FALS
 waiting_sms_enabled = str(app_cfg.get("waiting_sms_enabled", "TRUE")).strip().upper() != "FALSE"
 wait_notice = str(app_cfg.get("waiting_time_notice") or DEFAULT_WAIT_TIME_NOTICE).strip()
 
-logo_full_b64, logo_seal_b64 = load_brand_logos_b64()
+logo_seal_b64 = load_seal_logo_b64()
 ticket_param = str(st.query_params.get("ticket", "") or "").strip()
 
 

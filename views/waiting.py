@@ -19,7 +19,6 @@ from urllib.parse import unquote
 
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 from store_registry import (
     get_cached_spreadsheet,
@@ -636,37 +635,199 @@ def _md_html(raw_html: str) -> None:
     st.markdown(compact, unsafe_allow_html=True)
 
 
+_CHIME_JS = """
+const SEEN_TOKENS = new Set();
+
+function buildBellWavDataUri() {
+  if (window.__bdgrillBellWavUri) return window.__bdgrillBellWavUri;
+  const sampleRate = 22050;
+  const duration = 1.05;
+  const numSamples = Math.floor(sampleRate * duration);
+  const buffer = new ArrayBuffer(44 + numSamples * 2);
+  const view = new DataView(buffer);
+  function writeStr(offset, str) {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  }
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + numSamples * 2, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, numSamples * 2, true);
+
+  const notes = [
+    { freq: 659.25, start: 0.00, dur: 0.36 },
+    { freq: 880.00, start: 0.20, dur: 0.42 },
+    { freq: 1046.50, start: 0.42, dur: 0.58 },
+  ];
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / sampleRate;
+    let sample = 0;
+    for (let n = 0; n < notes.length; n++) {
+      const nt = notes[n];
+      if (t >= nt.start && t <= nt.start + nt.dur) {
+        const lt = t - nt.start;
+        const attack = Math.min(1.0, lt / 0.012);
+        const decay = Math.exp(-lt * 4.2);
+        const env = attack * decay;
+        sample += env * (
+          0.62 * Math.sin(2 * Math.PI * nt.freq * lt) +
+          0.22 * Math.sin(2 * Math.PI * nt.freq * 2 * lt) +
+          0.08 * Math.sin(2 * Math.PI * nt.freq * 3 * lt)
+        );
+      }
+    }
+    const clamped = Math.max(-0.95, Math.min(0.95, sample));
+    view.setInt16(44 + i * 2, Math.floor(clamped * 32767), true);
+  }
+  let binary = "";
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+  window.__bdgrillBellWavUri = "data:audio/wav;base64," + btoa(binary);
+  return window.__bdgrillBellWavUri;
+}
+
+function ensureAudioCtx() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  if (!window.__bdgrillAudioCtx) {
+    window.__bdgrillAudioCtx = new AC();
+  }
+  if (window.__bdgrillAudioCtx.state === "suspended") {
+    window.__bdgrillAudioCtx.resume().catch(() => {});
+  }
+  return window.__bdgrillAudioCtx;
+}
+
+function playRestaurantBell() {
+  let playedHtmlAudio = false;
+  try {
+    const uri = buildBellWavDataUri();
+    const aud = new Audio(uri);
+    aud.volume = 1.0;
+    const p = aud.play();
+    if (p && p.catch) {
+      p.catch(() => { playWebAudioFallback(); });
+    }
+    playedHtmlAudio = true;
+  } catch (_) {}
+
+  if (!playedHtmlAudio) {
+    playWebAudioFallback();
+  }
+}
+
+function playWebAudioFallback() {
+  try {
+    const ctx = ensureAudioCtx();
+    if (!ctx) return;
+    const notes = [
+      [659.25, 0.00, 0.36],
+      [880.00, 0.20, 0.42],
+      [1046.50, 0.42, 0.56],
+    ];
+    notes.forEach(([freq, st, dur]) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + st);
+      g.gain.setValueAtTime(0.001, ctx.currentTime + st);
+      g.gain.exponentialRampToValueAtTime(0.55, ctx.currentTime + st + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + st + dur);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(ctx.currentTime + st);
+      osc.stop(ctx.currentTime + st + dur);
+    });
+  } catch (_) {}
+}
+
+if (!window.__bdgrillAudioUnlockBound) {
+  window.__bdgrillAudioUnlockBound = true;
+  const unlock = () => {
+    ensureAudioCtx();
+    buildBellWavDataUri();
+  };
+  window.addEventListener("pointerdown", unlock, { passive: true });
+  window.addEventListener("keydown", unlock, { passive: true });
+}
+
+export default function (component) {
+  const { data, parentElement } = component;
+  const d = data || {};
+  const mode = d.mode || "trigger";
+  const token = String(d.token || "");
+
+  if (mode === "button") {
+    let btn = parentElement.querySelector("#bg-chime-test-btn");
+    if (!btn) {
+      parentElement.innerHTML = `<button id="bg-chime-test-btn" type="button" class="chime-test-btn">🔊 벨 테스트</button>`;
+      btn = parentElement.querySelector("#bg-chime-test-btn");
+      btn.addEventListener("click", () => {
+        ensureAudioCtx();
+        playRestaurantBell();
+        const orig = btn.textContent;
+        btn.textContent = "🔊 울림 완료!";
+        btn.classList.add("ringing");
+        setTimeout(() => {
+          btn.textContent = orig;
+          btn.classList.remove("ringing");
+        }, 1200);
+      });
+    }
+    return;
+  }
+
+  if (token && !SEEN_TOKENS.has(token)) {
+    SEEN_TOKENS.add(token);
+    playRestaurantBell();
+  }
+}
+"""
+
+_CHIME_CSS = """
+:host { display: block; width: 100%; }
+.chime-test-btn {
+  width: 100%;
+  height: 36px;
+  border-radius: 8px;
+  border: 1.5px solid #F59E0B;
+  background: #FFFBEB;
+  color: #92400E;
+  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+  font-size: 0.83rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  padding: 0 8px;
+  transition: background 0.12s ease, transform 0.08s ease;
+}
+.chime-test-btn:active, .chime-test-btn.ringing {
+  background: #FDE68A;
+  border-color: #D97706;
+}
+"""
+
+_CHIME_COMPONENT = st.components.v2.component(
+    "bdgrill_board_chime",
+    html="<div></div>",
+    css=_CHIME_CSS,
+    js=_CHIME_JS,
+)
+
+
 def _play_tablet_chime(nonce: str):
-    """외부 음원 없이 브라우저 내장 Web Audio API로 맑은 2음 벨소리(딩-동)를 울립니다."""
-    components.html(
-        f"""
-        <script>
-        (function() {{
-            // nonce: {nonce}
-            try {{
-                var AudioCtx = window.AudioContext || window.webkitAudioContext;
-                if (!AudioCtx) return;
-                var ctx = new AudioCtx();
-                function tone(freq, startSec, durSec, gainVal) {{
-                    var osc = ctx.createOscillator();
-                    var g = ctx.createGain();
-                    osc.type = "sine";
-                    osc.frequency.setValueAtTime(freq, ctx.currentTime + startSec);
-                    g.gain.setValueAtTime(0.001, ctx.currentTime + startSec);
-                    g.gain.exponentialRampToValueAtTime(gainVal, ctx.currentTime + startSec + 0.02);
-                    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + startSec + durSec);
-                    osc.connect(g);
-                    g.connect(ctx.destination);
-                    osc.start(ctx.currentTime + startSec);
-                    osc.stop(ctx.currentTime + startSec + durSec);
-                }}
-                tone(659.25, 0.0, 0.35, 0.28);
-                tone(880.00, 0.22, 0.55, 0.30);
-            }} catch (e) {{}}
-        }})();
-        </script>
-        """,
-        height=0,
+    """메인 윈도우 컨텍스트(CCv2)에서 태블릿 미디어 볼륨 채널로 3음 차임벨을 즉시 재생합니다."""
+    _CHIME_COMPONENT(
+        data={"mode": "trigger", "token": str(nonce)},
+        key=f"chime_trig_{re.sub(r'[^a-zA-Z0-9_]', '_', str(nonce))[:40]}",
     )
 
 
@@ -761,10 +922,10 @@ _is_open_now = str(_pre_cfg.get("waiting_open", "TRUE")).strip().upper() != "FAL
 with st.container(key="wait_top_hdr"):
     if len(store_names) <= 1:
         selected_store = store_names[0]
-        hc1, hc3, hc4, hc5 = st.columns([1.95, 1.05, 0.92, 0.78], vertical_alignment="center")
+        hc1, hc3, hc4, hc_test, hc5 = st.columns([1.65, 0.98, 0.88, 0.82, 0.72], vertical_alignment="center")
         hc2 = None
     else:
-        hc1, hc2, hc3, hc4, hc5 = st.columns([1.85, 0.78, 0.96, 0.82, 0.72], vertical_alignment="center")
+        hc1, hc2, hc3, hc4, hc_test, hc5 = st.columns([1.55, 0.72, 0.92, 0.82, 0.78, 0.68], vertical_alignment="center")
     with hc1:
         st.markdown('<div class="app-title" style="white-space:nowrap;">▪&nbsp;&nbsp;입금 · 웨이팅 보드</div>', unsafe_allow_html=True)
     if hc2 is not None:
@@ -792,8 +953,10 @@ with st.container(key="wait_top_hdr"):
         if st.button(snd_lbl, width="stretch", key="wait_sound_toggle"):
             st.session_state["wait_sound_on"] = not snd_on
             if not snd_on:
-                st.session_state["_wait_test_chime"] = kst_now().isoformat()
+                st.session_state["_wait_test_chime"] = f"toggle_{kst_now().timestamp()}"
             st.rerun()
+    with hc_test:
+        _CHIME_COMPONENT(data={"mode": "button"}, key="wait_chime_test_btn", width="stretch")
     with hc5:
         if st.button("새로고침", icon=":material/refresh:", width="stretch", key="wait_refresh_btn"):
             load_waiting_today.clear()
@@ -801,8 +964,9 @@ with st.container(key="wait_top_hdr"):
             load_store_settings.clear()
             st.rerun()
 
-if st.session_state.pop("_wait_test_chime", None):
-    _play_tablet_chime("manual_test")
+_manual_chime_tok = st.session_state.pop("_wait_test_chime", None)
+if _manual_chime_tok:
+    _play_tablet_chime(_manual_chime_tok)
 
 store_cfg = STORES[selected_store]
 db_id = store_cfg["db_id"]
