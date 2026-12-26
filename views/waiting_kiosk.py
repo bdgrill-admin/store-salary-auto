@@ -48,9 +48,12 @@ st.markdown(
             overflow: hidden !important;
         }
         [data-testid="stSidebar"], [data-testid="collapsedControl"],
-        header[data-testid="stHeader"], footer { display: none !important; }
+        header[data-testid="stHeader"], footer,
+        [data-testid="stToolbar"], [data-testid="stDecoration"],
+        [data-testid="stStatusWidget"], [data-testid="stBottom"],
+        [class*="viewerBadge"], [class*="stAppDeployButton"] { display: none !important; }
         .block-container, div[data-testid="stMainBlockContainer"] {
-            padding: 6px 8px !important;
+            padding: 4px 6px !important;
             margin: 0 !important;
             max-width: 100% !important;
             height: 100vh !important;
@@ -130,7 +133,7 @@ def render_kiosk_fragment():
             act_df["_ord"] = act_df["상태"].apply(lambda s: 0 if s == STATUS_CALLED else 1)
             act_df = act_df.sort_values(["_ord", "대기번호"]).reset_index(drop=True)
             active_cnt = len(act_df)
-            max_show = 4
+            max_show = 4 if active_cnt <= 4 else 3
             for _, r in act_df.head(max_show).iterrows():
                 queue_items.append(
                     {

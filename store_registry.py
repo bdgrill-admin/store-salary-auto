@@ -271,7 +271,7 @@ def get_default_store_settings(store_name: str = "분당그릴") -> dict:
         "waiting_open": "TRUE",
         "waiting_sms_enabled": "TRUE",
         "solapi_sender_phone": "",
-        "waiting_alimtalk_enabled": "FALSE",
+        "waiting_alimtalk_enabled": "TRUE",
         "solapi_kakao_pfid": "KA01PF261225061853202yUAHSTb3dLi",
         "solapi_tpl_wait_reg": "KA01TP261225063316409tbjE6jdmqOB",
         "solapi_tpl_wait_call": "KA01TP261225063708982OB0bo3JlDNg",

@@ -359,8 +359,8 @@ elif active_section == "웨이팅 · 입금":
 
             st.divider()
             in_ata_on = st.checkbox(
-                "카카오 알림톡 우선 발송 사용 (건당 13원 · 솔라피 템플릿 '승인' 완료 후 체크하세요 / 미수신·오류 시 자동 문자 대체)",
-                value=(str(current_cfg.get("waiting_alimtalk_enabled", "FALSE")).strip().upper() == "TRUE"),
+                "카카오 알림톡 우선 발송 사용 (건당 13원 · 승인 완료 가동 중 / 미수신·오류 시 자동 문자 대체)",
+                value=(str(current_cfg.get("waiting_alimtalk_enabled", "TRUE")).strip().upper() != "FALSE"),
             )
             at1, at2 = st.columns(2)
             in_kakao_pfid = at1.text_input(

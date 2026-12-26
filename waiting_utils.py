@@ -504,7 +504,7 @@ def enqueue_waiting_sms(
         return False, "유효한 휴대폰 번호 없음"
 
     cfg = app_cfg or {}
-    ata_enabled = str(cfg.get("waiting_alimtalk_enabled", "FALSE")).strip().upper() == "TRUE"
+    ata_enabled = str(cfg.get("waiting_alimtalk_enabled", "TRUE")).strip().upper() != "FALSE"
     pf_id = str(cfg.get("solapi_kakao_pfid", "") or "").strip()
     template_id = str(cfg.get(tpl_key, "") or "").strip()
 

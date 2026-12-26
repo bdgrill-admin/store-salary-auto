@@ -1038,9 +1038,9 @@ def render_live_waiting_board():
 
                 if not is_called:
                     with c_b1:
-                        if st.button("📢 호출문자", type="primary", width="stretch", key=f"w_call_{wid}"):
+                        if st.button("📢 호출알림", type="primary", width="stretch", key=f"w_call_{wid}"):
                             t_row = update_waiting_status(
-                                db_id, wid, STATUS_CALLED, sms_note="입장호출 문자 요청" if waiting_sms_enabled else "호출됨"
+                                db_id, wid, STATUS_CALLED, sms_note="입장호출 발송 요청" if waiting_sms_enabled else "호출됨"
                             )
                             if t_row and waiting_sms_enabled:
                                 enqueue_waiting_sms(
@@ -1052,7 +1052,7 @@ def render_live_waiting_board():
                                     from_phone=from_phone,
                                     app_cfg=app_cfg,
                                 )
-                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 호출 문자를 발송 요청했습니다."
+                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 호출 알림톡(문자)을 발송 요청했습니다."
                             st.rerun()
                     with c_b2:
                         if st.button("✅ 바로입장", width="stretch", key=f"w_seat_direct_{wid}"):
@@ -1072,7 +1072,7 @@ def render_live_waiting_board():
                             st.rerun()
                     with c_b2:
                         if st.button("📢 재호출", width="stretch", key=f"w_recall_{wid}"):
-                            t_row = update_waiting_status(db_id, wid, STATUS_CALLED, sms_note="재호출 문자 요청")
+                            t_row = update_waiting_status(db_id, wid, STATUS_CALLED, sms_note="재호출 발송 요청")
                             if t_row and waiting_sms_enabled:
                                 enqueue_waiting_sms(
                                     db_id=db_id,
@@ -1083,7 +1083,7 @@ def render_live_waiting_board():
                                     from_phone=from_phone,
                                     app_cfg=app_cfg,
                                 )
-                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 재호출 문자를 요청했습니다."
+                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 재호출 알림톡(문자)을 요청했습니다."
                             st.rerun()
                     with c_b3:
                         if st.button("노쇼", width="stretch", key=f"w_noshow_{wid}"):

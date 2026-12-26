@@ -58,12 +58,13 @@ KIOSK_CSS = """
 
 .bgk-shell {
   width: 100%;
-  height: calc(100vh - 12px);
-  height: calc(100dvh - 12px);
+  height: calc(100vh - 8px);
+  height: calc(100dvh - 8px);
   min-height: 445px;
   max-height: 860px;
   display: grid;
-  grid-template-columns: 37% 63%;
+  grid-template-columns: 40% 60%;
+  grid-template-rows: minmax(0, 1fr);
   background: var(--bg);
   color: var(--ink);
   border: 1px solid var(--line-strong);
@@ -77,10 +78,10 @@ KIOSK_CSS = """
 .bgk-aside {
   background: #EFEAE0;
   border-right: 1px solid var(--line-strong);
-  padding: 16px 22px 18px 22px;
+  padding: 11px 16px 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-height: 0;
 }
 
@@ -89,11 +90,11 @@ KIOSK_CSS = """
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-bottom: 10px;
+  padding-bottom: 7px;
   border-bottom: 1px solid var(--line-strong);
 }
 .bgk-logo-full {
-  height: 78px;
+  height: 58px;
   width: auto;
   object-fit: contain;
   display: block;
@@ -112,7 +113,7 @@ KIOSK_CSS = """
   gap: 9px;
   background: var(--bg);
   border: 1px solid var(--line-strong);
-  padding: 6px 8px 6px 11px;
+  padding: 5px 7px 5px 10px;
 }
 .bgk-top-qr-txt {
   text-align: right;
@@ -137,8 +138,8 @@ KIOSK_CSS = """
   letter-spacing: 0.01em;
 }
 .bgk-qr-img {
-  width: 60px;
-  height: 60px;
+  width: 54px;
+  height: 54px;
   display: block;
   flex-shrink: 0;
   background: #FFFFFF;
@@ -146,8 +147,8 @@ KIOSK_CSS = """
   border: 1px solid var(--line);
 }
 .bgk-tagline {
-  margin-top: 7px;
-  font-size: 0.79rem;
+  margin-top: 5px;
+  font-size: 0.76rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--ink-soft);
@@ -160,10 +161,10 @@ KIOSK_CSS = """
   background: var(--surface);
   border: 1px solid #C8BEB0;
   border-top: 3px solid var(--ink);
-  padding: 14px 16px 12px 16px;
+  padding: 10px 14px 9px 14px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 7px;
   box-shadow: 0 4px 14px rgba(28, 26, 23, 0.05);
 }
 .bgk-ledger-head {
@@ -171,11 +172,12 @@ KIOSK_CSS = """
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 8px;
+  padding-bottom: 6px;
   border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
 }
 .bgk-ledger-k {
-  font-size: 0.96rem;
+  font-size: 0.92rem;
   font-weight: 800;
   letter-spacing: -0.01em;
   color: var(--ink);
@@ -201,13 +203,14 @@ KIOSK_CSS = """
 .bgk-count-hero {
   background: #FAF7F2;
   border: 1px solid #E2D9CB;
-  padding: 10px 14px;
+  padding: 7px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
 }
 .bgk-cell-label {
-  font-size: 0.98rem;
+  font-size: 0.93rem;
   font-weight: 800;
   color: var(--ink);
 }
@@ -219,7 +222,7 @@ KIOSK_CSS = """
 }
 .bgk-cell-val {
   font-family: var(--serif);
-  font-size: 2.55rem;
+  font-size: 2.2rem;
   font-weight: 700;
   color: var(--seal);
   line-height: 1;
@@ -238,8 +241,8 @@ KIOSK_CSS = """
 
 /* 실시간 대기자 명단 (마스킹) */
 .bgk-queue-box {
-  flex: 1;
-  min-height: 0;
+  flex: 1 1 auto;
+  min-height: 96px;
   border: 1px solid var(--line);
   background: #FFFFFF;
   display: flex;
@@ -250,12 +253,13 @@ KIOSK_CSS = """
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 12px;
+  padding: 5px 10px;
   background: #F4EFE7;
   border-bottom: 1px solid var(--line);
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   font-weight: 800;
   color: var(--ink-soft);
+  flex-shrink: 0;
 }
 .bgk-queue-list {
   flex: 1;
@@ -268,9 +272,9 @@ KIOSK_CSS = """
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 7px 12px;
+  padding: 5px 10px;
   border-bottom: 1px solid #EFEAE2;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
 }
 .bgk-q-row:last-child {
   border-bottom: none;
@@ -316,21 +320,22 @@ KIOSK_CSS = """
   font-weight: 800;
 }
 .bgk-q-more {
-  padding: 5px 12px;
+  padding: 4px 10px;
   text-align: center;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 700;
   color: var(--ink-soft);
   background: #FAF8F4;
   border-top: 1px dashed var(--line-strong);
+  flex-shrink: 0;
 }
 .bgk-q-empty {
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 14px 12px;
-  font-size: 0.82rem;
+  padding: 10px;
+  font-size: 0.8rem;
   font-weight: 600;
   color: var(--muted);
   text-align: center;
@@ -340,19 +345,20 @@ KIOSK_CSS = """
   background: #FAF8F4;
   border: 1px solid #E4DDD2;
   border-left: 4px solid var(--seal);
-  padding: 9px 12px;
+  padding: 7px 10px;
+  flex-shrink: 0;
 }
 .bgk-wait-notice-title {
-  font-size: 0.8rem;
+  font-size: 0.76rem;
   font-weight: 800;
   color: var(--seal);
-  margin-bottom: 3px;
+  margin-bottom: 2px;
   letter-spacing: -0.01em;
 }
 .bgk-wait-notice {
-  font-size: 0.82rem;
+  font-size: 0.76rem;
   color: var(--ink);
-  line-height: 1.52;
+  line-height: 1.43;
   font-weight: 500;
 }
 .bgk-wait-notice strong {
@@ -361,18 +367,21 @@ KIOSK_CSS = """
   background: linear-gradient(transparent 62%, #F3DFDC 62%);
 }
 .bgk-card-foot {
-  padding-top: 7px;
+  padding-top: 5px;
   border-top: 1px dashed var(--line-strong);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 600;
   color: var(--muted);
   text-align: center;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* ===== 우측 입력 · 키패드 컬럼 ===== */
 .bgk-main {
   background: var(--bg);
-  padding: 18px 30px 18px 30px;
+  padding: 15px 24px 15px 24px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -841,6 +850,15 @@ export default function (component) {
 
   let st = INSTANCES.get(parentElement);
   if (!st) {
+    try {
+      const docs = [window.parent && window.parent.document, window.top && window.top.document];
+      docs.forEach((doc) => {
+        if (!doc || !doc.querySelectorAll) return;
+        doc.querySelectorAll('[class*="viewerBadge"], [class*="profileContainer"], a[href*="streamlit.io/cloud"]').forEach((el) => {
+          el.style.setProperty("display", "none", "important");
+        });
+      });
+    } catch (_) {}
     st = {
       digits: "",
       party: 2,
@@ -970,7 +988,7 @@ export default function (component) {
     const activeCnt = Number(d.active_cnt || 0);
     const waitNotice = d.wait_notice || "식사 중인 손님을 재촉하지 않고 정성껏 상을 준비해 드리고 있어 정확한 예상 대기시간은 안내드리지 못하고 있습니다. 자리가 마련되는 대로 가장 먼저 문자로 모시겠습니다.";
     const waitNoticeHtml = formatWaitNoticeHtml(waitNotice);
-    const countSubTxt = activeCnt === 0 ? "지금 등록하시면 첫 번째 순서입니다" : "순서대로 입장 문자를 보내드립니다";
+    const countSubTxt = activeCnt === 0 ? "지금 등록하시면 첫 번째 순서입니다" : "순서대로 입장 알림톡·문자를 보내드립니다";
     const isOpen = d.waiting_open !== false;
     const closeMsg = d.close_msg || "현재 현장 웨이팅 접수가 마감되었습니다. 입장 가능 여부는 매장 직원에게 문의해 주세요.";
     const qrB64 = d.qr_b64 || "";
@@ -1085,8 +1103,8 @@ export default function (component) {
             <div class="bgk-slip-num">${numStr}<span style="font-size:1.35rem;font-weight:600;margin-left:4px;">번</span></div>
             <div class="bgk-slip-meta">${r.name || ""} · ${r.party_size || 2}명 · ${aheadTxt}</div>
             <div class="bgk-slip-desc">
-              입력하신 번호로 접수 확인 문자를 발송했습니다.<br/>
-              입장 순서가 되면 문자로 다시 안내해 드립니다.
+              입력하신 번호로 접수 확인 알림톡(문자)을 발송했습니다.<br/>
+              입장 순서가 되면 다시 안내해 드립니다.
             </div>
             <div class="bgk-timer-track"><div class="bgk-timer-bar" id="bgk-bar"></div></div>
             <div class="bgk-slip-actions">
@@ -1158,7 +1176,7 @@ export default function (component) {
             <div class="bgk-wait-notice-title">대기시간 안내</div>
             <div class="bgk-wait-notice">${waitNoticeHtml}</div>
           </div>
-          <div class="bgk-card-foot">호출 문자 수신 후 5분 이내 카운터로 방문해 주세요</div>
+          <div class="bgk-card-foot">호출 알림 수신 후 5분 이내 카운터로 방문해 주세요</div>
         </div>
       </aside>
 
@@ -1173,7 +1191,7 @@ export default function (component) {
           <div class="bgk-phone-wrap">
             <div class="bgk-field-head">
               <span class="bgk-field-title">휴대폰 번호</span>
-              <span class="bgk-field-hint">입장 차례가 되면 문자로 호출해 드립니다</span>
+              <span class="bgk-field-hint">입장 차례가 되면 카카오 알림톡·문자로 호출해 드립니다</span>
             </div>
             <div class="bgk-phone-display">
               <span class="bgk-ph-pre">010</span>
@@ -1204,7 +1222,7 @@ export default function (component) {
         <div class="bgk-footer">
           <div class="bgk-consent-bar" data-action="toggle-agree">
             <span class="bgk-box ${st.agreed ? "on" : ""}">${st.agreed ? CHECK_SVG : ""}</span>
-            <span class="bgk-consent-txt"><b>[필수]</b> 호출 문자 발송을 위한 연락처 수집·이용 동의 (당일 영업 종료 후 자동 파기)</span>
+            <span class="bgk-consent-txt"><b>[필수]</b> 호출 알림톡·문자 발송을 위한 연락처 수집·이용 동의 (당일 영업 종료 후 자동 파기)</span>
           </div>
           <button type="button" class="bgk-submit-btn" data-action="submit" ${st.submitting || st.digits.length < 8 ? "disabled" : ""}>
             ${st.submitting ? "웨이팅 등록 중..." : `웨이팅 등록하기 (${st.party}명)`}

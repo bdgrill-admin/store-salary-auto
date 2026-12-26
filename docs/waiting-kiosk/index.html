@@ -47,7 +47,7 @@
     (function () {
       var params = new URLSearchParams(window.location.search);
       var store = params.get("store") || "분당그릴";
-      var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting_kiosk=" + encodeURIComponent(store);
+      var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting_kiosk=" + encodeURIComponent(store) + "&embed=true";
       window.location.replace(target);
     })();
   </script>
@@ -57,13 +57,13 @@
     <img class="seal" src="../img/logo-seal.png" alt="분당그릴" />
     <h1>분당그릴 웨이팅 안내</h1>
     <p>현장 웨이팅 화면으로 연결하고 있습니다.<br/>자동으로 열리지 않으면 아래 버튼을 눌러주세요.</p>
-    <a class="btn" id="fallbackLink" href="https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting_kiosk=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4">웨이팅 키오스크 열기</a>
+    <a class="btn" id="fallbackLink" href="https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting_kiosk=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4&embed=true">웨이팅 키오스크 열기</a>
   </div>
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search);
       var store = params.get("store") || "분당그릴";
-      var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting_kiosk=" + encodeURIComponent(store);
+      var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting_kiosk=" + encodeURIComponent(store) + "&embed=true";
       var a = document.getElementById("fallbackLink");
       if (a) a.href = target;
     })();

@@ -12,7 +12,7 @@
     (function () {
       var params = new URLSearchParams(window.location.search);
       var store = params.get("store") || "분당그릴";
-      var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting_board=" + encodeURIComponent(store);
+      var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting_board=" + encodeURIComponent(store) + "&embed=true";
       window.location.replace(target);
     })();
   </script>

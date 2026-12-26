@@ -68,7 +68,10 @@ st.markdown(
             color: #1C1A17 !important;
         }
         [data-testid="stSidebar"], [data-testid="collapsedControl"],
-        header[data-testid="stHeader"], footer { display: none !important; }
+        header[data-testid="stHeader"], footer,
+        [data-testid="stToolbar"], [data-testid="stDecoration"],
+        [data-testid="stStatusWidget"], [data-testid="stBottom"],
+        [class*="viewerBadge"], [class*="stAppDeployButton"] { display: none !important; }
         .block-container, div[data-testid="stMainBlockContainer"] {
             padding-top: 1.35rem !important;
             padding-bottom: 2.5rem !important;

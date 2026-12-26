@@ -56,6 +56,7 @@
       if (ticket) {
         target += "&ticket=" + encodeURIComponent(ticket);
       }
+      target += "&embed=true";
       window.location.replace(target);
     })();
   </script>
@@ -65,7 +66,7 @@
     <img class="seal" src="../img/logo-seal.png" alt="분당그릴" />
     <h1>분당그릴 웨이팅 안내</h1>
     <p>실시간 대기 화면으로 연결하고 있습니다.<br/>자동으로 열리지 않으면 아래 버튼을 눌러주세요.</p>
-    <a class="btn" id="fallbackLink" href="https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4">대기 화면 열기</a>
+    <a class="btn" id="fallbackLink" href="https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4&embed=true">대기 화면 열기</a>
   </div>
   <script>
     (function () {
@@ -74,6 +75,7 @@
       var ticket = params.get("ticket") || "";
       var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting=" + encodeURIComponent(store);
       if (ticket) target += "&ticket=" + encodeURIComponent(ticket);
+      target += "&embed=true";
       var a = document.getElementById("fallbackLink");
       if (a) a.href = target;
     })();
