@@ -132,7 +132,7 @@ st.markdown(
                 flex: 0.62 1 0% !important;
             }
         }
-        @media (min-width: 680px) {
+        @media (min-width: 600px) {
             .st-key-pay_inline_panel div[data-testid="stHorizontalBlock"] {
                 flex-wrap: nowrap !important;
             }
@@ -373,14 +373,24 @@ st.markdown(
             margin-right: 2px;
         }
         .wait-cnt-pill {
-            font-size: 0.78rem;
+            font-size: 0.84rem;
             font-weight: 800;
-            padding: 2px 9px;
+            padding: 3px 10px;
             border-radius: 999px;
             white-space: nowrap;
         }
-        .wait-cnt-active { background: #DBEAFE; color: #1D4ED8; }
-        .wait-cnt-called { background: #D1FAE5; color: #047857; }
+        .wait-cnt-active { background: #DBEAFE; color: #1E3A8A; border: 1px solid #93C5FD; }
+        .wait-cnt-called { background: #D1FAE5; color: #065F46; border: 1px solid #6EE7B7; }
+        .wait-cnt-ppl {
+            display: inline-block;
+            background: #0F172A;
+            color: #FDE047;
+            font-weight: 900;
+            font-size: 0.84rem;
+            padding: 1px 7px;
+            border-radius: 999px;
+            margin-left: 4px;
+        }
         .wait-cnt-sub {
             font-size: 0.78rem;
             font-weight: 600;
@@ -473,24 +483,48 @@ st.markdown(
             color: #0F172A;
         }
         .wait-party {
-            display: inline-block;
-            padding: 0.15rem 0.52rem;
-            border-radius: 6px;
-            background: #FFFFFF;
-            border: 1px solid #94A3B8;
-            color: #0F172A;
-            font-size: 0.85rem;
+            display: inline-flex;
+            align-items: baseline;
+            gap: 2px;
+            padding: 0.18rem 0.72rem;
+            border-radius: 8px;
+            background: #0F172A;
+            border: 2px solid #FFFFFF;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
+            color: #FFFFFF;
+            font-size: 1.05rem;
+            font-weight: 900;
+            white-space: nowrap;
+            line-height: 1.2;
+        }
+        .wait-party-num {
+            color: #FDE047;
+            font-size: 1.24rem;
+            font-weight: 900;
+            font-variant-numeric: tabular-nums;
+            margin: 0 1px 0 3px;
+        }
+        .wait-party-group {
+            background: #6D28D9;
+            box-shadow: 0 2px 8px rgba(109, 40, 217, 0.32);
+        }
+        .wait-party-group-tag {
+            font-size: 0.76rem;
             font-weight: 800;
+            color: #EDE9FE;
+            margin-left: 4px;
         }
         .wait-baby {
-            display: inline-block;
-            padding: 0.15rem 0.5rem;
-            border-radius: 6px;
-            background: #FFFFFF;
-            border: 1px solid #D97706;
+            display: inline-flex;
+            align-items: center;
+            padding: 0.18rem 0.58rem;
+            border-radius: 8px;
+            background: #FFFBEB;
+            border: 2px solid #F59E0B;
             color: #92400E;
-            font-size: 0.79rem;
-            font-weight: 800;
+            font-size: 0.88rem;
+            font-weight: 900;
+            white-space: nowrap;
         }
         /* 전체 전화번호 대형 고시인성 배지 */
         .wait-phone-hero {
@@ -1025,8 +1059,16 @@ def render_live_waiting_board():
 
     waiting_people = int(waiting_df["인원수"].sum()) if not waiting_df.empty else 0
     called_people = int(called_df["인원수"].sum()) if not called_df.empty else 0
-    wait_pill_txt = f"대기 {len(waiting_df)}팀 ({waiting_people}명)" if len(waiting_df) > 0 else "대기 0팀"
-    call_pill_txt = f"호출중 {len(called_df)}팀 ({called_people}명)" if len(called_df) > 0 else "호출중 0팀"
+    wait_pill_html = (
+        f'대기 {len(waiting_df)}팀 <span class="wait-cnt-ppl">총 {waiting_people}명</span>'
+        if len(waiting_df) > 0
+        else "대기 0팀"
+    )
+    call_pill_html = (
+        f'호출중 {len(called_df)}팀 <span class="wait-cnt-ppl">총 {called_people}명</span>'
+        if len(called_df) > 0
+        else "호출중 0팀"
+    )
 
     # 4개 대형 박스 대신 1줄 슬림 요약 바
     _md_html(
@@ -1034,8 +1076,8 @@ def render_live_waiting_board():
         <div class="wait-sec-bar">
             <div class="wait-sec-left">
                 <span class="wait-sec-title">실시간 웨이팅 리스트</span>
-                <span class="wait-cnt-pill wait-cnt-active">{wait_pill_txt}</span>
-                <span class="wait-cnt-pill wait-cnt-called">{call_pill_txt}</span>
+                <span class="wait-cnt-pill wait-cnt-active">{wait_pill_html}</span>
+                <span class="wait-cnt-pill wait-cnt-called">{call_pill_html}</span>
                 <span class="wait-cnt-sub">· 완료 {len(seated_df)}팀 · 취소/노쇼 {len(closed_df)}팀</span>
             </div>
             <div class="wait-cnt-sub">15초 자동갱신 · {now_dt.strftime("%H:%M:%S")}</div>
@@ -1092,6 +1134,12 @@ def render_live_waiting_board():
                 row_key = f"wrow_wait_{wid}"
 
             name_esc = html.escape(name)
+            is_group_party = party >= 5
+            party_cls = "wait-party wait-party-group" if is_group_party else "wait-party"
+            group_tag_html = '<span class="wait-party-group-tag">·단체</span>' if is_group_party else ""
+            party_badge_html = (
+                f'<span class="{party_cls}">👥<span class="wait-party-num">{party}</span>명{group_tag_html}</span>'
+            )
             baby_html = '<span class="wait-baby">👶 아기의자</span>' if baby else ""
             phone_hero_html = (
                 f'<a href="tel:{digits_p}" target="_top" class="{phone_cls}">📞 {html.escape(disp_phone)}</a>'
@@ -1111,7 +1159,7 @@ def render_live_waiting_board():
                             <div class="w-line-main">
                                 <span class="{pill_cls}">#{num:02d}</span>
                                 <span class="wait-name">{name_esc}</span>
-                                <span class="wait-party">{party}명</span>{baby_html}{phone_hero_html}{st_badge}
+                                {party_badge_html}{baby_html}{phone_hero_html}{st_badge}
                             </div>
                             <div class="w-line-sub">
                                 접수 {html.escape(reg_t)}{f' · 호출 {html.escape(call_t)}' if is_called and call_t else ''}{sms_html}{memo_html}
