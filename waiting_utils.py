@@ -64,6 +64,7 @@ STATUS_NOSHOW = "노쇼"
 STATUS_CANCELLED = "취소됨"
 
 ACTIVE_STATUSES = (STATUS_WAITING, STATUS_CALLED)
+WAITING_START_NUM = 101
 
 BRAND_WAITING_URL = "https://bdgrill.kr/waiting"
 APP_BASE_URL = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/"
@@ -319,6 +320,32 @@ def compute_ticket_position(df_today: pd.DataFrame, wait_id: str) -> tuple[dict 
     return ticket, ahead, total_active
 
 
+def compute_recent_seating_signal(
+    df_today: pd.DataFrame,
+    today_str: str,
+    now_dt: datetime.datetime | None = None,
+) -> str:
+    """오늘 실제 '입장완료' 시각을 바탕으로 손님 대기표에 표시할 정직한 실시간 회전 상태 문구를 생성합니다."""
+    if df_today is None or df_today.empty or "상태" not in df_today.columns:
+        return "식사 마치시는 테이블부터 순서대로 정성껏 상을 준비해 모십니다"
+
+    seated_df = df_today[df_today["상태"] == STATUS_SEATED]
+    seated_cnt = len(seated_df)
+    if seated_cnt == 0:
+        return "식사 마치시는 테이블부터 순서대로 정성껏 상을 준비해 모십니다"
+
+    ref_now = now_dt or kst_now()
+    valid_times = [str(v).strip() for v in seated_df.get("완료시각", []).tolist() if str(v).strip()]
+    if valid_times:
+        latest_hms = max(valid_times)
+        mins = elapsed_minutes_since(today_str, latest_hms, ref_now)
+        if mins <= 3:
+            return "방금 전 앞 팀 입장 완료 · 순차적으로 상을 준비하고 있습니다"
+        if mins <= 45:
+            return f"{mins}분 전 앞 팀 입장 완료 · 순차적으로 자리가 나고 있습니다"
+    return f"오늘 대기 {seated_cnt}팀 입장 완료 · 자리가 나는 대로 바로 안내해 드립니다"
+
+
 def register_waiting_entry(
     db_id: str,
     name: str,
@@ -358,7 +385,11 @@ def register_waiting_entry(
                 ahead = int((active_today["대기번호"] < int(existing_ticket["대기번호"])).sum())
                 return existing_ticket, True, ahead, len(active_today)
 
-    next_num = (int(df_today["대기번호"].max()) + 1) if not df_today.empty else 1
+    if df_today.empty:
+        next_num = WAITING_START_NUM
+    else:
+        cur_max = int(df_today["대기번호"].max())
+        next_num = (cur_max + 1) if cur_max >= WAITING_START_NUM else WAITING_START_NUM
     wait_id = f"W{now_dt.strftime('%y%m%d')}-{next_num:02d}-{uuid.uuid4().hex[:4].upper()}"
     row_vals = [
         wait_id,

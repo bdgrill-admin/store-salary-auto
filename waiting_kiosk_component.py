@@ -715,20 +715,31 @@ KIOSK_CSS = """
   border-top: 1.5px solid var(--ink);
   margin: 14px 0;
 }
-.bgk-slip-num {
+.bgk-slip-hero {
   font-family: var(--serif);
-  font-size: 3.3rem;
+  font-size: 2.25rem;
   font-weight: 700;
-  color: var(--ink);
-  line-height: 1.1;
-  margin: 6px 0 8px 0;
-  font-variant-numeric: tabular-nums;
+  color: var(--seal);
+  line-height: 1.2;
+  margin: 6px 0 10px 0;
+  letter-spacing: -0.02em;
 }
-.bgk-slip-meta {
-  font-size: 1.02rem;
+.bgk-slip-call-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #F4EFE7;
+  border: 1px solid var(--line-strong);
+  padding: 6px 14px;
+  font-size: 0.96rem;
   font-weight: 700;
   color: var(--ink);
-  margin-bottom: 8px;
+  margin-bottom: 12px;
+}
+.bgk-slip-call-badge b {
+  font-family: var(--serif);
+  font-size: 1.08rem;
+  color: var(--ink);
 }
 .bgk-slip-desc {
   font-size: 0.85rem;
@@ -1120,17 +1131,22 @@ export default function (component) {
       `;
     } else if (st.receiptModal) {
       const r = st.receiptModal;
-      const numStr = String(r.wait_num || 1).padStart(2, "0");
-      const kicker = r.is_existing ? "ALREADY REGISTERED" : "WAITING TICKET";
-      const aheadTxt = Number(r.teams_ahead || 0) === 0 ? "바로 다음 순서" : `내 앞 대기 ${r.teams_ahead}팀`;
+      const numStr = String(r.wait_num || 101).padStart(2, "0");
+      const kicker = r.is_existing ? "ALREADY REGISTERED · 기존 접수 확인" : "WAITING REGISTERED · 접수 완료";
+      const aheadCnt = Number(r.teams_ahead || 0);
+      const heroTxt = aheadCnt === 0 ? "바로 다음 순서입니다" : `내 앞 대기 ${aheadCnt}팀`;
       modalHtml = `
         <div class="bgk-modal-backdrop">
           <div class="bgk-slip">
             ${sealHtml}
             <div class="bgk-slip-kicker">${kicker}</div>
             <hr class="bgk-slip-rule" />
-            <div class="bgk-slip-num">${numStr}<span style="font-size:1.35rem;font-weight:600;margin-left:4px;">번</span></div>
-            <div class="bgk-slip-meta">${r.name || ""} · ${r.party_size || 2}명 · ${aheadTxt}</div>
+            <div class="bgk-slip-hero">${heroTxt}</div>
+            <div class="bgk-slip-call-badge">
+              <span>호출번호 <b>${numStr}번</b></span>
+              <span style="color:var(--line-strong);">|</span>
+              <span>${escapeHtml(r.name || "")} (${r.party_size || 2}명)</span>
+            </div>
             <div class="bgk-slip-desc">
               입력하신 번호로 접수 확인 알림톡(문자)을 발송했습니다.<br/>
               입장 순서가 되면 다시 안내해 드립니다.
@@ -1192,7 +1208,7 @@ export default function (component) {
           <div class="bgk-queue-box">
             <div class="bgk-queue-head">
               <span>실시간 대기 순서</span>
-              <span>호출 순서대로 입장</span>
+              <span>호출번호 순 입장</span>
             </div>
             ${queueHtml}
           </div>

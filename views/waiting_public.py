@@ -17,8 +17,10 @@ from __future__ import annotations
 import html
 from urllib.parse import unquote
 
+import pandas as pd
 import streamlit as st
 
+from menu_utils import get_default_menu_history_df, load_menu_history
 from store_registry import MASTER_DB_ID, load_all_stores, load_store_settings
 from ui_styles import apply_base_theme
 from waiting_utils import (
@@ -29,6 +31,7 @@ from waiting_utils import (
     STATUS_NOSHOW,
     STATUS_SEATED,
     STATUS_WAITING,
+    compute_recent_seating_signal,
     compute_ticket_position,
     elapsed_minutes_since,
     enqueue_waiting_sms,
@@ -219,26 +222,104 @@ st.markdown(
             color: #1C1A17;
             margin-bottom: 1rem;
         }
-        .bg-slip-row {
-            border-top: 1px solid #E4DDD2;
+        .bg-slip-hero {
+            font-family: var(--serif);
+            font-size: 2.2rem;
+            font-weight: 700;
+            color: #A32920;
+            line-height: 1.22;
+            margin: 0.65rem 0 0.55rem 0;
+            letter-spacing: -0.02em;
+        }
+        .bg-slip-call-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: #F4EFE7;
+            border: 1px solid #CFC5B6;
+            padding: 0.36rem 0.85rem;
+            font-size: 0.88rem;
+            font-weight: 700;
+            color: #1C1A17;
+            margin-bottom: 0.85rem;
+        }
+        .bg-slip-call-pill b {
+            font-family: var(--serif);
+            font-size: 1rem;
+            color: #1C1A17;
+        }
+        .bg-flow-bar {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            background: #F6F8F5;
+            border: 1px solid #D3DEC9;
+            padding: 0.46rem 0.72rem;
+            margin-bottom: 0.55rem;
+            text-align: left;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: #2B4C25;
+            line-height: 1.38;
+        }
+        .bg-flow-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #2E7D32;
+            flex-shrink: 0;
+        }
+        .bg-menu-cat {
+            font-family: var(--serif);
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: #A32920;
             border-bottom: 1px solid #E4DDD2;
-            background: #FAF8F4;
-            padding: 0.85rem 1rem;
+            padding-bottom: 4px;
+            margin: 0.65rem 0 0.35rem 0;
+        }
+        .bg-menu-cat:first-child {
+            margin-top: 0.1rem;
+        }
+        .bg-menu-item {
             display: flex;
             align-items: baseline;
             justify-content: space-between;
-            margin-bottom: 0.9rem;
+            gap: 8px;
+            padding: 4px 0;
+            border-bottom: 1px dotted #EAE3D7;
+            font-size: 0.83rem;
         }
-        .bg-slip-row-lbl {
-            font-size: 0.82rem;
-            font-weight: 600;
-            color: #7A7369;
+        .bg-menu-item:last-child {
+            border-bottom: none;
         }
-        .bg-slip-row-val {
-            font-family: var(--serif);
-            font-size: 1.25rem;
+        .bg-menu-nm {
             font-weight: 700;
             color: #1C1A17;
+        }
+        .bg-menu-wt {
+            font-size: 0.74rem;
+            font-weight: 500;
+            color: #7A7369;
+            margin-left: 4px;
+        }
+        .bg-menu-pr {
+            font-weight: 700;
+            color: #1C1A17;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+        .bg-menu-link {
+            display: block;
+            text-align: center;
+            margin-top: 0.75rem;
+            padding: 0.52rem 0.75rem;
+            background: #FAF8F4;
+            border: 1px solid #CFC5B6;
+            color: #1C1A17 !important;
+            text-decoration: none !important;
+            font-size: 0.8rem;
+            font-weight: 700;
         }
         .bg-call-box {
             background: #A32920;
@@ -446,7 +527,7 @@ def render_live_ticket_view(wait_id: str):
             <div class="bg-slip bg-slip-called">
                 <div class="bg-slip-kicker">NOW CALLING · 입장 안내</div>
                 <div class="bg-slip-num">{num:02d}<small>번</small></div>
-                <div class="bg-slip-guest">{name} ({party}명{baby_txt})</div>
+                <div class="bg-slip-guest">호출번호 {num:02d}번 · {name} ({party}명{baby_txt})</div>
                 <div class="bg-call-box">
                     <div class="bg-call-title">지금 입장 순서가 되었습니다</div>
                     <div class="bg-call-sub">5분 이내에 매장 카운터로 와주시기 바랍니다.</div>
@@ -459,17 +540,22 @@ def render_live_ticket_view(wait_id: str):
             unsafe_allow_html=True,
         )
     elif status == STATUS_WAITING:
-        ahead_label = "바로 다음 순서" if teams_ahead == 0 else f"{teams_ahead}팀"
+        hero_label = "바로 다음 순서입니다" if teams_ahead == 0 else f"내 앞 대기 {teams_ahead}팀"
         notice_rich = _format_wait_notice_html(wait_notice)
+        flow_signal = html.escape(compute_recent_seating_signal(df_today, today_str, kst_now()))
         st.markdown(
             f"""
             <div class="bg-slip">
                 <div class="bg-slip-kicker">WAITING · 대기 접수됨</div>
-                <div class="bg-slip-num">{num:02d}<small>번</small></div>
-                <div class="bg-slip-guest">{name} ({party}명{baby_txt})</div>
-                <div class="bg-slip-row">
-                    <span class="bg-slip-row-lbl" style="color:#1C1A17;font-weight:800;font-size:0.92rem;">내 앞 대기 팀</span>
-                    <span class="bg-slip-row-val" style="color:#A32920;font-size:1.5rem;">{ahead_label}</span>
+                <div class="bg-slip-hero">{hero_label}</div>
+                <div class="bg-slip-call-pill">
+                    <span>호출번호 <b>{num:02d}번</b></span>
+                    <span style="color:#CFC5B6;">|</span>
+                    <span>{name} ({party}명{baby_txt})</span>
+                </div>
+                <div class="bg-flow-bar">
+                    <span class="bg-flow-dot"></span>
+                    <span>{flow_signal}</span>
                 </div>
                 <div class="bg-pub-notice-box">
                     <div class="bg-pub-notice">{notice_rich}</div>
@@ -486,8 +572,7 @@ def render_live_ticket_view(wait_id: str):
             f"""
             <div class="bg-slip">
                 <div class="bg-slip-kicker bg-slip-kicker-muted">SEATED · 입장 완료</div>
-                <div class="bg-slip-num">{num:02d}<small>번</small></div>
-                <div class="bg-slip-guest">{name} ({party}명)</div>
+                <div class="bg-slip-call-pill" style="margin-top:0.6rem;"><span>호출번호 <b>{num:02d}번</b> · {name} ({party}명)</span></div>
                 <div style="font-size:0.88rem;color:#4A453E;line-height:1.6;">
                     입장이 완료되었습니다.<br/>분당그릴에서 따뜻하고 편안한 식사 시간 되시기 바랍니다.
                 </div>
@@ -501,8 +586,7 @@ def render_live_ticket_view(wait_id: str):
             f"""
             <div class="bg-slip">
                 <div class="bg-slip-kicker bg-slip-kicker-muted">CLOSED · 대기 종료</div>
-                <div class="bg-slip-num">{num:02d}<small>번</small></div>
-                <div class="bg-slip-guest">{name} ({party}명)</div>
+                <div class="bg-slip-call-pill" style="margin-top:0.6rem;"><span>호출번호 <b>{num:02d}번</b> · {name} ({party}명)</span></div>
                 <div style="font-size:0.86rem;color:#7A7369;">{lbl}</div>
             </div>
             """,
@@ -547,11 +631,55 @@ def render_live_ticket_view(wait_id: str):
             st.rerun()
 
 
+def render_inline_menu_preview():
+    """대기표 하단(15초 자동갱신 영역 바깥)에 열림 상태가 유지되는 분당그릴 차림표 미리보기를 렌더링합니다."""
+    with st.expander("기다리시는 동안 차림표 · 대표 메뉴 미리보기", expanded=False):
+        try:
+            df_m = load_menu_history(db_id)
+            act_m = df_m[df_m["현재적용"] == True].copy() if not df_m.empty else pd.DataFrame()
+        except Exception:
+            act_m = pd.DataFrame()
+        if act_m.empty:
+            df_m = get_default_menu_history_df()
+            act_m = df_m[df_m["현재적용"].astype(str).str.upper() == "TRUE"].copy()
+
+        cat_groups = [
+            ("세트", "대표 세트 (2~3인 추천)"),
+            ("구이", "한돈 참숯 숙성구이"),
+            ("더하기", "곁들임 식사 · 별미"),
+        ]
+        blocks = []
+        for cat_key, cat_title in cat_groups:
+            sub = act_m[act_m["카테고리"] == cat_key]
+            if sub.empty:
+                continue
+            blocks.append(f'<div class="bg-menu-cat">{html.escape(cat_title)}</div>')
+            for _, mr in sub.iterrows():
+                m_nm = html.escape(str(mr.get("메뉴명", "")).strip())
+                w_g = int(mr.get("중량g", 0) or 0)
+                pr = int(mr.get("판매가", 0) or 0)
+                if not m_nm or pr <= 0:
+                    continue
+                wt_html = f'<span class="bg-menu-wt">({w_g}g)</span>' if w_g > 0 else ""
+                blocks.append(
+                    f'<div class="bg-menu-item">'
+                    f'<span><span class="bg-menu-nm">{m_nm}</span>{wt_html}</span>'
+                    f'<span class="bg-menu-pr">{pr:,}원</span>'
+                    f"</div>"
+                )
+        blocks.append(
+            '<a class="bg-menu-link" href="https://bdgrill.kr/#menu" target="_blank" rel="noopener">'
+            "공식 홈페이지 사진 · 숙성 이야기 보기 ↗</a>"
+        )
+        _md_html("".join(blocks))
+
+
 # ==============================================================================
-# 분기 1: 문자 링크(?ticket=...) 또는 접수 직후 -> 실시간 대기표 화면
+# 분기 1: 문자 링크(?ticket=...) 또는 접수 직후 -> 실시간 대기표 화면 + 차림표 미리보기
 # ==============================================================================
 if ticket_param:
     render_live_ticket_view(ticket_param)
+    render_inline_menu_preview()
     st.stop()
 
 

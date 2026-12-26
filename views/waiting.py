@@ -765,23 +765,7 @@ export default function (component) {
   const mode = d.mode || "trigger";
   const token = String(d.token || "");
 
-  if (mode === "button") {
-    let btn = parentElement.querySelector("#bg-chime-test-btn");
-    if (!btn) {
-      parentElement.innerHTML = `<button id="bg-chime-test-btn" type="button" class="chime-test-btn">🔊 벨 테스트</button>`;
-      btn = parentElement.querySelector("#bg-chime-test-btn");
-      btn.addEventListener("click", () => {
-        ensureAudioCtx();
-        playRestaurantBell();
-        const orig = btn.textContent;
-        btn.textContent = "🔊 울림 완료!";
-        btn.classList.add("ringing");
-        setTimeout(() => {
-          btn.textContent = orig;
-          btn.classList.remove("ringing");
-        }, 1200);
-      });
-    }
+  if (mode === "listener") {
     return;
   }
 
@@ -793,26 +777,7 @@ export default function (component) {
 """
 
 _CHIME_CSS = """
-:host { display: block; width: 100%; }
-.chime-test-btn {
-  width: 100%;
-  height: 36px;
-  border-radius: 8px;
-  border: 1.5px solid #F59E0B;
-  background: #FFFBEB;
-  color: #92400E;
-  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
-  font-size: 0.83rem;
-  font-weight: 800;
-  cursor: pointer;
-  white-space: nowrap;
-  padding: 0 8px;
-  transition: background 0.12s ease, transform 0.08s ease;
-}
-.chime-test-btn:active, .chime-test-btn.ringing {
-  background: #FDE68A;
-  border-color: #D97706;
-}
+:host { display: block; width: 0; height: 0; overflow: hidden; }
 """
 
 _CHIME_COMPONENT = st.components.v2.component(
@@ -922,10 +887,10 @@ _is_open_now = str(_pre_cfg.get("waiting_open", "TRUE")).strip().upper() != "FAL
 with st.container(key="wait_top_hdr"):
     if len(store_names) <= 1:
         selected_store = store_names[0]
-        hc1, hc3, hc4, hc_test, hc5 = st.columns([1.65, 0.98, 0.88, 0.82, 0.72], vertical_alignment="center")
+        hc1, hc3, hc4, hc5 = st.columns([1.95, 1.05, 0.92, 0.78], vertical_alignment="center")
         hc2 = None
     else:
-        hc1, hc2, hc3, hc4, hc_test, hc5 = st.columns([1.55, 0.72, 0.92, 0.82, 0.78, 0.68], vertical_alignment="center")
+        hc1, hc2, hc3, hc4, hc5 = st.columns([1.85, 0.78, 0.96, 0.82, 0.72], vertical_alignment="center")
     with hc1:
         st.markdown('<div class="app-title" style="white-space:nowrap;">▪&nbsp;&nbsp;입금 · 웨이팅 보드</div>', unsafe_allow_html=True)
     if hc2 is not None:
@@ -955,14 +920,15 @@ with st.container(key="wait_top_hdr"):
             if not snd_on:
                 st.session_state["_wait_test_chime"] = f"toggle_{kst_now().timestamp()}"
             st.rerun()
-    with hc_test:
-        _CHIME_COMPONENT(data={"mode": "button"}, key="wait_chime_test_btn", width="stretch")
     with hc5:
         if st.button("새로고침", icon=":material/refresh:", width="stretch", key="wait_refresh_btn"):
             load_waiting_today.clear()
             load_payment_log_only.clear()
             load_store_settings.clear()
             st.rerun()
+
+# 첫 터치 시 안드로이드 오디오 잠금 자동 해제용 투명 리스너 마운트
+_CHIME_COMPONENT(data={"mode": "listener"}, key="wait_chime_listener")
 
 _manual_chime_tok = st.session_state.pop("_wait_test_chime", None)
 if _manual_chime_tok:

@@ -87,17 +87,15 @@
       letter-spacing: 0.02em;
     }
     .splash-num {
-      font-size: 2.35rem;
+      display: inline-block;
+      background: #F4EFE7;
+      border: 1px solid #CFC5B6;
+      padding: 5px 14px;
+      font-size: 0.95rem;
       font-weight: 800;
-      color: #A32920;
-      margin: 10px 0 4px 0;
-      line-height: 1.1;
-      font-variant-numeric: tabular-nums;
-    }
-    .splash-num small {
-      font-size: 1.05rem;
       color: #1C1A17;
-      margin-left: 2px;
+      margin: 10px 0 4px 0;
+      font-variant-numeric: tabular-nums;
     }
     .splash-msg {
       font-size: 0.85rem;
@@ -155,8 +153,8 @@
       if (ticket) {
         var parts = ticket.split("-");
         if (parts.length >= 2 && /^\d+$/.test(parts[1]) && spNum) {
-          spNum.innerHTML = parts[1] + "<small>번</small>";
-          spNum.style.display = "block";
+          spNum.textContent = "호출번호 " + parts[1] + "번";
+          spNum.style.display = "inline-block";
         }
         if (spMsg) spMsg.textContent = "내 앞 실시간 대기 순서를 확인하고 있습니다...";
       }
