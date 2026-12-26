@@ -69,9 +69,9 @@ BRAND_WAITING_URL = "https://bdgrill.kr/waiting"
 APP_BASE_URL = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/"
 
 DEFAULT_WAIT_TIME_NOTICE = (
-    "식사 중인 손님을 재촉하지 않고 정성껏 상을 준비해 드리고 있어 "
-    "정확한 예상 대기시간은 안내드리지 못하고 있습니다. "
-    "자리가 마련되는 대로 가장 먼저 문자로 모시겠습니다."
+    "식사 중인 손님을 재촉하지 않고 정성껏 상을 준비해 드려 "
+    "예상 대기시간 안내가 어렵습니다. "
+    "자리가 마련되는 대로 가장 먼저 카카오톡(문자)으로 모시겠습니다."
 )
 
 

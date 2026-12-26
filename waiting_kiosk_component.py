@@ -63,7 +63,7 @@ KIOSK_CSS = """
   min-height: 445px;
   max-height: 860px;
   display: grid;
-  grid-template-columns: 40% 60%;
+  grid-template-columns: 38.5% 61.5%;
   grid-template-rows: minmax(0, 1fr);
   background: var(--bg);
   color: var(--ink);
@@ -78,10 +78,10 @@ KIOSK_CSS = """
 .bgk-aside {
   background: #EFEAE0;
   border-right: 1px solid var(--line-strong);
-  padding: 11px 16px 12px 16px;
+  padding: 10px 14px 10px 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   min-height: 0;
 }
 
@@ -90,11 +90,11 @@ KIOSK_CSS = """
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-bottom: 7px;
-  border-bottom: 1px solid var(--line-strong);
+  padding-bottom: 2px;
+  flex-shrink: 0;
 }
 .bgk-logo-full {
-  height: 58px;
+  height: 54px;
   width: auto;
   object-fit: contain;
   display: block;
@@ -102,40 +102,32 @@ KIOSK_CSS = """
 }
 .bgk-logo-fallback {
   font-family: var(--serif);
-  font-size: 1.75rem;
+  font-size: 1.65rem;
   font-weight: 700;
   color: var(--ink);
   letter-spacing: -0.02em;
 }
 .bgk-top-qr {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 9px;
-  background: var(--bg);
+  background: #FFFFFF;
   border: 1px solid var(--line-strong);
-  padding: 5px 7px 5px 10px;
+  border-left: 3.5px solid var(--seal);
+  padding: 4px 5px 4px 11px;
+  box-shadow: 0 2px 6px rgba(28, 26, 23, 0.05);
 }
-.bgk-top-qr-txt {
-  text-align: right;
-  line-height: 1.32;
+.bgk-qr-label-wrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
-.bgk-qr-title {
-  font-size: 0.8rem;
+.bgk-qr-only-label {
+  font-size: 0.98rem;
   font-weight: 800;
   color: var(--ink);
-}
-.bgk-qr-desc {
-  font-size: 0.72rem;
-  color: var(--ink-soft);
-  font-weight: 600;
-  margin-top: 1px;
-}
-.bgk-qr-domain {
-  font-size: 0.69rem;
-  font-weight: 800;
-  color: var(--seal);
-  margin-top: 2px;
-  letter-spacing: 0.01em;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
 }
 .bgk-qr-img {
   width: 54px;
@@ -143,15 +135,7 @@ KIOSK_CSS = """
   display: block;
   flex-shrink: 0;
   background: #FFFFFF;
-  padding: 2px;
-  border: 1px solid var(--line);
-}
-.bgk-tagline {
-  margin-top: 5px;
-  font-size: 0.76rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--ink-soft);
+  padding: 1px;
 }
 
 /* 대기 현황 메인 카드 (고시인성 화이트 카드) */
@@ -161,10 +145,10 @@ KIOSK_CSS = """
   background: var(--surface);
   border: 1px solid #C8BEB0;
   border-top: 3px solid var(--ink);
-  padding: 10px 14px 9px 14px;
+  padding: 9px 12px 8px 12px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   box-shadow: 0 4px 14px rgba(28, 26, 23, 0.05);
 }
 .bgk-ledger-head {
@@ -172,12 +156,12 @@ KIOSK_CSS = """
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 6px;
+  padding-bottom: 5px;
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
 }
 .bgk-ledger-k {
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   font-weight: 800;
   letter-spacing: -0.01em;
   color: var(--ink);
@@ -185,13 +169,13 @@ KIOSK_CSS = """
 .bgk-status-dot-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.76rem;
+  gap: 5px;
+  font-size: 0.74rem;
   font-weight: 700;
   color: var(--seal);
   background: #FDF3F2;
   border: 1px solid #E8C5C1;
-  padding: 3px 9px;
+  padding: 2px 8px;
   border-radius: 999px;
 }
 .bgk-status-dot {
@@ -203,26 +187,26 @@ KIOSK_CSS = """
 .bgk-count-hero {
   background: #FAF7F2;
   border: 1px solid #E2D9CB;
-  padding: 7px 12px;
+  padding: 6px 11px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-shrink: 0;
 }
 .bgk-cell-label {
-  font-size: 0.93rem;
+  font-size: 0.9rem;
   font-weight: 800;
   color: var(--ink);
 }
 .bgk-cell-sub {
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 600;
   color: var(--muted);
-  margin-top: 2px;
+  margin-top: 1px;
 }
 .bgk-cell-val {
   font-family: var(--serif);
-  font-size: 2.2rem;
+  font-size: 2.05rem;
   font-weight: 700;
   color: var(--seal);
   line-height: 1;
@@ -233,16 +217,16 @@ KIOSK_CSS = """
 }
 .bgk-cell-unit {
   font-family: var(--sans);
-  font-size: 1.05rem;
+  font-size: 1rem;
   font-weight: 800;
   color: var(--ink);
   margin-left: 3px;
 }
 
-/* 실시간 대기자 명단 (마스킹) */
+/* 실시간 대기자 명단 (마스킹 · 넓은 표시 영역) */
 .bgk-queue-box {
   flex: 1 1 auto;
-  min-height: 96px;
+  min-height: 132px;
   border: 1px solid var(--line);
   background: #FFFFFF;
   display: flex;
@@ -344,21 +328,14 @@ KIOSK_CSS = """
 .bgk-wait-notice-box {
   background: #FAF8F4;
   border: 1px solid #E4DDD2;
-  border-left: 4px solid var(--seal);
-  padding: 7px 10px;
+  border-left: 3.5px solid var(--seal);
+  padding: 6px 9px;
   flex-shrink: 0;
 }
-.bgk-wait-notice-title {
-  font-size: 0.76rem;
-  font-weight: 800;
-  color: var(--seal);
-  margin-bottom: 2px;
-  letter-spacing: -0.01em;
-}
 .bgk-wait-notice {
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   color: var(--ink);
-  line-height: 1.43;
+  line-height: 1.4;
   font-weight: 500;
 }
 .bgk-wait-notice strong {
@@ -367,9 +344,9 @@ KIOSK_CSS = """
   background: linear-gradient(transparent 62%, #F3DFDC 62%);
 }
 .bgk-card-foot {
-  padding-top: 5px;
+  padding-top: 4px;
   border-top: 1px dashed var(--line-strong);
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   font-weight: 600;
   color: var(--muted);
   text-align: center;
@@ -381,11 +358,18 @@ KIOSK_CSS = """
 /* ===== 우측 입력 · 키패드 컬럼 ===== */
 .bgk-main {
   background: var(--bg);
-  padding: 15px 24px 15px 24px;
+  padding: 14px 22px 14px 22px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   min-height: 0;
+}
+.bgk-brand-tagline-right {
+  font-size: 0.79rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  letter-spacing: 0.03em;
+  text-align: right;
 }
 
 .bgk-field-head {
@@ -601,13 +585,15 @@ KIOSK_CSS = """
 .bgk-consent-bar {
   display: flex;
   align-items: center;
-  gap: 9px;
+  flex-wrap: nowrap;
+  gap: 8px;
   cursor: pointer;
-  padding: 4px 2px;
+  padding: 3px 2px;
+  min-width: 0;
 }
 .bgk-box {
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
   border: 1.5px solid var(--ink);
   border-radius: 2px;
   background: var(--surface);
@@ -626,9 +612,13 @@ KIOSK_CSS = """
   stroke: var(--bg);
 }
 .bgk-consent-txt {
-  font-size: 0.83rem;
+  font-size: 0.8rem;
   color: var(--ink);
   font-weight: 600;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .bgk-consent-txt b {
   color: var(--seal);
@@ -970,15 +960,17 @@ export default function (component) {
 
   function formatWaitNoticeHtml(raw) {
     let h = escapeHtml(raw);
-    h = h.replace(
+    [
+      "예상 대기시간 안내가 어렵습니다.",
       "정확한 예상 대기시간은 안내드리지 못하고 있습니다.",
-      "<strong>정확한 예상 대기시간은 안내드리지 못하고 있습니다.</strong>"
-    );
-    h = h.replace(
+      "가장 먼저 카카오톡(문자)으로 모시겠습니다.",
       "가장 먼저 문자로 모시겠습니다.",
-      "<strong>가장 먼저 문자로 모시겠습니다.</strong>"
-    );
-    h = h.replace("</strong> ", "</strong><br/>");
+    ].forEach((ph) => {
+      if (h.includes(ph)) {
+        h = h.replace(ph, `<strong>${ph}</strong>`);
+      }
+    });
+    h = h.replace("</strong> 자리가", "</strong><br/>자리가");
     return h;
   }
 
@@ -986,7 +978,7 @@ export default function (component) {
     const d = st.data;
     const storeTitle = d.store_title || "분당그릴";
     const activeCnt = Number(d.active_cnt || 0);
-    const waitNotice = d.wait_notice || "식사 중인 손님을 재촉하지 않고 정성껏 상을 준비해 드리고 있어 정확한 예상 대기시간은 안내드리지 못하고 있습니다. 자리가 마련되는 대로 가장 먼저 문자로 모시겠습니다.";
+    const waitNotice = d.wait_notice || "식사 중인 손님을 재촉하지 않고 정성껏 상을 준비해 드려 예상 대기시간 안내가 어렵습니다. 자리가 마련되는 대로 가장 먼저 카카오톡(문자)으로 모시겠습니다.";
     const waitNoticeHtml = formatWaitNoticeHtml(waitNotice);
     const countSubTxt = activeCnt === 0 ? "지금 등록하시면 첫 번째 순서입니다" : "순서대로 입장 알림톡·문자를 보내드립니다";
     const isOpen = d.waiting_open !== false;
@@ -1121,10 +1113,10 @@ export default function (component) {
             <div class="bgk-slip-kicker">PRIVACY CONSENT</div>
             <hr class="bgk-slip-rule" />
             <div style="font-family:var(--serif);font-size:1.32rem;font-weight:700;margin:8px 0 10px 0;">
-              웨이팅 호출 문자 수신 동의
+              웨이팅 호출 알림 수신 동의
             </div>
             <div class="bgk-slip-desc">
-              입력하신 연락처(<b>010-${seg1}-${seg2}</b>)는 입장 안내 문자 발송에만 사용되며
+              입력하신 연락처(<b>010-${seg1}-${seg2}</b>)는 입장 안내 알림톡·문자 발송에만 사용되며
               <b>당일 영업 종료 후 자동 파기</b>됩니다.
             </div>
             <div class="bgk-slip-actions">
@@ -1138,19 +1130,14 @@ export default function (component) {
 
     root.innerHTML = `
       <aside class="bgk-aside">
-        <div>
-          <div class="bgk-brand-top">
-            ${logoHtml}
-            <div class="bgk-top-qr">
-              <div class="bgk-top-qr-txt">
-                <div class="bgk-qr-title">모바일 QR 등록</div>
-                <div class="bgk-qr-desc">카메라 스캔 접수</div>
-                <div class="bgk-qr-domain">${qrUrl}</div>
-              </div>
-              ${qrImgHtml}
+        <div class="bgk-brand-top">
+          ${logoHtml}
+          <div class="bgk-top-qr">
+            <div class="bgk-qr-label-wrap">
+              <span class="bgk-qr-only-label">QR 접수</span>
             </div>
+            ${qrImgHtml}
           </div>
-          <div class="bgk-tagline">공식 한돈인증점 · 참숯 숙성구이 전문점</div>
         </div>
 
         <div class="bgk-status-card">
@@ -1173,7 +1160,6 @@ export default function (component) {
             ${queueHtml}
           </div>
           <div class="bgk-wait-notice-box">
-            <div class="bgk-wait-notice-title">대기시간 안내</div>
             <div class="bgk-wait-notice">${waitNoticeHtml}</div>
           </div>
           <div class="bgk-card-foot">호출 알림 수신 후 5분 이내 카운터로 방문해 주세요</div>
@@ -1184,7 +1170,7 @@ export default function (component) {
         <div>
           <div class="bgk-field-head">
             <span class="bgk-field-title">방문 인원</span>
-            <span class="bgk-field-hint"><b>2인 이상</b>부터 접수 가능합니다</span>
+            <span class="bgk-brand-tagline-right">공식 한돈인증점 · 참숯 숙성구이 전문점</span>
           </div>
           <div class="bgk-party-row">${partyHtml}</div>
 
@@ -1222,7 +1208,7 @@ export default function (component) {
         <div class="bgk-footer">
           <div class="bgk-consent-bar" data-action="toggle-agree">
             <span class="bgk-box ${st.agreed ? "on" : ""}">${st.agreed ? CHECK_SVG : ""}</span>
-            <span class="bgk-consent-txt"><b>[필수]</b> 호출 알림톡·문자 발송을 위한 연락처 수집·이용 동의 (당일 영업 종료 후 자동 파기)</span>
+            <span class="bgk-consent-txt"><b>[필수]</b> 호출 알림 발송용 연락처 수집·이용 동의 (영업 종료 후 자동 파기)</span>
           </div>
           <button type="button" class="bgk-submit-btn" data-action="submit" ${st.submitting || st.digits.length < 8 ? "disabled" : ""}>
             ${st.submitting ? "웨이팅 등록 중..." : `웨이팅 등록하기 (${st.party}명)`}

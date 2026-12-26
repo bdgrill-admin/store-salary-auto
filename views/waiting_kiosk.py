@@ -133,7 +133,7 @@ def render_kiosk_fragment():
             act_df["_ord"] = act_df["상태"].apply(lambda s: 0 if s == STATUS_CALLED else 1)
             act_df = act_df.sort_values(["_ord", "대기번호"]).reset_index(drop=True)
             active_cnt = len(act_df)
-            max_show = 4 if active_cnt <= 4 else 3
+            max_show = 5 if active_cnt <= 5 else 4
             for _, r in act_df.head(max_show).iterrows():
                 queue_items.append(
                     {

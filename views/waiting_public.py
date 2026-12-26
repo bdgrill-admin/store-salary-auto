@@ -370,15 +370,15 @@ ticket_param = str(st.query_params.get("ticket", "") or "").strip()
 
 def _format_wait_notice_html(raw: str) -> str:
     h = html.escape(str(raw or DEFAULT_WAIT_TIME_NOTICE).strip())
-    h = h.replace(
+    for phrase in (
+        "예상 대기시간 안내가 어렵습니다.",
         "정확한 예상 대기시간은 안내드리지 못하고 있습니다.",
-        "<strong>정확한 예상 대기시간은 안내드리지 못하고 있습니다.</strong>",
-    )
-    h = h.replace(
+        "가장 먼저 카카오톡(문자)으로 모시겠습니다.",
         "가장 먼저 문자로 모시겠습니다.",
-        "<strong>가장 먼저 문자로 모시겠습니다.</strong>",
-    )
-    h = h.replace("</strong> ", "</strong><br/>")
+    ):
+        if phrase in h:
+            h = h.replace(phrase, f"<strong>{phrase}</strong>")
+    h = h.replace("</strong> 자리가", "</strong><br/>자리가")
     return h
 
 
@@ -559,7 +559,7 @@ def render_live_ticket_view(wait_id: str):
                         st.rerun()
         st.markdown(
             f'<div class="bg-quiet-note">15초마다 자동으로 갱신됩니다 (최근 확인 {now_hm})<br/>'
-            f"호출 문자 수신 후 5분 내 미입장 시 다음 순서로 넘어갈 수 있습니다.</div>",
+            f"호출 알림 수신 후 5분 내 미입장 시 다음 순서로 넘어갈 수 있습니다.</div>",
             unsafe_allow_html=True,
         )
     else:
@@ -648,10 +648,10 @@ with st.container(border=True):
 
     with st.form("pub_waiting_form", border=False):
         in_name = st.text_input("성함 (또는 호칭)", placeholder="예: 홍길동", max_chars=20)
-        in_phone = st.text_input("휴대폰 번호 (입장 호출 문자 발송)", placeholder="010-1234-5678", max_chars=20)
+        in_phone = st.text_input("휴대폰 번호 (카카오톡 알림톡 · 문자 호출)", placeholder="010-1234-5678", max_chars=20)
         in_baby = st.checkbox("아기의자가 필요합니다", value=False)
         in_agree = st.checkbox(
-            "[필수] 호출 문자 발송을 위한 연락처 수집·이용 동의 (당일 영업 종료 후 자동 파기)",
+            "[필수] 호출 알림 발송용 연락처 수집·이용 동의 (당일 영업 종료 후 자동 파기)",
             value=False,
         )
         submitted = st.form_submit_button(f"웨이팅 등록하기 ({party_num}명)", type="primary", width="stretch")
