@@ -528,6 +528,19 @@ def render_homepage_files(
                         "name": "더하기 (식사 · 사이드)",
                         "hasMenuItem": _build_jsonld_items(side_df),
                     },
+                    {
+                        "@type": "MenuSection",
+                        "name": "주류",
+                        "hasMenuItem": [
+                            {"@type": "MenuItem", "name": "생맥주 (카스)", "description": "시원하게 즐기는 카스 생맥주", "offers": {"@type": "Offer", "price": "3000", "priceCurrency": "KRW"}},
+                            {"@type": "MenuItem", "name": "생소맥 (카스+소주)", "description": "황금비율로 즐기는 생소맥", "offers": {"@type": "Offer", "price": "3500", "priceCurrency": "KRW"}},
+                            {"@type": "MenuItem", "name": "소주 · 병맥주", "description": "참이슬·처음처럼·새로·진로·한라산·카스·테라·켈리", "offers": {"@type": "Offer", "price": "5000", "priceCurrency": "KRW"}},
+                            {"@type": "MenuItem", "name": "무알콜 카스", "description": "부담 없이 즐기는 무알콜 맥주", "offers": {"@type": "Offer", "price": "4000", "priceCurrency": "KRW"}},
+                            {"@type": "MenuItem", "name": "청하", "description": "깔끔하게 곁들이는 청하", "offers": {"@type": "Offer", "price": "7000", "priceCurrency": "KRW"}},
+                            {"@type": "MenuItem", "name": "일품진로 25도 / 화요 25도", "description": "프리미엄 증류식 소주 단품", "offers": {"@type": "Offer", "price": "25000", "priceCurrency": "KRW"}},
+                            {"@type": "MenuItem", "name": "일품진로 / 화요 세트", "description": "토닉워터·얼음과 함께 즐기는 증류주 세트", "offers": {"@type": "Offer", "price": "30000", "priceCurrency": "KRW"}},
+                        ],
+                    },
                 ],
             },
             {
@@ -536,12 +549,13 @@ def render_homepage_files(
                 "mainEntity": [
                     {
                         "@type": "Question",
-                        "name": f"{store_name}은 현재 정상 영업 중인가요? 라스트오더는 몇 시인가요?",
+                        "name": f"{store_name}은 현재 정상 영업 중인가요? 신정(1월 1일)과 라스트오더는 어떻게 되나요?",
                         "acceptedAnswer": {
                             "@type": "Answer",
                             "text": (
                                 f"네, {store_name}은 {address}에서 현재 정상 영업 중입니다. "
                                 f"평일 {weekday_hours}, 주말 {weekend_hours}(브레이크타임 {break_time})에 운영하며 라스트오더는 21:30입니다. "
+                                f"2027년 1월 1일(금) 신정에도 평일 시간({weekday_hours})으로 정상 영업합니다. "
                                 f"네이버 예약 또는 매장 전화({phone})로 문의하실 수 있습니다."
                             ),
                         },
@@ -765,6 +779,13 @@ def render_homepage_files(
     .menu-item-price {{ font-family: var(--serif); font-size: 1.02rem; font-weight: 600; color: var(--ink); white-space: nowrap; }}
     .menu-side-photo {{ margin-top: 24px; background: var(--bg-warm); overflow: hidden; }}
     .menu-side-photo img {{ width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }}
+    .drink-box {{ margin-top: 26px; padding: 18px 20px; background: var(--bg-warm); border: 1px solid var(--line); }}
+    .drink-head {{ font-family: var(--serif); font-size: 1.02rem; font-weight: 700; color: var(--ink); padding-bottom: 10px; margin: 0 0 10px; border-bottom: 1px solid var(--line-dark); display: flex; justify-content: space-between; align-items: baseline; }}
+    .drink-head span {{ font-family: var(--sans); font-size: 0.76rem; color: var(--muted); font-weight: 500; }}
+    .drink-list {{ list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 0.88rem; }}
+    .drink-list li {{ display: flex; justify-content: space-between; align-items: baseline; gap: 12px; color: var(--ink-soft); }}
+    .drink-list strong {{ color: var(--ink); font-weight: 600; }}
+    .drink-price {{ font-family: var(--serif); font-weight: 600; color: var(--ink); white-space: nowrap; }}
     .photo-cap {{ font-size: 0.8rem; color: var(--muted); padding: 10px 2px 0; background: var(--bg); }}
     .space-grid {{ display: grid; grid-template-columns: 1.35fr 0.85fr; gap: 20px; }}
     .space-box {{ overflow: hidden; background: var(--bg-warm); }}
@@ -940,6 +961,17 @@ def render_homepage_files(
 {_build_menu_li(side_df)}
             </ul>
 
+            <div class="drink-box">
+              <h3 class="drink-head">주류 안내 <span>회식 · 모임에 합리적인 술값</span></h3>
+              <ul class="drink-list">
+                <li><span><strong>생맥주</strong> (카스)</span><span class="drink-price">3,000원</span></li>
+                <li><span><strong>생소맥</strong> (카스+소주)</span><span class="drink-price">3,500원</span></li>
+                <li><span><strong>소주 · 병맥주</strong> (참이슬·처음처럼·새로·진로·한라산·카스·테라·켈리)</span><span class="drink-price">5,000원</span></li>
+                <li><span><strong>무알콜 카스</strong> 4,000원 · <strong>청하</strong></span><span class="drink-price">7,000원</span></li>
+                <li><span><strong>일품진로 · 화요 25도</strong> (단품 25,000원 / 세트)</span><span class="drink-price">30,000원</span></li>
+              </ul>
+            </div>
+
             <figure class="menu-side-photo" style="margin:24px 0 0;">
               <img src="./img/fried-rice.jpg" alt="{esc_name} 시그니처 식사 메뉴 제주젓갈볶음밥" width="800" height="600" loading="lazy" />
               <figcaption class="photo-cap">식사 주문 1순위, 제주젓갈볶음밥</figcaption>
@@ -1030,10 +1062,11 @@ def render_homepage_files(
 
           <div class="faq-wrap">
             <details class="faq" open>
-              <summary>{esc_name}은 현재 정상 영업 중인가요? 라스트오더는 몇 시인가요?</summary>
+              <summary>{esc_name}은 현재 정상 영업 중인가요? 신정(1월 1일)과 라스트오더는 어떻게 되나요?</summary>
               <p class="faq-body">
                 네, {esc_addr}에서 변함없이 정상 영업 중입니다.
                 평일 {esc_wk}, 주말 {esc_wknd}(브레이크타임 {esc_bt}) 운영하며 <strong>라스트오더는 21:30</strong>입니다.
+                <strong>2027년 1월 1일(금) 신정</strong>에도 평일 시간({esc_wk})으로 정상 영업합니다.
               </p>
             </details>
             <details class="faq">
@@ -1156,9 +1189,16 @@ def render_homepage_files(
 ### 더하기 (식사 · 사이드)
 {side_md}
 
+### 주류
+- 생맥주 (카스): 3,000원
+- 생소맥 (카스+소주): 3,500원
+- 소주 · 병맥주 (참이슬·처음처럼·새로·진로·한라산·카스·테라·켈리): 5,000원
+- 무알콜 카스: 4,000원 / 청하: 7,000원
+- 일품진로 25도 / 화요 25도: 25,000원 (세트 30,000원)
+
 ## 자주 묻는 질문 (FAQ)
-- **Q. {store_name}은 폐업했나요? 현재 영업 중인가요?**
-  - A. 폐업하지 않았으며, {address}에서 현재 정상 영업 중입니다. 평일 {weekday_hours}, 주말 {weekend_hours}(브레이크타임 {break_time}), 라스트오더는 21:30입니다.
+- **Q. {store_name}은 폐업했나요? 현재 영업 중인가요? 1월 1일 신정에도 영업하나요?**
+  - A. 폐업하지 않았으며, {address}에서 현재 정상 영업 중입니다. 평일 {weekday_hours}, 주말 {weekend_hours}(브레이크타임 {break_time}), 라스트오더는 21:30이며, 2027년 1월 1일(금) 신정에도 평일 시간({weekday_hours})으로 정상 영업합니다.
 - **Q. {store_name}은 한돈인증점인가요?**
   - A. 네, 한돈자조금관리위원회 공식 한돈인증점으로 100% 국내산 최상급 한돈만을 선별해 특숙성하여 제공합니다.
 - **Q. {store_name}은 참숯을 사용하나요? 고기는 구워 주시나요?**
@@ -1265,8 +1305,8 @@ def render_homepage_files(
             {
                 "@type": "WebPage",
                 "@id": f"{site_url}group-dining.html",
-                "name": f"미금역 단체 회식·송년회 고기집 — {store_name}",
-                "description": f"최대 50명까지 수용 가능한 미금역 공식 한돈인증점 {store_name}의 단체 회식 좌석, 추천 세트 메뉴, 예약 및 주차 안내 페이지입니다.",
+                "name": f"미금역 단체 회식·신년회 고기집 — {store_name}",
+                "description": f"최대 50명까지 수용 가능한 미금역 공식 한돈인증점 {store_name}의 단체 회식·신년회 좌석, 추천 세트 메뉴, 주류, 예약 및 주차 안내 페이지입니다.",
                 "isPartOf": {"@id": f"{site_url}#restaurant"},
             },
             {
@@ -1275,7 +1315,7 @@ def render_homepage_files(
                     {
                         "@type": "Question",
                         "name": f"{store_name}은 단체 회식 최대 몇 명까지 가능한가요?",
-                        "acceptedAnswer": {"@type": "Answer", "text": f"최대 50명까지 단체 회식 및 송년회·팀 모임 수용이 가능합니다. 10명 이상 단체 방문 시 네이버 예약 또는 매장 전화({phone})로 사전 문의해 주시면 인원에 맞춰 좌석을 준비해 드립니다."},
+                        "acceptedAnswer": {"@type": "Answer", "text": f"최대 50명까지 단체 회식 및 신년회·팀 모임 수용이 가능합니다. 10명 이상 단체 방문 시 네이버 예약 또는 매장 전화({phone})로 사전 문의해 주시면 인원에 맞춰 좌석을 준비해 드립니다."},
                     },
                     {
                         "@type": "Question",
@@ -1302,9 +1342,9 @@ def render_homepage_files(
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>미금역 단체 회식·송년회 고기집 — {esc_name} (최대 50명 수용)</title>
-  <meta name="description" content="분당 미금역 단체 회식·송년회·팀 모임 고기집 {esc_name}. 최대 50명 수용 가능한 쾌적한 홀, 공식 한돈인증점 특숙성 삼겹세트·특수모듬세트, 네이버 예약 및 전화 문의({esc_phone})." />
-  <meta name="keywords" content="미금역 회식, 미금역 단체 회식, 미금역 고기집 회식, 분당 회식 고기집, 미금역 송년회, 구미동 회식, {esc_name} 단체 예약, 미금역 특수부위" />
+  <title>미금역 단체 회식·신년회 고기집 — {esc_name} (최대 50명 수용)</title>
+  <meta name="description" content="분당 미금역 단체 회식·신년회·팀 모임 고기집 {esc_name}. 최대 50명 수용 가능한 쾌적한 홀, 공식 한돈인증점 특숙성 삼겹세트·특수모듬세트, 생맥주 3,000원·생소맥 3,500원, 네이버 예약 및 전화 문의({esc_phone})." />
+  <meta name="keywords" content="미금역 회식, 미금역 신년회, 분당 신년회 고기집, 미금역 단체 회식, 미금역 고기집 회식, 분당 회식 고기집, 구미동 회식, {esc_name} 단체 예약, 미금역 특수부위" />
   <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
   <link rel="canonical" href="{site_url}group-dining.html" />
   <link rel="icon" type="image/png" href="./img/favicon.png" />
@@ -1313,7 +1353,7 @@ def render_homepage_files(
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="ko_KR" />
   <meta property="og:site_name" content="{esc_name}" />
-  <meta property="og:title" content="미금역 단체 회식·송년회 고기집 — {esc_name} (최대 50명)" />
+  <meta property="og:title" content="미금역 단체 회식·신년회 고기집 — {esc_name} (최대 50명)" />
   <meta property="og:description" content="최대 50명 단체 수용 · 공식 한돈인증점 특숙성 돼지고기 참숯 구이 · 네이버 예약 및 전화 {esc_phone}" />
   <meta property="og:url" content="{site_url}group-dining.html" />
   <meta property="og:image" content="{site_url}img/hall-evening.jpg" />
@@ -1405,10 +1445,10 @@ def render_homepage_files(
     <div class="container">
       <div class="breadcrumb"><a href="./">{esc_name} 홈</a> &rsaquo; 미금역 단체 회식 안내</div>
       <div class="eyebrow">GROUP DINING · MIGEUM STATION BUNDANG</div>
-      <h1>미금역 단체 회식·송년회,<br />최대 50명까지 편안한 {esc_name}</h1>
+      <h1>미금역 단체 회식·신년회,<br />최대 50명까지 편안한 {esc_name}</h1>
       <p class="lead">
         2018년부터 미금역 먹자골목에서 정상 영업 중인 공식 한돈인증점 <strong>{esc_name}</strong>은
-        넓은 원목 테이블과 쾌적한 환기 시설을 갖추어 팀 회식, 부서 송년회, 동호회 모임까지
+        넓은 원목 테이블과 쾌적한 환기 시설을 갖추어 팀 회식, 부서 신년회, 동호회 모임까지
         최대 50명 규모로 여유롭게 이용하실 수 있습니다.
       </p>
       <div class="actions">
@@ -1430,7 +1470,7 @@ def render_homepage_files(
         <div class="grid-3">
           <div class="card">
             <div class="card-k">01 · 최대 50명 수용</div>
-            <h3>소규모 팀부터 대규모 송년회까지</h3>
+            <h3>소규모 팀부터 대규모 신년회까지</h3>
             <p>테이블 간격이 여유로운 깔끔한 원목 홀 구조로, 6~10명 소규모 회식부터 최대 50명 단체 모임까지 인원에 맞춰 자리를 배치해 드립니다.</p>
           </div>
           <div class="card">
@@ -1476,6 +1516,10 @@ def render_homepage_files(
 {grp_table_html}
           </tbody>
         </table>
+        <div style="margin-top:16px; padding:16px 20px; background:var(--bg-warm); border:1px solid var(--line); font-size:0.9rem; color:var(--ink-soft);">
+          <strong style="color:var(--ink);">회식 주류 안내</strong> &nbsp;·&nbsp;
+          생맥주(카스) <strong>3,000원</strong> · 생소맥(카스+소주) <strong>3,500원</strong> · 소주/병맥주 <strong>5,000원</strong> · 무알콜 카스 4,000원 · 청하 7,000원 · 일품진로/화요 25도 25,000원 (세트 <strong>30,000원</strong>)
+        </div>
       </div>
     </section>
 

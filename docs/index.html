@@ -338,6 +338,82 @@
               "image": "https://bdgrill.kr/img/menu/steamed-egg.jpg"
             }
           ]
+        },
+        {
+          "@type": "MenuSection",
+          "name": "주류",
+          "hasMenuItem": [
+            {
+              "@type": "MenuItem",
+              "name": "생맥주 (카스)",
+              "description": "시원하게 즐기는 카스 생맥주",
+              "offers": {
+                "@type": "Offer",
+                "price": "3000",
+                "priceCurrency": "KRW"
+              }
+            },
+            {
+              "@type": "MenuItem",
+              "name": "생소맥 (카스+소주)",
+              "description": "황금비율로 즐기는 생소맥",
+              "offers": {
+                "@type": "Offer",
+                "price": "3500",
+                "priceCurrency": "KRW"
+              }
+            },
+            {
+              "@type": "MenuItem",
+              "name": "소주 · 병맥주",
+              "description": "참이슬·처음처럼·새로·진로·한라산·카스·테라·켈리",
+              "offers": {
+                "@type": "Offer",
+                "price": "5000",
+                "priceCurrency": "KRW"
+              }
+            },
+            {
+              "@type": "MenuItem",
+              "name": "무알콜 카스",
+              "description": "부담 없이 즐기는 무알콜 맥주",
+              "offers": {
+                "@type": "Offer",
+                "price": "4000",
+                "priceCurrency": "KRW"
+              }
+            },
+            {
+              "@type": "MenuItem",
+              "name": "청하",
+              "description": "깔끔하게 곁들이는 청하",
+              "offers": {
+                "@type": "Offer",
+                "price": "7000",
+                "priceCurrency": "KRW"
+              }
+            },
+            {
+              "@type": "MenuItem",
+              "name": "일품진로 25도 / 화요 25도",
+              "description": "프리미엄 증류식 소주 단품",
+              "offers": {
+                "@type": "Offer",
+                "price": "25000",
+                "priceCurrency": "KRW"
+              }
+            },
+            {
+              "@type": "MenuItem",
+              "name": "일품진로 / 화요 세트",
+              "description": "토닉워터·얼음과 함께 즐기는 증류주 세트",
+              "offers": {
+                "@type": "Offer",
+                "price": "30000",
+                "priceCurrency": "KRW"
+              }
+            }
+          ]
         }
       ]
     },
@@ -347,10 +423,10 @@
       "mainEntity": [
         {
           "@type": "Question",
-          "name": "분당그릴은 현재 정상 영업 중인가요? 라스트오더는 몇 시인가요?",
+          "name": "분당그릴은 현재 정상 영업 중인가요? 신정(1월 1일)과 라스트오더는 어떻게 되나요?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "네, 분당그릴은 경기도 성남시 분당구 미금일로 74번길 13-3, 1층에서 현재 정상 영업 중입니다. 평일 16:00 – 22:00, 주말 12:00 – 22:00(브레이크타임 15:00 – 17:00)에 운영하며 라스트오더는 21:30입니다. 네이버 예약 또는 매장 전화(031-713-0342)로 문의하실 수 있습니다."
+            "text": "네, 분당그릴은 경기도 성남시 분당구 미금일로 74번길 13-3, 1층에서 현재 정상 영업 중입니다. 평일 16:00 – 22:00, 주말 12:00 – 22:00(브레이크타임 15:00 – 17:00)에 운영하며 라스트오더는 21:30입니다. 2027년 1월 1일(금) 신정에도 평일 시간(16:00 – 22:00)으로 정상 영업합니다. 네이버 예약 또는 매장 전화(031-713-0342)로 문의하실 수 있습니다."
           }
         },
         {
@@ -530,6 +606,13 @@
     .menu-item-price { font-family: var(--serif); font-size: 1.02rem; font-weight: 600; color: var(--ink); white-space: nowrap; }
     .menu-side-photo { margin-top: 24px; background: var(--bg-warm); overflow: hidden; }
     .menu-side-photo img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+    .drink-box { margin-top: 26px; padding: 18px 20px; background: var(--bg-warm); border: 1px solid var(--line); }
+    .drink-head { font-family: var(--serif); font-size: 1.02rem; font-weight: 700; color: var(--ink); padding-bottom: 10px; margin: 0 0 10px; border-bottom: 1px solid var(--line-dark); display: flex; justify-content: space-between; align-items: baseline; }
+    .drink-head span { font-family: var(--sans); font-size: 0.76rem; color: var(--muted); font-weight: 500; }
+    .drink-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 0.88rem; }
+    .drink-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; color: var(--ink-soft); }
+    .drink-list strong { color: var(--ink); font-weight: 600; }
+    .drink-price { font-family: var(--serif); font-weight: 600; color: var(--ink); white-space: nowrap; }
     .photo-cap { font-size: 0.8rem; color: var(--muted); padding: 10px 2px 0; background: var(--bg); }
     .space-grid { display: grid; grid-template-columns: 1.35fr 0.85fr; gap: 20px; }
     .space-box { overflow: hidden; background: var(--bg-warm); }
@@ -563,7 +646,7 @@
   </style>
 </head>
 <body>
-  <div class="notice-strip">12월 연말 단체 회식 예약 접수 중입니다 (031-713-0342)</div>
+  <div class="notice-strip">2027년 1월 1일(금) 신정 정상 영업 (16:00–22:00) · 신년회 단체 회식 예약 접수 중 (031-713-0342)</div>
   <nav class="topbar" aria-label="주요 메뉴">
     <div class="container topbar-inner">
       <a class="brand" href="#">
@@ -843,6 +926,17 @@
               </li>
             </ul>
 
+            <div class="drink-box">
+              <h3 class="drink-head">주류 안내 <span>회식 · 모임에 합리적인 술값</span></h3>
+              <ul class="drink-list">
+                <li><span><strong>생맥주</strong> (카스)</span><span class="drink-price">3,000원</span></li>
+                <li><span><strong>생소맥</strong> (카스+소주)</span><span class="drink-price">3,500원</span></li>
+                <li><span><strong>소주 · 병맥주</strong> (참이슬·처음처럼·새로·진로·한라산·카스·테라·켈리)</span><span class="drink-price">5,000원</span></li>
+                <li><span><strong>무알콜 카스</strong> 4,000원 · <strong>청하</strong></span><span class="drink-price">7,000원</span></li>
+                <li><span><strong>일품진로 · 화요 25도</strong> (단품 25,000원 / 세트)</span><span class="drink-price">30,000원</span></li>
+              </ul>
+            </div>
+
             <figure class="menu-side-photo" style="margin:24px 0 0;">
               <img src="./img/fried-rice.jpg" alt="분당그릴 시그니처 식사 메뉴 제주젓갈볶음밥" width="800" height="600" loading="lazy" />
               <figcaption class="photo-cap">식사 주문 1순위, 제주젓갈볶음밥</figcaption>
@@ -933,10 +1027,11 @@
 
           <div class="faq-wrap">
             <details class="faq" open>
-              <summary>분당그릴은 현재 정상 영업 중인가요? 라스트오더는 몇 시인가요?</summary>
+              <summary>분당그릴은 현재 정상 영업 중인가요? 신정(1월 1일)과 라스트오더는 어떻게 되나요?</summary>
               <p class="faq-body">
                 네, 경기도 성남시 분당구 미금일로 74번길 13-3, 1층에서 변함없이 정상 영업 중입니다.
                 평일 16:00 – 22:00, 주말 12:00 – 22:00(브레이크타임 15:00 – 17:00) 운영하며 <strong>라스트오더는 21:30</strong>입니다.
+                <strong>2027년 1월 1일(금) 신정</strong>에도 평일 시간(16:00 – 22:00)으로 정상 영업합니다.
               </p>
             </details>
             <details class="faq">

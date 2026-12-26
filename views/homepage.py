@@ -184,7 +184,7 @@ with tab_edit:
         in_notice = st.text_input(
             "상단 한 줄 공지 (비워두면 표시되지 않음)",
             value=notice_def,
-            placeholder="예: 12월 연말 단체 회식 예약 접수 중입니다 (031-713-0342)",
+            placeholder="예: 2027년 1월 신년회·단체 회식 예약 접수 중입니다 (031-713-0342)",
             key="hp_in_notice",
         )
 
