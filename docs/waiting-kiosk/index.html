@@ -2,70 +2,58 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="robots" content="noindex, nofollow" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#FAF8F4" />
   <title>분당그릴 웨이팅 키오스크</title>
   <link rel="icon" type="image/png" href="../img/favicon.png" />
+  <link rel="apple-touch-icon" href="../img/logo-seal.png" />
+  <link rel="manifest" href="./manifest.json" />
   <style>
-    body {
+    html, body {
       margin: 0;
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #FAF8F4;
-      color: #1C1A17;
-      font-family: -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
-      text-align: center;
-      padding: 24px;
-    }
-    .card {
-      max-width: 360px;
+      padding: 0;
       width: 100%;
-      background: #FFFFFF;
-      padding: 28px 22px;
-      border: 1px solid #CFC5B6;
-      border-top: 2px solid #1C1A17;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: #FAF8F4;
+      user-select: none;
+      -webkit-user-select: none;
     }
-    img.seal { width: 38px; height: 38px; margin: 0 auto 10px auto; display: block; }
-    h1 { font-size: 1.2rem; margin: 0 0 8px 0; font-weight: 700; }
-    p { font-size: 0.86rem; color: #4A453E; margin: 0 0 18px 0; line-height: 1.55; }
-    a.btn {
-      display: inline-block;
-      background: #A32920;
-      color: #FFFFFF;
-      text-decoration: none;
-      font-weight: 700;
-      font-size: 0.9rem;
-      padding: 11px 22px;
-      border-radius: 3px;
+    .frame-wrap {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #FAF8F4;
+    }
+    .frame-wrap iframe {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      /* Streamlit Cloud embed 하단 메타바(40px)를 뷰포트 아래로 완전 클리핑 */
+      height: calc(100% + 42px);
+      border: 0;
+      display: block;
+      background: #FAF8F4;
     }
   </style>
-  <script>
-    (function () {
-      var params = new URLSearchParams(window.location.search);
-      var store = params.get("store") || "분당그릴";
-      var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting_kiosk=" + encodeURIComponent(store) + "&embed=true";
-      window.location.replace(target);
-    })();
-  </script>
 </head>
 <body>
-  <div class="card">
-    <img class="seal" src="../img/logo-seal.png" alt="분당그릴" />
-    <h1>분당그릴 웨이팅 안내</h1>
-    <p>현장 웨이팅 화면으로 연결하고 있습니다.<br/>자동으로 열리지 않으면 아래 버튼을 눌러주세요.</p>
-    <a class="btn" id="fallbackLink" href="https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting_kiosk=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4&embed=true">웨이팅 키오스크 열기</a>
+  <div class="frame-wrap">
+    <iframe id="kioskFrame" title="분당그릴 웨이팅 키오스크" allow="clipboard-write"></iframe>
   </div>
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search);
       var store = params.get("store") || "분당그릴";
-      var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting_kiosk=" + encodeURIComponent(store) + "&embed=true";
-      var a = document.getElementById("fallbackLink");
-      if (a) a.href = target;
+      var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting_kiosk=" + encodeURIComponent(store) + "&embed=true&embed_options=light_theme,disable_scrolling";
+      document.getElementById("kioskFrame").src = target;
     })();
   </script>
 </body>

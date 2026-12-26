@@ -58,8 +58,8 @@ KIOSK_CSS = """
 
 .bgk-shell {
   width: 100%;
-  height: calc(100vh - 8px);
-  height: calc(100dvh - 8px);
+  height: calc(100vh - 10px);
+  height: calc(100dvh - 10px);
   min-height: 445px;
   max-height: 860px;
   display: grid;
@@ -378,11 +378,34 @@ KIOSK_CSS = """
   justify-content: space-between;
   margin-bottom: 8px;
 }
+.bgk-field-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
 .bgk-field-title {
   font-size: 0.95rem;
   font-weight: 800;
   color: var(--ink);
   letter-spacing: -0.01em;
+}
+.bgk-party-req {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--seal);
+  background: #FDF3F2;
+  border: 1px solid #E8C5C1;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+.bgk-party-ok {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--ink);
+  background: var(--bg-warm);
+  border: 1px solid var(--line-strong);
+  padding: 1px 7px;
+  border-radius: 999px;
 }
 .bgk-field-hint {
   font-size: 0.82rem;
@@ -394,11 +417,17 @@ KIOSK_CSS = """
   font-weight: 800;
 }
 
-/* 인원 선택 바 (2명부터) */
+/* 인원 선택 바 (초기 미선택 · 2명부터) */
 .bgk-party-row {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.bgk-party-row.err .bgk-p-btn {
+  border-color: var(--seal);
+  border-width: 1.5px;
+  background: #FFF8F7;
+  color: var(--seal);
 }
 .bgk-p-btn {
   flex: 1;
@@ -844,14 +873,15 @@ export default function (component) {
       const docs = [window.parent && window.parent.document, window.top && window.top.document];
       docs.forEach((doc) => {
         if (!doc || !doc.querySelectorAll) return;
-        doc.querySelectorAll('[class*="viewerBadge"], [class*="profileContainer"], a[href*="streamlit.io/cloud"]').forEach((el) => {
+        doc.querySelectorAll('[class*="viewerBadge"], [class*="profileContainer"], [class*="embeddedAppMetaInfoBar"], a[href*="streamlit.io/cloud"]').forEach((el) => {
           el.style.setProperty("display", "none", "important");
         });
       });
     } catch (_) {}
     st = {
       digits: "",
-      party: 2,
+      party: null,
+      partyErr: false,
       customPartyMode: false,
       baby: false,
       agreed: false,
@@ -869,7 +899,7 @@ export default function (component) {
     INSTANCES.set(parentElement, st);
   }
   st.data = data || {};
-  if (st.party < 2) st.party = 2;
+  if (st.party !== null && st.party < 2) st.party = 2;
 
   function bumpSaverTimer() {
     if (st.saverTimer) clearTimeout(st.saverTimer);
@@ -890,7 +920,8 @@ export default function (component) {
 
   function resetForm() {
     st.digits = "";
-    st.party = 2;
+    st.party = null;
+    st.partyErr = false;
     st.customPartyMode = false;
     st.baby = false;
     st.agreed = false;
@@ -905,7 +936,7 @@ export default function (component) {
 
   function bumpIdleTimer() {
     if (st.idleTimer) clearTimeout(st.idleTimer);
-    if (st.digits.length > 0 || st.party !== 2 || st.baby) {
+    if (st.digits.length > 0 || st.party !== null || st.baby || st.agreed) {
       st.idleTimer = setTimeout(() => {
         resetForm();
         render();
@@ -928,6 +959,12 @@ export default function (component) {
   }
 
   function doSubmit() {
+    if (st.party === null || st.party < 2) {
+      st.partyErr = true;
+      st.errMsg = "상단에서 방문 인원을 먼저 선택해 주세요.";
+      render();
+      return;
+    }
     if (st.digits.length !== 8) {
       st.errMsg = "휴대폰 번호 뒷 8자리를 모두 입력해 주세요.";
       render();
@@ -1169,10 +1206,15 @@ export default function (component) {
       <section class="bgk-main">
         <div>
           <div class="bgk-field-head">
-            <span class="bgk-field-title">방문 인원</span>
+            <span class="bgk-field-title-group">
+              <span class="bgk-field-title">방문 인원</span>
+              ${st.party === null
+                ? '<span class="bgk-party-req">선택 필수</span>'
+                : `<span class="bgk-party-ok">${st.party}명 선택됨</span>`}
+            </span>
             <span class="bgk-brand-tagline-right">공식 한돈인증점 · 참숯 숙성구이 전문점</span>
           </div>
-          <div class="bgk-party-row">${partyHtml}</div>
+          <div class="bgk-party-row ${st.partyErr ? "err" : ""}">${partyHtml}</div>
 
           <div class="bgk-phone-wrap">
             <div class="bgk-field-head">
@@ -1211,7 +1253,11 @@ export default function (component) {
             <span class="bgk-consent-txt"><b>[필수]</b> 호출 알림 발송용 연락처 수집·이용 동의 (영업 종료 후 자동 파기)</span>
           </div>
           <button type="button" class="bgk-submit-btn" data-action="submit" ${st.submitting || st.digits.length < 8 ? "disabled" : ""}>
-            ${st.submitting ? "웨이팅 등록 중..." : `웨이팅 등록하기 (${st.party}명)`}
+            ${st.submitting
+              ? "웨이팅 등록 중..."
+              : st.party === null
+                ? (st.digits.length === 8 ? "위에서 방문 인원을 선택해 주세요" : "방문 인원을 먼저 선택해 주세요")
+                : `웨이팅 등록하기 (${st.party}명)`}
           </button>
         </div>
       </section>
@@ -1256,9 +1302,11 @@ export default function (component) {
         return;
       }
       if (partyAttr !== null) {
+        st.partyErr = false;
+        if (st.errMsg.includes("방문 인원")) st.errMsg = "";
         if (partyAttr === "custom") {
           st.customPartyMode = true;
-          if (st.party < 6) st.party = 6;
+          if (!st.party || st.party < 6) st.party = 6;
         } else {
           st.customPartyMode = false;
           st.party = Math.max(2, Number(partyAttr));
@@ -1268,8 +1316,11 @@ export default function (component) {
         return;
       }
       if (stepAttr !== null) {
-        const nextP = Math.max(2, Math.min(25, st.party + Number(stepAttr)));
+        const baseP = st.party || 6;
+        const nextP = Math.max(2, Math.min(25, baseP + Number(stepAttr)));
         st.party = nextP;
+        st.partyErr = false;
+        if (st.errMsg.includes("방문 인원")) st.errMsg = "";
         if (nextP <= 5) st.customPartyMode = false;
         bumpIdleTimer();
         render();

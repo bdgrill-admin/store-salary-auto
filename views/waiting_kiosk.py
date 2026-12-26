@@ -51,7 +51,8 @@ st.markdown(
         header[data-testid="stHeader"], footer,
         [data-testid="stToolbar"], [data-testid="stDecoration"],
         [data-testid="stStatusWidget"], [data-testid="stBottom"],
-        [class*="viewerBadge"], [class*="stAppDeployButton"] { display: none !important; }
+        [class*="viewerBadge"], [class*="stAppDeployButton"],
+        [class*="embeddedAppMetaInfoBar"] { display: none !important; }
         .block-container, div[data-testid="stMainBlockContainer"] {
             padding: 4px 6px !important;
             margin: 0 !important;

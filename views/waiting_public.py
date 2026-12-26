@@ -71,61 +71,58 @@ st.markdown(
         header[data-testid="stHeader"], footer,
         [data-testid="stToolbar"], [data-testid="stDecoration"],
         [data-testid="stStatusWidget"], [data-testid="stBottom"],
-        [class*="viewerBadge"], [class*="stAppDeployButton"] { display: none !important; }
+        [class*="viewerBadge"], [class*="stAppDeployButton"],
+        [class*="embeddedAppMetaInfoBar"] { display: none !important; }
         .block-container, div[data-testid="stMainBlockContainer"] {
-            padding-top: 1.35rem !important;
-            padding-bottom: 2.5rem !important;
-            padding-left: 1.15rem !important;
-            padding-right: 1.15rem !important;
+            padding-top: 0.72rem !important;
+            padding-bottom: 1.25rem !important;
+            padding-left: 0.95rem !important;
+            padding-right: 0.95rem !important;
             max-width: 460px !important;
         }
 
-        /* 브랜드 헤더 */
+        /* 브랜드 헤더 (이중선 제거 · 한 화면 컴팩트 가로 배치) */
         .bg-pub-head {
-            text-align: center;
-            padding-bottom: 1.1rem;
-            border-bottom: 1.5px solid #1C1A17;
-            margin-bottom: 1.1rem;
-        }
-        .bg-pub-logo-full {
-            height: 92px;
-            width: auto;
-            margin: 0 auto 0.5rem auto;
-            display: block;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding-bottom: 0.25rem;
+            margin-bottom: 0.45rem;
         }
         .bg-pub-brand-bar {
             display: inline-flex;
             align-items: center;
-            gap: 9px;
-            justify-content: center;
+            gap: 8px;
         }
         .bg-pub-seal {
-            width: 30px;
-            height: 30px;
+            width: 32px;
+            height: 32px;
             object-fit: contain;
+            flex-shrink: 0;
         }
         .bg-pub-brand-nm {
             font-family: var(--serif);
-            font-size: 1.25rem;
+            font-size: 1.26rem;
             font-weight: 700;
             color: #1C1A17;
-            letter-spacing: 0.03em;
+            letter-spacing: 0.02em;
         }
         .bg-pub-sub {
-            font-size: 0.76rem;
+            font-size: 0.72rem;
             color: #7A7369;
-            letter-spacing: 0.1em;
-            font-weight: 600;
-            margin-top: 0.2rem;
+            letter-spacing: 0.02em;
+            font-weight: 700;
+            text-align: right;
         }
 
-        /* 대기 현황 카드 (고시인성) */
+        /* 대기 현황 카드 (단일 상단 먹색 라인 · 슬림 구성) */
         .bg-pub-ledger {
             background: #FFFFFF;
             border: 1px solid #C8BEB0;
             border-top: 2.5px solid #1C1A17;
-            padding: 1.05rem 1.1rem;
-            margin-bottom: 1.1rem;
+            padding: 0.72rem 0.85rem;
+            margin-bottom: 0.65rem;
             box-shadow: 0 3px 10px rgba(28, 26, 23, 0.04);
         }
         .bg-pub-ledger-top {
@@ -134,17 +131,17 @@ st.markdown(
             justify-content: space-between;
             background: #FAF7F2;
             border: 1px solid #E2D9CB;
-            padding: 0.7rem 0.9rem;
-            margin-bottom: 0.75rem;
+            padding: 0.48rem 0.75rem;
+            margin-bottom: 0.48rem;
         }
         .bg-pub-k {
-            font-size: 0.94rem;
+            font-size: 0.9rem;
             font-weight: 800;
             color: #1C1A17;
         }
         .bg-pub-cnt {
             font-family: var(--serif);
-            font-size: 1.85rem;
+            font-size: 1.55rem;
             font-weight: 700;
             color: #A32920;
             line-height: 1;
@@ -154,7 +151,7 @@ st.markdown(
         }
         .bg-pub-cnt span {
             font-family: var(--sans);
-            font-size: 0.95rem;
+            font-size: 0.88rem;
             font-weight: 800;
             color: #1C1A17;
             margin-left: 3px;
@@ -162,20 +159,14 @@ st.markdown(
         .bg-pub-notice-box {
             background: #FAF8F4;
             border: 1px solid #E4DDD2;
-            border-left: 4px solid #A32920;
-            padding: 0.75rem 0.88rem;
+            border-left: 3.5px solid #A32920;
+            padding: 0.5rem 0.72rem;
             text-align: left;
         }
-        .bg-pub-notice-title {
-            font-size: 0.82rem;
-            font-weight: 800;
-            color: #A32920;
-            margin-bottom: 4px;
-        }
         .bg-pub-notice {
-            font-size: 0.88rem;
+            font-size: 0.8rem;
             color: #1C1A17;
-            line-height: 1.6;
+            line-height: 1.46;
             font-weight: 500;
         }
         .bg-pub-notice strong {
@@ -390,29 +381,20 @@ def _md_html(raw_html: str) -> None:
 
 def _render_compact_brand_header(use_full_logo: bool = False):
     s_esc = html.escape(store_title)
-    if use_full_logo and logo_full_b64:
-        _md_html(
-            f"""
-            <div class="bg-pub-head">
-                <img class="bg-pub-logo-full" src="data:image/png;base64,{logo_full_b64}" alt="{s_esc}" />
-                <div class="bg-pub-sub">공식 한돈인증점 · 참숯 숙성구이 전문점</div>
-            </div>
-            """
-        )
-    else:
-        seal_tag = (
-            f'<img class="bg-pub-seal" src="data:image/png;base64,{logo_seal_b64}" alt="{s_esc}" />'
-            if logo_seal_b64
-            else ""
-        )
-        _md_html(
-            f"""
-            <div class="bg-pub-head">
-                <div class="bg-pub-brand-bar">{seal_tag}<span class="bg-pub-brand-nm">{s_esc}</span></div>
-                <div class="bg-pub-sub">WAITING TICKET · 실시간 대기 안내</div>
-            </div>
-            """
-        )
+    seal_tag = (
+        f'<img class="bg-pub-seal" src="data:image/png;base64,{logo_seal_b64}" alt="{s_esc}" />'
+        if logo_seal_b64
+        else ""
+    )
+    sub_txt = "공식 한돈인증점 · 참숯 숙성구이" if use_full_logo else "실시간 대기 안내"
+    _md_html(
+        f"""
+        <div class="bg-pub-head">
+            <div class="bg-pub-brand-bar">{seal_tag}<span class="bg-pub-brand-nm">{s_esc}</span></div>
+            <div class="bg-pub-sub">{sub_txt}</div>
+        </div>
+        """
+    )
 
 
 @st.fragment(run_every="15s")
@@ -472,7 +454,7 @@ def render_live_ticket_view(wait_id: str):
                     <div class="bg-call-sub">5분 이내에 매장 카운터로 와주시기 바랍니다.</div>
                 </div>
                 <div class="bg-slip-meta">
-                    호출 시각 {call_t or now_hm[:5]} · 매장 문의 <a href="tel:{html.escape(store_phone)}" style="color:#1C1A17;font-weight:700;">{html.escape(store_phone)}</a>
+                    호출 시각 {call_t or now_hm[:5]} · 매장 문의 <a href="tel:{html.escape(store_phone)}" target="_top" style="color:#1C1A17;font-weight:700;">{html.escape(store_phone)}</a>
                 </div>
             </div>
             """,
@@ -492,7 +474,6 @@ def render_live_ticket_view(wait_id: str):
                     <span class="bg-slip-row-val" style="color:#A32920;font-size:1.5rem;">{ahead_label}</span>
                 </div>
                 <div class="bg-pub-notice-box">
-                    <div class="bg-pub-notice-title">대기시간 안내</div>
                     <div class="bg-pub-notice">{notice_rich}</div>
                 </div>
                 <div class="bg-slip-meta">
@@ -603,7 +584,7 @@ if not waiting_open:
                 현장 웨이팅 접수가 마감되었습니다
             </div>
             <div style="font-size:0.86rem;color:#4A453E;line-height:1.6;">{close_msg}</div>
-            <div class="bg-slip-meta">매장 문의: <a href="tel:{html.escape(store_phone)}" style="color:#1C1A17;font-weight:700;">{html.escape(store_phone)}</a></div>
+            <div class="bg-slip-meta">매장 문의: <a href="tel:{html.escape(store_phone)}" target="_top" style="color:#1C1A17;font-weight:700;">{html.escape(store_phone)}</a></div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -618,7 +599,6 @@ st.markdown(
             <span class="bg-pub-cnt {'zero' if active_cnt == 0 else ''}">{active_cnt}<span>팀</span></span>
         </div>
         <div class="bg-pub-notice-box">
-            <div class="bg-pub-notice-title">대기시간 안내</div>
             <div class="bg-pub-notice">{_format_wait_notice_html(wait_notice)}</div>
         </div>
     </div>
@@ -628,49 +608,54 @@ st.markdown(
 
 with st.container(border=True):
     st.markdown(
-        '<div style="font-family:var(--serif);font-size:1.08rem;font-weight:700;color:#1C1A17;margin-bottom:2px;">웨이팅 등록 (2인 이상)</div>',
+        '<div style="font-family:var(--serif);font-size:1.02rem;font-weight:700;color:#1C1A17;margin-bottom:2px;">웨이팅 등록</div>',
         unsafe_allow_html=True,
     )
     party_choice = st.segmented_control(
-        "방문 인원",
+        "방문 인원 (선택 필수)",
         options=["2명", "3명", "4명", "5명", "6명", "7명 이상"],
-        default="2명",
+        default=None,
         key="pub_wait_party_seg",
+        width="stretch",
     )
-    if not party_choice:
-        party_choice = "2명"
+    party_num: int | None = None
     if party_choice == "7명 이상":
         party_num = int(
-            st.number_input("정확한 방문 인원수", min_value=7, max_value=30, value=7, step=1, key="pub_wait_party_extra")
+            st.number_input("방문 인원수 (7명 이상)", min_value=7, max_value=30, value=7, step=1, key="pub_wait_party_extra")
         )
-    else:
+    elif party_choice:
         party_num = max(2, int(party_choice.replace("명", "")))
 
     with st.form("pub_waiting_form", border=False):
-        in_name = st.text_input("성함 (또는 호칭)", placeholder="예: 홍길동", max_chars=20)
-        in_phone = st.text_input("휴대폰 번호 (카카오톡 알림톡 · 문자 호출)", placeholder="010-1234-5678", max_chars=20)
+        in_phone = st.text_input(
+            "휴대폰 번호 (카카오 알림톡 · 문자 호출)",
+            placeholder="010-1234-5678 또는 뒷 8자리",
+            max_chars=20,
+        )
         in_baby = st.checkbox("아기의자가 필요합니다", value=False)
         in_agree = st.checkbox(
-            "[필수] 호출 알림 발송용 연락처 수집·이용 동의 (당일 영업 종료 후 자동 파기)",
+            "[필수] 호출 알림 발송용 연락처 수집·이용 동의 (영업 종료 후 자동 파기)",
             value=False,
         )
-        submitted = st.form_submit_button(f"웨이팅 등록하기 ({party_num}명)", type="primary", width="stretch")
+        btn_label = f"웨이팅 등록하기 ({party_num}명)" if party_num else "방문 인원을 먼저 선택해 주세요"
+        submitted = st.form_submit_button(btn_label, type="primary", width="stretch")
 
     if submitted:
         digits, _ = normalize_phone(in_phone)
-        if not in_name.strip():
-            st.error("성함(또는 호칭)을 입력해 주세요.")
+        if not party_num:
+            st.error("상단에서 방문 인원을 먼저 선택해 주세요.")
         elif not is_valid_mobile_digits(digits):
-            st.error("입장 호출 문자를 받으실 휴대폰 번호(010-XXXX-XXXX)를 정확히 입력해 주세요.")
+            st.error("휴대폰 번호(010-XXXX-XXXX 또는 뒷 8자리)를 정확히 입력해 주세요.")
         elif not in_agree:
             st.error("개인정보 수집·이용 동의에 체크해 주세요.")
         else:
+            guest_label = f"{digits[-4:]}님"
             with st.spinner("웨이팅을 등록하고 있습니다..."):
                 ticket, is_existing, teams_ahead, total_active = register_waiting_entry(
                     db_id=db_id,
-                    name=in_name.strip(),
+                    name=guest_label,
                     party_size=max(2, party_num),
-                    phone=in_phone.strip(),
+                    phone=digits,
                     baby_chair=in_baby,
                     memo="",
                     source="QR",
@@ -696,7 +681,7 @@ with st.container(border=True):
 st.markdown(
     f'<div class="bg-quiet-note">'
     f"이미 등록하신 번호로 다시 입력하시면 기존 대기표로 바로 연결됩니다.<br/>"
-    f"호출 문자 수신 후 5분 내 미입장 시 다음 순서로 넘어갈 수 있습니다. ({html.escape(store_phone)})"
+    f"호출 알림 수신 후 5분 내 미입장 시 다음 순서로 넘어갈 수 있습니다. ({html.escape(store_phone)})"
     f"</div>",
     unsafe_allow_html=True,
 )

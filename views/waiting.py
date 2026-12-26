@@ -59,7 +59,8 @@ if _IS_STANDALONE_BOARD:
             header[data-testid="stHeader"], footer,
             [data-testid="stToolbar"], [data-testid="stDecoration"],
             [data-testid="stStatusWidget"], [data-testid="stBottom"],
-            [class*="viewerBadge"], [class*="stAppDeployButton"] {
+            [class*="viewerBadge"], [class*="stAppDeployButton"],
+            [class*="embeddedAppMetaInfoBar"] {
                 display: none !important;
             }
             .block-container, div[data-testid="stMainBlockContainer"] {
@@ -1093,7 +1094,7 @@ def render_live_waiting_board():
             name_esc = html.escape(name)
             baby_html = '<span class="wait-baby">👶 아기의자</span>' if baby else ""
             phone_hero_html = (
-                f'<a href="tel:{digits_p}" class="{phone_cls}">📞 {html.escape(disp_phone)}</a>'
+                f'<a href="tel:{digits_p}" target="_top" class="{phone_cls}">📞 {html.escape(disp_phone)}</a>'
                 if is_valid_mobile_digits(digits_p)
                 else f'<span class="wait-phone-empty">{html.escape(disp_phone)}</span>'
             )
