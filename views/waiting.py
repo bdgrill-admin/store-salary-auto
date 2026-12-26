@@ -104,7 +104,11 @@ st.markdown(
             div[class*="st-key-wait_top_hdr"] div[data-testid="column"],
             div[class*="st-key-wait_top_hdr"] div[data-testid="stColumn"] {
                 min-width: 0 !important;
-                flex-shrink: 1 !important;
+                width: auto !important;
+                flex: 1 1 0% !important;
+            }
+            div[class*="st-key-wait_top_hdr"] div[data-testid="stHorizontalBlock"] > div:first-child {
+                flex: 1.45 1 0% !important;
             }
             div[class*="st-key-wrow_"] div[data-testid="stHorizontalBlock"] {
                 flex-wrap: nowrap !important;
@@ -112,6 +116,19 @@ st.markdown(
             div[class*="st-key-wrow_"] div[data-testid="column"],
             div[class*="st-key-wrow_"] div[data-testid="stColumn"] {
                 min-width: 0 !important;
+                width: auto !important;
+            }
+            div[class*="st-key-wrow_"] div[data-testid="stHorizontalBlock"] > div:nth-child(1) {
+                flex: 3.35 1 0% !important;
+            }
+            div[class*="st-key-wrow_"] div[data-testid="stHorizontalBlock"] > div:nth-child(2) {
+                flex: 1.02 1 0% !important;
+            }
+            div[class*="st-key-wrow_"] div[data-testid="stHorizontalBlock"] > div:nth-child(3) {
+                flex: 0.92 1 0% !important;
+            }
+            div[class*="st-key-wrow_"] div[data-testid="stHorizontalBlock"] > div:nth-child(4) {
+                flex: 0.62 1 0% !important;
             }
         }
         @media (min-width: 680px) {
@@ -121,6 +138,13 @@ st.markdown(
             .st-key-pay_inline_panel div[data-testid="column"],
             .st-key-pay_inline_panel div[data-testid="stColumn"] {
                 min-width: 0 !important;
+                width: auto !important;
+            }
+            .st-key-pay_inline_panel div[data-testid="stHorizontalBlock"] > div:nth-child(1) {
+                flex: 3.35 1 0% !important;
+            }
+            .st-key-pay_inline_panel div[data-testid="stHorizontalBlock"] > div:nth-child(2) {
+                flex: 1.65 1 0% !important;
             }
         }
         div[class*="st-key-wait_top_hdr"] div[data-testid="column"],
@@ -472,16 +496,17 @@ st.markdown(
             display: inline-flex;
             align-items: center;
             gap: 5px;
-            padding: 0.2rem 0.74rem;
+            padding: 0.18rem 0.68rem;
             border-radius: 8px;
             background: #FFFFFF;
             border: 2px solid #3B82F6;
             color: #0F172A !important;
-            font-size: 1.2rem;
+            font-size: 1.12rem;
             font-weight: 900;
-            letter-spacing: 0.02em;
+            letter-spacing: 0.015em;
             font-variant-numeric: tabular-nums;
             text-decoration: none !important;
+            white-space: nowrap;
         }
         .wait-phone-hero:hover {
             background: #F8FAFC;
