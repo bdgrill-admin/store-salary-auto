@@ -48,7 +48,30 @@ from waiting_utils import (
     update_waiting_status,
 )
 
+_IS_STANDALONE_BOARD = "waiting_board" in st.query_params
+
 apply_base_theme(max_width=1280)
+if _IS_STANDALONE_BOARD:
+    st.markdown(
+        """
+        <style>
+            [data-testid="stSidebar"], [data-testid="collapsedControl"],
+            header[data-testid="stHeader"], footer,
+            [data-testid="stToolbar"], [data-testid="stDecoration"],
+            [data-testid="stStatusWidget"], [data-testid="stBottom"],
+            [class*="viewerBadge"], [class*="stAppDeployButton"] {
+                display: none !important;
+            }
+            .block-container, div[data-testid="stMainBlockContainer"] {
+                padding-top: 0.65rem !important;
+                padding-left: 0.9rem !important;
+                padding-right: 0.9rem !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
 st.markdown(
     """
     <style>
@@ -62,8 +85,8 @@ st.markdown(
             100% { transform: translate(0px, 0px); }
         }
         .block-container, div[data-testid="stMainBlockContainer"] {
-            padding-top: 1.15rem !important;
-            padding-bottom: 1.8rem !important;
+            padding-top: 0.95rem !important;
+            padding-bottom: 1.5rem !important;
             animation: boardPixelShift 240s ease-in-out infinite;
             will-change: transform;
         }
@@ -72,7 +95,33 @@ st.markdown(
         }
         div[class*="st-key-wait_top_hdr"] div[data-testid="stHorizontalBlock"] {
             align-items: center !important;
-            gap: 0.5rem !important;
+            gap: 0.42rem !important;
+        }
+        @media (min-width: 600px) {
+            div[class*="st-key-wait_top_hdr"] div[data-testid="stHorizontalBlock"] {
+                flex-wrap: nowrap !important;
+            }
+            div[class*="st-key-wait_top_hdr"] div[data-testid="column"],
+            div[class*="st-key-wait_top_hdr"] div[data-testid="stColumn"] {
+                min-width: 0 !important;
+                flex-shrink: 1 !important;
+            }
+            div[class*="st-key-wrow_"] div[data-testid="stHorizontalBlock"] {
+                flex-wrap: nowrap !important;
+            }
+            div[class*="st-key-wrow_"] div[data-testid="column"],
+            div[class*="st-key-wrow_"] div[data-testid="stColumn"] {
+                min-width: 0 !important;
+            }
+        }
+        @media (min-width: 680px) {
+            .st-key-pay_inline_panel div[data-testid="stHorizontalBlock"] {
+                flex-wrap: nowrap !important;
+            }
+            .st-key-pay_inline_panel div[data-testid="column"],
+            .st-key-pay_inline_panel div[data-testid="stColumn"] {
+                min-width: 0 !important;
+            }
         }
         div[class*="st-key-wait_top_hdr"] div[data-testid="column"],
         div[class*="st-key-wait_top_hdr"] div[data-testid="stColumn"] {
@@ -87,15 +136,18 @@ st.markdown(
             margin-top: 0 !important;
             margin-bottom: 0 !important;
         }
+        div[class*="st-key-wait_top_hdr"] .app-title {
+            font-size: 1.28rem !important;
+        }
         div[class*="st-key-wait_top_hdr"] div[data-baseweb="select"] > div {
-            min-height: 38px !important;
-            height: 38px !important;
+            min-height: 36px !important;
+            height: 36px !important;
         }
         div[class*="st-key-wait_top_hdr"] .stButton > button {
-            min-height: 38px !important;
-            height: 38px !important;
-            padding-top: 0 !important;
-            padding-bottom: 0 !important;
+            min-height: 36px !important;
+            height: 36px !important;
+            padding: 0 0.55rem !important;
+            font-size: 0.84rem !important;
             white-space: nowrap !important;
         }
 
@@ -168,25 +220,25 @@ st.markdown(
             display: flex;
             align-items: center;
             flex-wrap: wrap;
-            gap: 5px 6px;
+            gap: 4px 5px;
             min-height: 32px;
             line-height: 1.2;
         }
         .pay-bar-title {
-            font-size: 0.92rem;
+            font-size: 0.88rem;
             font-weight: 800;
             color: #0F172A;
-            letter-spacing: -0.015em;
+            letter-spacing: -0.02em;
             white-space: nowrap;
-            margin-right: 2px;
+            margin-right: 1px;
         }
         .pay-pill {
             display: inline-flex;
             align-items: center;
-            gap: 3px;
-            font-size: 0.76rem;
+            gap: 2px;
+            font-size: 0.74rem;
             font-weight: 800;
-            padding: 2px 7px;
+            padding: 2px 6px;
             border-radius: 999px;
             white-space: nowrap;
         }
@@ -647,16 +699,22 @@ _pre_cfg = load_store_settings(STORES[_pre_store]["db_id"], _pre_store)
 _is_open_now = str(_pre_cfg.get("waiting_open", "TRUE")).strip().upper() != "FALSE"
 
 with st.container(key="wait_top_hdr"):
-    hc1, hc2, hc3, hc4, hc5 = st.columns([1.95, 0.82, 0.98, 0.82, 0.68], vertical_alignment="center")
+    if len(store_names) <= 1:
+        selected_store = store_names[0]
+        hc1, hc3, hc4, hc5 = st.columns([1.95, 1.05, 0.92, 0.78], vertical_alignment="center")
+        hc2 = None
+    else:
+        hc1, hc2, hc3, hc4, hc5 = st.columns([1.85, 0.78, 0.96, 0.82, 0.72], vertical_alignment="center")
     with hc1:
         st.markdown('<div class="app-title" style="white-space:nowrap;">▪&nbsp;&nbsp;입금 · 웨이팅 보드</div>', unsafe_allow_html=True)
-    with hc2:
-        selected_store = st.selectbox(
-            "매장 선택",
-            options=store_names,
-            label_visibility="collapsed",
-            key="wait_store_sel",
-        )
+    if hc2 is not None:
+        with hc2:
+            selected_store = st.selectbox(
+                "매장 선택",
+                options=store_names,
+                label_visibility="collapsed",
+                key="wait_store_sel",
+            )
     with hc3:
         toggle_lbl = "🟢 웨이팅 접수중" if _is_open_now else "🔴 웨이팅 마감됨"
         if st.button(toggle_lbl, width="stretch", key="wait_toggle_open"):
@@ -797,18 +855,18 @@ def render_inline_payment_board():
     cancel_txt = f" (취소 {cancel_cnt})" if cancel_cnt > 0 else ""
 
     with st.container(border=True, key="pay_inline_panel"):
-        c_head, c_scope = st.columns([3.68, 1.32], vertical_alignment="center")
+        c_head, c_scope = st.columns([3.45, 1.55], vertical_alignment="center")
 
         with c_head:
             _md_html(
                 f"""
                 <div class="pay-bar-head" title="20초 자동갱신 · {now_hm_s}">
                     <span class="pay-live-dot"></span>
-                    <span class="pay-bar-title">실시간 입금 · 지역화폐</span>
-                    <span class="pay-pill pay-pill-bank">🏦 입금 {bank_cnt}건 · {bank_sum:,}원</span>
-                    <span class="pay-pill pay-pill-chak">🎫 지역화폐 {chak_cnt}건 · {chak_net:,}원{cancel_txt}</span>
+                    <span class="pay-bar-title">실시간 입금·지역화폐</span>
+                    <span class="pay-pill pay-pill-bank">🏦 입금 {bank_cnt}건·{bank_sum:,}원</span>
+                    <span class="pay-pill pay-pill-chak">🎫 지역화폐 {chak_cnt}건·{chak_net:,}원{cancel_txt}</span>
                     <span class="pay-pill pay-pill-net">합계 {net_sum:,}원</span>
-                    <span class="pay-pill pay-pill-ok">{now_hm_s} 기준</span>
+                    <span class="pay-pill pay-pill-ok">{now_hm_s}</span>
                 </div>
                 """
             )
