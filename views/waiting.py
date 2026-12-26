@@ -34,6 +34,7 @@ from waiting_utils import (
     STATUS_NOSHOW,
     STATUS_SEATED,
     STATUS_WAITING,
+    WAITING_PERK_PRESETS,
     elapsed_minutes_since,
     enqueue_waiting_sms,
     get_waiting_qr_url,
@@ -43,7 +44,9 @@ from waiting_utils import (
     kst_today_str,
     load_waiting_today,
     normalize_phone,
+    parse_waiting_memo,
     register_waiting_entry,
+    resolve_waiting_perk,
     update_waiting_status,
 )
 
@@ -108,7 +111,10 @@ st.markdown(
                 flex: 1 1 0% !important;
             }
             div[class*="st-key-wait_top_hdr"] div[data-testid="stHorizontalBlock"] > div:first-child {
-                flex: 1.45 1 0% !important;
+                flex: 1.55 1 0% !important;
+            }
+            div[class*="st-key-wait_top_hdr"] div[data-testid="stHorizontalBlock"] > div:last-child {
+                flex: 0.78 1 0% !important;
             }
             div[class*="st-key-wrow_"] div[data-testid="stHorizontalBlock"] {
                 flex-wrap: nowrap !important;
@@ -170,9 +176,15 @@ st.markdown(
         div[class*="st-key-wait_top_hdr"] .stButton > button {
             min-height: 36px !important;
             height: 36px !important;
-            padding: 0 0.55rem !important;
-            font-size: 0.84rem !important;
+            padding: 0 0.48rem !important;
+            font-size: 0.82rem !important;
             white-space: nowrap !important;
+        }
+        div[class*="st-key-wait_perk_btn_on"] .stButton > button {
+            background: #FFFBEB !important;
+            border: 1.5px solid #D97706 !important;
+            color: #92400E !important;
+            font-weight: 800 !important;
         }
 
         /* ===== 1. 상단: 실시간 계좌입금 · 지역화폐 내역 (간결형 상시 보드) ===== */
@@ -452,23 +464,25 @@ st.markdown(
             border-color: #0F172A !important;
         }
         .w-info-wrap {
-            padding: 2px 0;
+            padding: 1px 0;
         }
         .w-line-main {
             display: flex;
             align-items: center;
             flex-wrap: wrap;
-            gap: 7px;
-            line-height: 1.3;
+            gap: 8px;
+            line-height: 1.25;
         }
         .wait-num-pill {
             display: inline-block;
-            padding: 0.2rem 0.62rem;
-            border-radius: 999px;
-            font-size: 0.9rem;
+            padding: 0.16rem 0.56rem;
+            border-radius: 7px;
+            font-size: 0.88rem;
             font-weight: 900;
             background: #1D4ED8;
             color: #FFFFFF;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: -0.01em;
         }
         .wait-num-pill-called {
             background: #047857;
@@ -476,64 +490,42 @@ st.markdown(
         .wait-num-pill-overdue {
             background: #DC2626;
         }
-        .wait-name {
-            font-size: 1.08rem;
-            font-weight: 900;
-            color: #0F172A;
-        }
+        /* 인원수 — 배지 과밀 없이 단번에 눈에 띄는 핵심 블록 */
         .wait-party {
             display: inline-flex;
             align-items: baseline;
-            gap: 2px;
-            padding: 0.18rem 0.72rem;
-            border-radius: 8px;
+            padding: 0.15rem 0.58rem;
+            border-radius: 7px;
             background: #0F172A;
-            border: 2px solid #FFFFFF;
-            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
             color: #FFFFFF;
-            font-size: 1.05rem;
+            font-size: 0.96rem;
             font-weight: 900;
             white-space: nowrap;
             line-height: 1.2;
         }
         .wait-party-num {
             color: #FDE047;
-            font-size: 1.24rem;
+            font-size: 1.18rem;
             font-weight: 900;
             font-variant-numeric: tabular-nums;
-            margin: 0 1px 0 3px;
+            margin-right: 1px;
         }
         .wait-party-group {
             background: #6D28D9;
-            box-shadow: 0 2px 8px rgba(109, 40, 217, 0.32);
         }
         .wait-party-group-tag {
-            font-size: 0.76rem;
+            font-size: 0.75rem;
             font-weight: 800;
             color: #EDE9FE;
             margin-left: 4px;
         }
-        .wait-baby {
+        /* 전화번호 — 무거운 박스 테두리를 빼고 1줄 대형 타이포로 즉시 터치 통화 */
+        .wait-phone-clean {
             display: inline-flex;
             align-items: center;
-            padding: 0.18rem 0.58rem;
-            border-radius: 8px;
-            background: #FFFBEB;
-            border: 2px solid #F59E0B;
-            color: #92400E;
-            font-size: 0.88rem;
-            font-weight: 900;
-            white-space: nowrap;
-        }
-        /* 전체 전화번호 대형 고시인성 배지 */
-        .wait-phone-hero {
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-            padding: 0.18rem 0.68rem;
-            border-radius: 8px;
-            background: #FFFFFF;
-            border: 2px solid #3B82F6;
+            padding: 0.12rem 0.45rem;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.78);
             color: #0F172A !important;
             font-size: 1.12rem;
             font-weight: 900;
@@ -542,60 +534,62 @@ st.markdown(
             text-decoration: none !important;
             white-space: nowrap;
         }
-        .wait-phone-hero:hover {
-            background: #F8FAFC;
-            border-color: #1D4ED8;
-        }
-        .wait-phone-hero-called {
+        .wait-phone-clean:hover {
             background: #FFFFFF;
-            border: 2px solid #059669;
-            color: #064E3B !important;
         }
-        .wait-phone-hero-overdue {
+        .wait-phone-clean-overdue {
             background: #FFFFFF;
-            border: 2.5px solid #DC2626;
             color: #991B1B !important;
+            box-shadow: inset 0 0 0 1.5px #DC2626;
         }
         .wait-phone-empty {
-            display: inline-block;
-            padding: 0.14rem 0.5rem;
-            border-radius: 6px;
-            background: #FFFFFF;
-            border: 1px solid #94A3B8;
+            font-size: 0.86rem;
+            font-weight: 700;
             color: #475569;
-            font-size: 0.84rem;
+        }
+        /* 특이사항(아기의자 + 접수 시점 약속 서비스) 단일 통합 칩 — 해당 시에만 1개 노출 */
+        .wait-special-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 0.16rem 0.58rem;
+            border-radius: 999px;
+            background: #FFFBEB;
+            border: 1.5px solid #D97706;
+            color: #92400E;
+            font-size: 0.83rem;
+            font-weight: 900;
+            white-space: nowrap;
+            line-height: 1.2;
+        }
+        .wait-special-perk {
+            background: #FFF7ED;
+            border-color: #C2410C;
+            color: #9A3412;
+        }
+        .wait-special-sep {
+            color: #D97706;
             font-weight: 700;
         }
-        .wait-status-called {
-            font-size: 0.8rem;
-            font-weight: 900;
-            color: #FFFFFF;
-            background: #047857;
-            padding: 0.18rem 0.62rem;
-            border-radius: 999px;
-        }
-        .wait-status-overdue {
-            font-size: 0.8rem;
-            font-weight: 900;
-            color: #FFFFFF;
-            background: #DC2626;
-            padding: 0.18rem 0.62rem;
-            border-radius: 999px;
-        }
-        .wait-status-wait {
-            font-size: 0.8rem;
-            font-weight: 900;
-            color: #FFFFFF;
-            background: #1D4ED8;
-            padding: 0.18rem 0.62rem;
-            border-radius: 999px;
-        }
+        /* 하단 보조 줄 — 배지 없이 깔끔한 텍스트 1줄 */
         .w-line-sub {
-            font-size: 0.8rem;
+            font-size: 0.81rem;
             color: #1E293B;
             font-weight: 600;
-            margin-top: 5px;
-            line-height: 1.4;
+            margin-top: 4px;
+            line-height: 1.38;
+        }
+        .w-sub-time-wait {
+            color: #1E3A8A;
+            font-weight: 800;
+        }
+        .w-sub-time-called {
+            color: #065F46;
+            font-weight: 800;
+        }
+        .w-sub-time-overdue {
+            color: #B91C1C;
+            font-weight: 900;
         }
         .wait-empty-slim {
             background: #FFFFFF;
@@ -883,14 +877,91 @@ st.session_state.setdefault("wait_sound_on", True)
 _pre_store = st.session_state["wait_store_sel"]
 _pre_cfg = load_store_settings(STORES[_pre_store]["db_id"], _pre_store)
 _is_open_now = str(_pre_cfg.get("waiting_open", "TRUE")).strip().upper() != "FALSE"
+_cur_perk_mode, _cur_perk_short, _cur_perk_notice = resolve_waiting_perk(_pre_cfg)
+
+
+@st.dialog("웨이팅 감사 서비스 설정")
+def _open_waiting_perk_dialog(target_store: str, target_db_id: str, cur_cfg: dict):
+    cur_mode, cur_short, cur_notice = resolve_waiting_perk(cur_cfg)
+    if cur_mode != "OFF" and cur_short:
+        st.success(f"현재 켜짐: **{cur_short}** — 지금 접수하는 손님 대기표에 자동 약속됩니다.")
+    else:
+        st.info("현재 꺼짐: 손님 화면에 감사 서비스 문구가 표시되지 않습니다.")
+
+    mode_options = ["OFF", "DRINK", "EGG", "CUSTOM"]
+    mode_labels = {
+        "OFF": "사용 안 함 (OFF)",
+        "DRINK": "음료 1캔 서비스 (테이블당)",
+        "EGG": "계란찜 서비스 (테이블당)",
+        "CUSTOM": "직접 입력",
+    }
+    init_idx = mode_options.index(cur_mode) if cur_mode in mode_options else 0
+    chosen_mode = st.radio(
+        "현장 상황에 맞춰 선택해 주세요",
+        options=mode_options,
+        index=init_idx,
+        format_func=lambda k: mode_labels.get(k, k),
+    )
+
+    new_short = ""
+    new_notice = ""
+    if chosen_mode in ("DRINK", "EGG"):
+        new_short, new_notice = WAITING_PERK_PRESETS[chosen_mode]
+        st.caption(f"손님 화면 노출 문구: {new_notice}")
+    elif chosen_mode == "CUSTOM":
+        default_c_short = cur_short if cur_mode == "CUSTOM" else "음료 서비스"
+        default_c_notice = (
+            cur_notice
+            if cur_mode == "CUSTOM"
+            else "기다려 주신 감사한 마음으로 입장 시 테이블당 음료 서비스를 준비해 드립니다."
+        )
+        new_short = st.text_input(
+            "웨이팅 보드 짧은 표시명 (예: 음료 1캔, 버섯 추가)",
+            value=default_c_short,
+            max_chars=16,
+        ).strip()
+        new_notice = st.text_input(
+            "손님 대기 화면 안내 문구",
+            value=default_c_notice,
+            max_chars=80,
+        ).strip()
+
+    st.caption(
+        "※ 도중에 '사용 안 함(OFF)'으로 끄더라도, 켜져 있을 때 이미 접수한 손님 행에는 약속 표시가 그대로 남아 누락을 막아줍니다."
+    )
+    dc1, dc2 = st.columns(2)
+    with dc1:
+        if st.button("적용하기", type="primary", width="stretch", key="dlg_perk_save"):
+            if chosen_mode == "CUSTOM" and not new_short:
+                st.error("짧은 표시명을 입력해 주세요.")
+            else:
+                update_store_setting_keys(
+                    target_db_id,
+                    {
+                        "waiting_perk_mode": chosen_mode,
+                        "waiting_perk_short": new_short if chosen_mode != "OFF" else "",
+                        "waiting_perk_notice": new_notice if chosen_mode != "OFF" else "",
+                    },
+                    store_name=target_store,
+                )
+                st.session_state["wait_flash_msg"] = (
+                    f"웨이팅 감사 서비스({new_short})를 켰습니다."
+                    if chosen_mode != "OFF"
+                    else "웨이팅 감사 서비스를 껐습니다. (기존 약속 손님은 유지)"
+                )
+                st.rerun()
+    with dc2:
+        if st.button("닫기", width="stretch", key="dlg_perk_close"):
+            st.rerun()
+
 
 with st.container(key="wait_top_hdr"):
     if len(store_names) <= 1:
         selected_store = store_names[0]
-        hc1, hc3, hc4, hc5 = st.columns([1.95, 1.05, 0.92, 0.78], vertical_alignment="center")
+        hc1, hc3, hc_perk, hc4, hc5 = st.columns([1.65, 0.92, 1.02, 0.80, 0.68], vertical_alignment="center")
         hc2 = None
     else:
-        hc1, hc2, hc3, hc4, hc5 = st.columns([1.85, 0.78, 0.96, 0.82, 0.72], vertical_alignment="center")
+        hc1, hc2, hc3, hc_perk, hc4, hc5 = st.columns([1.55, 0.75, 0.88, 0.96, 0.76, 0.65], vertical_alignment="center")
     with hc1:
         st.markdown('<div class="app-title" style="white-space:nowrap;">▪&nbsp;&nbsp;입금 · 웨이팅 보드</div>', unsafe_allow_html=True)
     if hc2 is not None:
@@ -902,7 +973,7 @@ with st.container(key="wait_top_hdr"):
                 key="wait_store_sel",
             )
     with hc3:
-        toggle_lbl = "🟢 웨이팅 접수중" if _is_open_now else "🔴 웨이팅 마감됨"
+        toggle_lbl = "🟢 접수중" if _is_open_now else "🔴 마감됨"
         if st.button(toggle_lbl, width="stretch", key="wait_toggle_open"):
             target_db = STORES[selected_store]["db_id"]
             new_val = "FALSE" if _is_open_now else "TRUE"
@@ -912,16 +983,22 @@ with st.container(key="wait_top_hdr"):
                 icon=":material/check_circle:",
             )
             st.rerun()
+    with hc_perk:
+        perk_is_on = _cur_perk_mode != "OFF" and bool(_cur_perk_short)
+        perk_btn_lbl = f"🎁 {_cur_perk_short}" if perk_is_on else "🎁 서비스 OFF"
+        with st.container(key="wait_perk_btn_on" if perk_is_on else "wait_perk_btn_off"):
+            if st.button(perk_btn_lbl, width="stretch", key="wait_perk_popup_btn"):
+                _open_waiting_perk_dialog(selected_store, STORES[selected_store]["db_id"], _pre_cfg)
     with hc4:
         snd_on = bool(st.session_state.get("wait_sound_on", True))
-        snd_lbl = "🔔 알림음 ON" if snd_on else "🔕 알림음 OFF"
+        snd_lbl = "🔔 벨 ON" if snd_on else "🔕 벨 OFF"
         if st.button(snd_lbl, width="stretch", key="wait_sound_toggle"):
             st.session_state["wait_sound_on"] = not snd_on
             if not snd_on:
                 st.session_state["_wait_test_chime"] = f"toggle_{kst_now().timestamp()}"
             st.rerun()
     with hc5:
-        if st.button("새로고침", icon=":material/refresh:", width="stretch", key="wait_refresh_btn"):
+        if st.button("갱신", icon=":material/refresh:", width="stretch", key="wait_refresh_btn"):
             load_waiting_today.clear()
             load_payment_log_only.clear()
             load_store_settings.clear()
@@ -1249,37 +1326,62 @@ def render_live_waiting_board():
             is_overdue = is_called and called_m >= 5
             if is_overdue:
                 pill_cls = "wait-num-pill wait-num-pill-overdue"
-                phone_cls = "wait-phone-hero wait-phone-hero-overdue"
-                st_badge = f'<span class="wait-status-overdue">🚨 호출 {called_m}분째 · 전화요망</span>'
+                phone_cls = "wait-phone-clean wait-phone-clean-overdue"
+                time_lead_html = f'<span class="w-sub-time-overdue">🚨 호출 {called_m}분 경과 · 전화확인</span>'
                 row_key = f"wrow_overdue_{wid}"
             elif is_called:
                 pill_cls = "wait-num-pill wait-num-pill-called"
-                phone_cls = "wait-phone-hero wait-phone-hero-called"
-                st_badge = f'<span class="wait-status-called">📢 호출중 ({called_m}분째)</span>'
+                phone_cls = "wait-phone-clean"
+                time_lead_html = f'<span class="w-sub-time-called">호출 {called_m}분째</span>'
                 row_key = f"wrow_called_{wid}"
             else:
                 pill_cls = "wait-num-pill"
-                phone_cls = "wait-phone-hero"
-                st_badge = f'<span class="wait-status-wait">⏳ 대기 {waited_m}분째</span>'
+                phone_cls = "wait-phone-clean"
+                time_lead_html = f'<span class="w-sub-time-wait">대기 {waited_m}분</span>'
                 row_key = f"wrow_wait_{wid}"
 
-            name_esc = html.escape(name)
             is_group_party = party >= 5
             party_cls = "wait-party wait-party-group" if is_group_party else "wait-party"
-            group_tag_html = '<span class="wait-party-group-tag">·단체</span>' if is_group_party else ""
+            group_tag_html = '<span class="wait-party-group-tag">단체</span>' if is_group_party else ""
             party_badge_html = (
-                f'<span class="{party_cls}">👥<span class="wait-party-num">{party}</span>명{group_tag_html}</span>'
+                f'<span class="{party_cls}"><span class="wait-party-num">{party}</span>명{group_tag_html}</span>'
             )
-            baby_html = '<span class="wait-baby">👶 아기의자</span>' if baby else ""
             phone_hero_html = (
-                f'<a href="tel:{digits_p}" target="_top" class="{phone_cls}">📞 {html.escape(disp_phone)}</a>'
+                f'<a href="tel:{digits_p}" target="_top" class="{phone_cls}">{html.escape(disp_phone)}</a>'
                 if is_valid_mobile_digits(digits_p)
                 else f'<span class="wait-phone-empty">{html.escape(disp_phone)}</span>'
             )
-            memo_html = f" · 메모: <b>{html.escape(memo)}</b>" if memo else ""
-            sms_html = f" · {html.escape(sms_st)}" if sms_st else ""
 
+            # 특이사항(아기의자 + 접수 시점 스냅샷된 감사 서비스 약속)을 단 1개 칩으로 깔끔하게 통합
+            promised_perk, clean_note = parse_waiting_memo(memo)
+            special_items: list[str] = []
+            if baby:
+                special_items.append("아기의자")
+            if promised_perk:
+                special_items.append(f"🎁 {html.escape(promised_perk)}")
+            if special_items:
+                chip_cls = "wait-special-chip wait-special-perk" if promised_perk else "wait-special-chip"
+                joined_special = '<span class="wait-special-sep">·</span>'.join(special_items)
+                special_chip_html = f'<span class="{chip_cls}">{joined_special}</span>'
+            else:
+                special_chip_html = ""
+
+            # 전화번호 뒷 4자리와 동일한 기본 호칭(예: 3086님)은 중복 표기 생략, 수기 실명만 보조줄에 표기
             name_nim = name if name.endswith("님") else f"{name}님"
+            tail4_nim = f"{digits_p[-4:]}님" if len(digits_p) >= 4 else ""
+            custom_name_html = (
+                f" · <b>{html.escape(name_nim)}</b>"
+                if (name.strip() and name_nim != tail4_nim)
+                else ""
+            )
+            time_detail = (
+                f" · {html.escape(call_t)} 호출 ({html.escape(reg_t)} 접수)"
+                if (is_called and call_t)
+                else f" · {html.escape(reg_t)} 접수"
+            )
+            sms_html = f" · {html.escape(sms_st)}" if sms_st else ""
+            note_html = f" · 메모: <b>{html.escape(clean_note)}</b>" if clean_note else ""
+
             with st.container(border=True, key=row_key):
                 c_info, c_b1, c_b2, c_b3 = st.columns([3.2, 1.05, 0.85, 0.65], vertical_alignment="center")
                 with c_info:
@@ -1288,11 +1390,12 @@ def render_live_waiting_board():
                         <div class="w-info-wrap">
                             <div class="w-line-main">
                                 <span class="{pill_cls}">#{num:02d}</span>
-                                <span class="wait-name">{name_esc}</span>
-                                {party_badge_html}{baby_html}{phone_hero_html}{st_badge}
+                                {party_badge_html}
+                                {phone_hero_html}
+                                {special_chip_html}
                             </div>
                             <div class="w-line-sub">
-                                접수 {html.escape(reg_t)}{f' · 호출 {html.escape(call_t)}' if is_called and call_t else ''}{sms_html}{memo_html}
+                                {time_lead_html}{time_detail}{custom_name_html}{sms_html}{note_html}
                             </div>
                         </div>
                         """
@@ -1302,7 +1405,11 @@ def render_live_waiting_board():
                     with c_b1:
                         if st.button("📢 호출알림", type="primary", width="stretch", key=f"w_call_{wid}"):
                             t_row = update_waiting_status(
-                                db_id, wid, STATUS_CALLED, sms_note="입장호출 발송 요청" if waiting_sms_enabled else "호출됨"
+                                db_id,
+                                wid,
+                                STATUS_CALLED,
+                                sms_note="입장호출 발송 요청" if waiting_sms_enabled else "호출됨",
+                                app_cfg=app_cfg,
                             )
                             if t_row and waiting_sms_enabled:
                                 enqueue_waiting_sms(
@@ -1318,23 +1425,23 @@ def render_live_waiting_board():
                             st.rerun()
                     with c_b2:
                         if st.button("✅ 바로입장", width="stretch", key=f"w_seat_direct_{wid}"):
-                            update_waiting_status(db_id, wid, STATUS_SEATED)
+                            update_waiting_status(db_id, wid, STATUS_SEATED, app_cfg=app_cfg)
                             st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 완료 처리했습니다."
                             st.rerun()
                     with c_b3:
                         if st.button("취소", width="stretch", key=f"w_cancel_{wid}"):
-                            update_waiting_status(db_id, wid, STATUS_CANCELLED)
+                            update_waiting_status(db_id, wid, STATUS_CANCELLED, app_cfg=app_cfg)
                             st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 대기를 취소했습니다."
                             st.rerun()
                 else:
                     with c_b1:
                         if st.button("✅ 입장완료", type="primary", width="stretch", key=f"w_seat_{wid}"):
-                            update_waiting_status(db_id, wid, STATUS_SEATED)
+                            update_waiting_status(db_id, wid, STATUS_SEATED, app_cfg=app_cfg)
                             st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 완료!"
                             st.rerun()
                     with c_b2:
                         if st.button("📢 재호출", width="stretch", key=f"w_recall_{wid}"):
-                            t_row = update_waiting_status(db_id, wid, STATUS_CALLED, sms_note="재호출 발송 요청")
+                            t_row = update_waiting_status(db_id, wid, STATUS_CALLED, sms_note="재호출 발송 요청", app_cfg=app_cfg)
                             if t_row and waiting_sms_enabled:
                                 enqueue_waiting_sms(
                                     db_id=db_id,
@@ -1349,7 +1456,7 @@ def render_live_waiting_board():
                             st.rerun()
                     with c_b3:
                         if st.button("노쇼", width="stretch", key=f"w_noshow_{wid}"):
-                            update_waiting_status(db_id, wid, STATUS_NOSHOW)
+                            update_waiting_status(db_id, wid, STATUS_NOSHOW, app_cfg=app_cfg)
                             st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 노쇼 처리했습니다."
                             st.rerun()
 
@@ -1400,9 +1507,16 @@ with st.expander("➕ 현장 수기 등록 (태블릿·QR 사용이 어려운 �
                     baby_chair=m_baby,
                     memo=m_memo.strip(),
                     source="수기",
+                    app_cfg=app_cfg,
                 )
                 if not is_existing and waiting_sms_enabled:
-                    t_url = get_waiting_ticket_url(selected_store, ticket["대기ID"], app_cfg)
+                    t_url = get_waiting_ticket_url(
+                        selected_store,
+                        ticket["대기ID"],
+                        app_cfg,
+                        ticket=ticket,
+                        teams_ahead=ahead,
+                    )
                     enqueue_waiting_sms(
                         db_id=db_id,
                         store_name=store_title,

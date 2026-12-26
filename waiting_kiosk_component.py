@@ -332,6 +332,31 @@ KIOSK_CSS = """
   padding: 6px 9px;
   flex-shrink: 0;
 }
+.bgk-perk-bar {
+  background: #FDF7EC;
+  border: 1px solid #E2CCA5;
+  border-left: 3.5px solid #9A6414;
+  padding: 5px 9px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #5C3B09;
+  line-height: 1.36;
+  flex-shrink: 0;
+}
+.bgk-perk-bar b {
+  color: #8A4F08;
+  font-weight: 800;
+}
+.bgk-slip-perk {
+  background: #FDF7EC;
+  border: 1px solid #E2CCA5;
+  padding: 7px 12px;
+  font-size: 0.81rem;
+  font-weight: 700;
+  color: #5C3B09;
+  line-height: 1.42;
+  margin-bottom: 12px;
+}
 .bgk-wait-notice {
   font-size: 0.74rem;
   color: var(--ink);
@@ -1028,6 +1053,11 @@ export default function (component) {
     const activeCnt = Number(d.active_cnt || 0);
     const waitNotice = d.wait_notice || "식사 중인 손님을 재촉하지 않고 정성껏 상을 준비해 드려 예상 대기시간 안내가 어렵습니다. 자리가 마련되는 대로 가장 먼저 카카오톡(문자)으로 모시겠습니다.";
     const waitNoticeHtml = formatWaitNoticeHtml(waitNotice);
+    const perkShort = String(d.perk_short || "").trim();
+    const perkNotice = String(d.perk_notice || "").trim();
+    const perkBarHtml = perkNotice
+      ? `<div class="bgk-perk-bar"><b>웨이팅 감사 안내</b> · ${escapeHtml(perkNotice)}</div>`
+      : "";
     const countSubTxt = activeCnt === 0 ? "지금 등록하시면 첫 번째 순서입니다" : "순서대로 입장 알림톡·문자를 보내드립니다";
     const isOpen = d.waiting_open !== false;
     const closeMsg = d.close_msg || "현재 현장 웨이팅 접수가 마감되었습니다. 입장 가능 여부는 매장 직원에게 문의해 주세요.";
@@ -1135,6 +1165,9 @@ export default function (component) {
       const kicker = r.is_existing ? "ALREADY REGISTERED · 기존 접수 확인" : "WAITING REGISTERED · 접수 완료";
       const aheadCnt = Number(r.teams_ahead || 0);
       const heroTxt = aheadCnt === 0 ? "바로 다음 순서입니다" : `내 앞 대기 ${aheadCnt}팀`;
+      const receiptPerkHtml = r.perk_promise
+        ? `<div class="bgk-slip-perk">${escapeHtml(r.perk_promise)}</div>`
+        : "";
       modalHtml = `
         <div class="bgk-modal-backdrop">
           <div class="bgk-slip">
@@ -1147,6 +1180,7 @@ export default function (component) {
               <span style="color:var(--line-strong);">|</span>
               <span>${escapeHtml(r.name || "")} (${r.party_size || 2}명)</span>
             </div>
+            ${receiptPerkHtml}
             <div class="bgk-slip-desc">
               입력하신 번호로 접수 확인 알림톡(문자)을 발송했습니다.<br/>
               입장 순서가 되면 다시 안내해 드립니다.
@@ -1212,6 +1246,7 @@ export default function (component) {
             </div>
             ${queueHtml}
           </div>
+          ${perkBarHtml}
           <div class="bgk-wait-notice-box">
             <div class="bgk-wait-notice">${waitNoticeHtml}</div>
           </div>
@@ -1408,6 +1443,8 @@ def mount_waiting_kiosk(
     queue_items: list[dict] | None = None,
     extra_cnt: int = 0,
     wait_notice: str = "",
+    perk_short: str = "",
+    perk_notice: str = "",
     logo_full_b64: str = "",
     logo_seal_b64: str = "",
     receipt: dict | None = None,
@@ -1422,6 +1459,8 @@ def mount_waiting_kiosk(
             "queue_items": queue_items or [],
             "extra_cnt": int(extra_cnt or 0),
             "wait_notice": wait_notice,
+            "perk_short": perk_short,
+            "perk_notice": perk_notice,
             "waiting_open": waiting_open,
             "close_msg": close_msg,
             "qr_b64": qr_b64,

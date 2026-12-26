@@ -34,7 +34,9 @@ from waiting_utils import (
     compute_recent_seating_signal,
     compute_ticket_position,
     elapsed_minutes_since,
+    encode_ticket_url_token,
     enqueue_waiting_sms,
+    format_perk_promise_notice,
     get_waiting_ticket_url,
     is_valid_mobile_digits,
     kst_now,
@@ -42,9 +44,122 @@ from waiting_utils import (
     load_seal_logo_b64,
     load_waiting_today,
     normalize_phone,
+    parse_waiting_memo,
     register_waiting_entry,
+    resolve_waiting_perk,
     update_waiting_status,
 )
+
+_LITE_POST_JS = """
+export default function (component) {
+  const payload = (component && component.data) ? component.data.payload : null;
+  if (!payload) return;
+  try {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(payload, "*");
+    }
+    if (window.top && window.top !== window && window.top !== window.parent) {
+      window.top.postMessage(payload, "*");
+    }
+  } catch (_) {}
+}
+"""
+
+_LITE_POST_COMPONENT = st.components.v2.component(
+    "bdgrill_lite_ticket_post",
+    html="<div></div>",
+    css=":host { display:none; width:0; height:0; }",
+    js=_LITE_POST_JS,
+)
+
+
+def _resolve_store_fast() -> tuple[str, dict]:
+    raw_param = str(st.query_params.get("waiting", "") or st.query_params.get("store", "")).strip()
+    decoded = unquote(raw_param).strip() if raw_param else ""
+    if not decoded or decoded in ("1", "true", "default", "분당그릴"):
+        return "분당그릴", {"db_id": MASTER_DB_ID}
+    all_stores_map = load_all_stores(include_inactive=True)
+    for cand in (raw_param, decoded):
+        if cand in all_stores_map:
+            return cand, all_stores_map[cand]
+    for s_nm, s_inf in all_stores_map.items():
+        if s_inf.get("db_id") == MASTER_DB_ID:
+            return s_nm, s_inf
+    if all_stores_map:
+        first_nm = next(iter(all_stores_map))
+        return first_nm, all_stores_map[first_nm]
+    return "분당그릴", {"db_id": MASTER_DB_ID}
+
+
+# ==============================================================================
+# [초경량 백그라운드 JSON 브릿지 모드]
+# bdgrill.kr/waiting?ticket=... 단독 HTML 대기표 페이지의 백그라운드 데이터 동기화·취소 전용
+# (로고·폰트·CSS·메뉴DB 렌더링을 전부 건너뛰고 순수 JSON postMessage만 전송)
+# ==============================================================================
+_is_lite_sync = str(st.query_params.get("lite_sync", "")).strip() == "1"
+_is_lite_cancel = str(st.query_params.get("lite_cancel", "")).strip() == "1"
+if _is_lite_sync or _is_lite_cancel:
+    _l_store, _l_info = _resolve_store_fast()
+    _l_db_id = str(_l_info.get("db_id") or MASTER_DB_ID).strip()
+    _l_cfg = load_store_settings(_l_db_id, _l_store)
+    _l_raw_ticket = str(st.query_params.get("ticket", "") or "").split("~")[0].strip()
+    _l_cancel_ts = str(st.query_params.get("ts", "") or "")
+
+    if _is_lite_cancel and _l_raw_ticket:
+        _done_key = f"_lite_cancelled_{_l_raw_ticket}_{_l_cancel_ts}"
+        if not st.session_state.get(_done_key):
+            update_waiting_status(
+                _l_db_id,
+                _l_raw_ticket,
+                STATUS_CANCELLED,
+                sms_note="손님 직접 취소",
+                app_cfg=_l_cfg,
+            )
+            st.session_state[_done_key] = True
+
+    @st.fragment(run_every="15s")
+    def _run_lite_sync_fragment():
+        now_dt = kst_now()
+        tdy = now_dt.strftime("%Y-%m-%d")
+        try:
+            df_tdy = load_waiting_today(_l_db_id, tdy)
+        except Exception:
+            return
+        tk, ahead, total_act = compute_ticket_position(df_tdy, _l_raw_ticket)
+        tk_payload = None
+        if tk is not None:
+            p_short, _ = parse_waiting_memo(str(tk.get("비고", "") or ""))
+            tk_payload = {
+                "wait_num": int(tk.get("대기번호", 0) or 0),
+                "name": str(tk.get("성함", "") or "").strip(),
+                "party_size": int(tk.get("인원수", 2) or 2),
+                "baby_chair": str(tk.get("유아의자", "N")).strip().upper() == "Y",
+                "status": str(tk.get("상태", STATUS_WAITING)).strip(),
+                "reg_time": str(tk.get("등록시각", ""))[:5],
+                "call_time": str(tk.get("호출시각", ""))[:5],
+                "waited_min": elapsed_minutes_since(tdy, str(tk.get("등록시각", "")), now_dt),
+                "perk_short": p_short,
+                "perk_promise": format_perk_promise_notice(p_short) if p_short else "",
+            }
+        sync_msg = {
+            "type": "BDGRILL_TICKET_SYNC",
+            "wait_id": _l_raw_ticket,
+            "found": bool(tk is not None),
+            "store_title": str(_l_cfg.get("store_title") or _l_store).strip(),
+            "store_phone": str(_l_cfg.get("store_phone") or "031-713-0342").strip(),
+            "wait_notice": str(_l_cfg.get("waiting_time_notice") or DEFAULT_WAIT_TIME_NOTICE).strip(),
+            "mirror_id": str(_l_cfg.get("waiting_public_mirror_id") or "").strip(),
+            "teams_ahead": int(ahead),
+            "total_active": int(total_act),
+            "flow_signal": compute_recent_seating_signal(df_tdy, tdy, now_dt),
+            "server_time": now_dt.strftime("%H:%M:%S"),
+            "ticket": tk_payload,
+            "nonce": f"{now_dt.timestamp()}",
+        }
+        _LITE_POST_COMPONENT(data={"payload": sync_msg}, key=f"lite_post_{_l_raw_ticket}")
+
+    _run_lite_sync_fragment()
+    st.stop()
 
 apply_base_theme(max_width=480)
 st.markdown(
@@ -269,6 +384,22 @@ st.markdown(
             background: #2E7D32;
             flex-shrink: 0;
         }
+        .bg-perk-banner {
+            background: #FDF7EC;
+            border: 1px solid #E2CCA5;
+            border-left: 3.5px solid #9A6414;
+            padding: 0.48rem 0.72rem;
+            margin-bottom: 0.48rem;
+            text-align: left;
+            font-size: 0.79rem;
+            font-weight: 700;
+            color: #5C3B09;
+            line-height: 1.42;
+        }
+        .bg-perk-banner b {
+            color: #8A4F08;
+            font-weight: 800;
+        }
         .bg-menu-cat {
             font-family: var(--serif);
             font-size: 0.9rem;
@@ -403,27 +534,7 @@ st.markdown(
 )
 
 
-def _resolve_store() -> tuple[str, dict]:
-    raw_param = str(st.query_params.get("waiting", "") or st.query_params.get("store", "")).strip()
-    decoded = unquote(raw_param).strip() if raw_param else ""
-    if not decoded or decoded in ("1", "true", "default", "분당그릴"):
-        return "분당그릴", {"db_id": MASTER_DB_ID}
-
-    all_stores_map = load_all_stores(include_inactive=True)
-    for cand in (raw_param, decoded):
-        if cand in all_stores_map:
-            return cand, all_stores_map[cand]
-
-    for s_nm, s_inf in all_stores_map.items():
-        if s_inf.get("db_id") == MASTER_DB_ID:
-            return s_nm, s_inf
-    if all_stores_map:
-        first_nm = next(iter(all_stores_map))
-        return first_nm, all_stores_map[first_nm]
-    return "분당그릴", {"db_id": MASTER_DB_ID}
-
-
-store_name, store_info = _resolve_store()
+store_name, store_info = _resolve_store_fast()
 db_id = str(store_info.get("db_id") or MASTER_DB_ID).strip()
 app_cfg = load_store_settings(db_id, store_name)
 
@@ -433,9 +544,22 @@ from_phone = str(app_cfg.get("solapi_sender_phone") or "").strip()
 waiting_open = str(app_cfg.get("waiting_open", "TRUE")).strip().upper() != "FALSE"
 waiting_sms_enabled = str(app_cfg.get("waiting_sms_enabled", "TRUE")).strip().upper() != "FALSE"
 wait_notice = str(app_cfg.get("waiting_time_notice") or DEFAULT_WAIT_TIME_NOTICE).strip()
+_, active_perk_short, active_perk_notice = resolve_waiting_perk(app_cfg)
 
 logo_seal_b64 = load_seal_logo_b64()
-ticket_param = str(st.query_params.get("ticket", "") or "").strip()
+ticket_param = str(st.query_params.get("ticket", "") or "").split("~")[0].strip()
+
+_pending_standalone_tok = st.session_state.pop("_switch_standalone_tok", "")
+if _pending_standalone_tok:
+    _LITE_POST_COMPONENT(
+        data={
+            "payload": {
+                "type": "BDGRILL_SWITCH_TO_STANDALONE",
+                "ticket_token": _pending_standalone_tok,
+            }
+        },
+        key="switch_standalone_post",
+    )
 
 
 def _format_wait_notice_html(raw: str) -> str:
@@ -519,7 +643,13 @@ def render_live_ticket_view(wait_id: str):
     call_t = html.escape(str(ticket.get("호출시각", ""))[:5])
     waited_min = elapsed_minutes_since(today_str, str(ticket.get("등록시각", "")))
     baby_txt = " · 아기의자 요청" if baby else ""
-    notice_esc = html.escape(wait_notice)
+    promised_short, _ = parse_waiting_memo(str(ticket.get("비고", "") or ""))
+    promised_notice = format_perk_promise_notice(promised_short) if promised_short else ""
+    perk_box_html = (
+        f'<div class="bg-perk-banner"><b>웨이팅 감사 약속</b> · {html.escape(promised_notice)}</div>'
+        if promised_notice
+        else ""
+    )
 
     if status == STATUS_CALLED:
         st.markdown(
@@ -532,6 +662,7 @@ def render_live_ticket_view(wait_id: str):
                     <div class="bg-call-title">지금 입장 순서가 되었습니다</div>
                     <div class="bg-call-sub">5분 이내에 매장 카운터로 와주시기 바랍니다.</div>
                 </div>
+                {perk_box_html}
                 <div class="bg-slip-meta">
                     호출 시각 {call_t or now_hm[:5]} · 매장 문의 <a href="tel:{html.escape(store_phone)}" target="_top" style="color:#1C1A17;font-weight:700;">{html.escape(store_phone)}</a>
                 </div>
@@ -553,6 +684,7 @@ def render_live_ticket_view(wait_id: str):
                     <span style="color:#CFC5B6;">|</span>
                     <span>{name} ({party}명{baby_txt})</span>
                 </div>
+                {perk_box_html}
                 <div class="bg-flow-bar">
                     <span class="bg-flow-dot"></span>
                     <span>{flow_signal}</span>
@@ -613,7 +745,13 @@ def render_live_ticket_view(wait_id: str):
                 cc1, cc2 = st.columns(2)
                 with cc1:
                     if st.button("네, 취소합니다", type="primary", width="stretch", key="pub_wait_cancel_yes"):
-                        update_waiting_status(db_id, wait_id, STATUS_CANCELLED, sms_note="손님 직접 취소")
+                        update_waiting_status(
+                            db_id,
+                            wait_id,
+                            STATUS_CANCELLED,
+                            sms_note="손님 직접 취소",
+                            app_cfg=app_cfg,
+                        )
                         st.session_state.pop("_pub_confirm_cancel", None)
                         st.rerun()
                 with cc2:
@@ -717,6 +855,12 @@ if not waiting_open:
     )
     st.stop()
 
+active_perk_banner_html = (
+    f'<div class="bg-perk-banner"><b>웨이팅 감사 안내</b> · {html.escape(active_perk_notice)}</div>'
+    if active_perk_notice
+    else ""
+)
+
 st.markdown(
     f"""
     <div class="bg-pub-ledger">
@@ -724,6 +868,7 @@ st.markdown(
             <span class="bg-pub-k">현재 대기 팀</span>
             <span class="bg-pub-cnt {'zero' if active_cnt == 0 else ''}">{active_cnt}<span>팀</span></span>
         </div>
+        {active_perk_banner_html}
         <div class="bg-pub-notice-box">
             <div class="bg-pub-notice">{_format_wait_notice_html(wait_notice)}</div>
         </div>
@@ -785,9 +930,22 @@ with st.container(border=True):
                     baby_chair=in_baby,
                     memo="",
                     source="QR",
+                    app_cfg=app_cfg,
+                )
+                tok = encode_ticket_url_token(
+                    ticket["대기ID"],
+                    ticket=ticket,
+                    teams_ahead=teams_ahead,
+                    app_cfg=app_cfg,
                 )
                 if not is_existing and waiting_sms_enabled:
-                    t_url = get_waiting_ticket_url(store_name, ticket["대기ID"], app_cfg)
+                    t_url = get_waiting_ticket_url(
+                        store_name,
+                        ticket["대기ID"],
+                        app_cfg,
+                        ticket=ticket,
+                        teams_ahead=teams_ahead,
+                    )
                     enqueue_waiting_sms(
                         db_id=db_id,
                         store_name=store_title,
@@ -801,6 +959,7 @@ with st.container(border=True):
                         notify_ops_room=True,
                         app_cfg=app_cfg,
                     )
+            st.session_state["_switch_standalone_tok"] = tok
             st.query_params["ticket"] = ticket["대기ID"]
             st.rerun()
 

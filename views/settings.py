@@ -380,6 +380,11 @@ elif active_section == "웨이팅 · 입금":
                 "재호출 템플릿 ID",
                 value=str(current_cfg.get("solapi_tpl_wait_recall", "KA01TP2612250638003748ck0Y2rF6Ll") or ""),
             )
+            in_mirror_id = st.text_input(
+                "초경량 단독 대기표 공개 캐시 시트 ID (선택 · 비워두면 기본 단독 HTML + 백그라운드 경량 동기화 사용)",
+                value=str(current_cfg.get("waiting_public_mirror_id", "") or ""),
+                placeholder="비식별 공개 미러 스프레드시트 ID 입력 시 구글 서울 CDN(0.15초) 직결",
+            )
 
         render_section_banner("실시간 계좌입금 · 지역화폐 모니터링", badge="영업시간 · 잔액제거", accent="emerald")
         with st.container(border=True):
@@ -460,6 +465,7 @@ elif active_section == "웨이팅 · 입금":
                     "solapi_tpl_wait_recall": in_tpl_recall.strip(),
                     "waiting_time_notice": in_wait_notice.strip() or DEFAULT_WAIT_TIME_NOTICE,
                     "waiting_close_msg": in_wait_close_msg.strip(),
+                    "waiting_public_mirror_id": in_mirror_id.strip(),
                     "payment_telegram_chat_id": in_pay_tg_chat_id.strip(),
                     "payment_webhook_secret": in_pay_webhook_secret.strip(),
                     "show_payment_board": "TRUE" if in_show_pay_board else "FALSE",
@@ -755,6 +761,7 @@ else:
                     try:
                         payload = {
                             "action": "send_email",
+                            "secretKey": str(current_cfg.get("payment_webhook_secret", "") or "").strip(),
                             "toEmail": test_to,
                             "subject": f"[{selected_store}] 시스템 이메일 연동 테스트",
                             "body": f"{selected_store} 통합 관리 시스템에서 발송한 테스트 메일입니다.",

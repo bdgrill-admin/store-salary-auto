@@ -6,48 +6,72 @@
   <meta name="robots" content="noindex, nofollow" />
   <meta name="theme-color" content="#FAF8F4" />
   <title>분당그릴 실시간 웨이팅</title>
-  <link rel="preconnect" href="https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app" crossorigin />
-  <link rel="dns-prefetch" href="https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <link rel="icon" type="image/png" href="../img/favicon.png" />
   <link rel="apple-touch-icon" href="../img/logo-seal.png" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="분당그릴" />
-  <meta property="og:title" content="분당그릴 실시간 웨이팅" />
+  <meta property="og:title" content="분당그릴 실시간 대기표" />
   <meta property="og:description" content="내 앞 대기 순서를 실시간으로 확인해 주세요." />
   <meta property="og:url" content="https://bdgrill.kr/waiting" />
   <meta property="og:image" content="https://bdgrill.kr/img/hero-exterior.jpg" />
   <style>
+    :root {
+      --bg: #FAF8F4;
+      --bg-warm: #F2EEE6;
+      --surface: #FFFFFF;
+      --ink: #1C1A17;
+      --ink-soft: #4A453E;
+      --muted: #7A7369;
+      --line: #E4DDD2;
+      --line-strong: #CFC5B6;
+      --seal: #A32920;
+      --serif: 'Noto Serif KR', Georgia, serif;
+      --sans: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+    }
+    * { box-sizing: border-box; }
     html, body {
       margin: 0;
       padding: 0;
       width: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      -webkit-text-size-adjust: 100%;
+      word-break: keep-all;
+    }
+    body.mode-qr {
       height: 100%;
       height: 100dvh;
       overflow: hidden;
-      background: #FAF8F4;
-      font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
-      -webkit-text-size-adjust: 100%;
     }
+    body.mode-ticket {
+      min-height: 100dvh;
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+
+    /* ===== QR 신규 접수 모드 전용 (기존 임베드 프레임 + 브랜드 스플래시) ===== */
     .frame-wrap {
       position: fixed;
       inset: 0;
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #FAF8F4;
+      background: var(--bg);
     }
     .frame-wrap iframe {
       position: absolute;
       top: 0;
       left: 0;
       width: 100%;
-      /* Streamlit Cloud embed 하단 메타바(40px)를 뷰포트 밖으로 클리핑 */
       height: calc(100% + 42px);
       border: 0;
       display: block;
-      background: #FAF8F4;
+      background: var(--bg);
     }
-    /* 카카오톡 인앱 브라우저 클릭 즉시(0.1초) 노출되는 브랜드 대기표 스플래시 */
     .splash {
       position: fixed;
       inset: 0;
@@ -56,7 +80,7 @@
       align-items: center;
       justify-content: center;
       padding: 24px;
-      background: #FAF8F4;
+      background: var(--bg);
       transition: opacity 0.28s ease;
     }
     .splash.hide {
@@ -67,8 +91,8 @@
       width: 100%;
       max-width: 340px;
       background: #FFFFFF;
-      border: 1px solid #CFC5B6;
-      border-top: 2.5px solid #1C1A17;
+      border: 1px solid var(--line-strong);
+      border-top: 2.5px solid var(--ink);
       padding: 26px 22px 24px 22px;
       text-align: center;
       box-shadow: 0 6px 20px rgba(28, 26, 23, 0.05);
@@ -81,25 +105,15 @@
       margin: 0 auto 8px auto;
     }
     .splash-brand {
+      font-family: var(--serif);
       font-size: 1.15rem;
-      font-weight: 800;
-      color: #1C1A17;
+      font-weight: 700;
+      color: var(--ink);
       letter-spacing: 0.02em;
-    }
-    .splash-num {
-      display: inline-block;
-      background: #F4EFE7;
-      border: 1px solid #CFC5B6;
-      padding: 5px 14px;
-      font-size: 0.95rem;
-      font-weight: 800;
-      color: #1C1A17;
-      margin: 10px 0 4px 0;
-      font-variant-numeric: tabular-nums;
     }
     .splash-msg {
       font-size: 0.85rem;
-      color: #4A453E;
+      color: var(--ink-soft);
       font-weight: 600;
       margin-top: 8px;
       line-height: 1.5;
@@ -119,68 +133,1015 @@
       left: -40%;
       width: 45%;
       height: 100%;
-      background: #A32920;
+      background: var(--seal);
       animation: slideBar 1.15s ease-in-out infinite;
     }
     @keyframes slideBar {
       0% { left: -45%; }
       100% { left: 105%; }
     }
+
+    /* ===== 초경량 단독 손님 대기표 화면 (Streamlit 미사용 · 0.03초 즉시 렌더링) ===== */
+    .ticket-page {
+      max-width: 460px;
+      margin: 0 auto;
+      padding: 14px 15px 32px 15px;
+    }
+    .bg-pub-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 6px;
+      margin-bottom: 10px;
+    }
+    .bg-pub-brand-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .bg-pub-seal {
+      width: 32px;
+      height: 32px;
+      object-fit: contain;
+      flex-shrink: 0;
+    }
+    .bg-pub-brand-nm {
+      font-family: var(--serif);
+      font-size: 1.24rem;
+      font-weight: 700;
+      color: var(--ink);
+      letter-spacing: 0.02em;
+    }
+    .bg-pub-sub {
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-weight: 700;
+      text-align: right;
+    }
+
+    .bg-slip {
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-top: 2.5px solid var(--ink);
+      padding: 24px 20px 20px 20px;
+      text-align: center;
+      margin-bottom: 12px;
+      box-shadow: 0 4px 14px rgba(28, 26, 23, 0.04);
+    }
+    .bg-slip.called {
+      border-color: var(--seal);
+      border-top: 3px solid var(--seal);
+      background: #FFFDFC;
+    }
+    .bg-slip-kicker {
+      font-size: 0.73rem;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      color: var(--seal);
+      text-transform: uppercase;
+    }
+    .bg-slip-kicker.muted {
+      color: var(--muted);
+    }
+    .bg-slip-hero {
+      font-family: var(--serif);
+      font-size: 2.12rem;
+      font-weight: 700;
+      color: var(--seal);
+      line-height: 1.22;
+      margin: 11px 0 10px 0;
+      letter-spacing: -0.02em;
+    }
+    .bg-slip-hero.syncing {
+      font-size: 1.55rem;
+      color: var(--ink);
+    }
+    .bg-slip-num {
+      font-family: var(--serif);
+      font-size: 3.15rem;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.1;
+      margin: 9px 0 6px 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .bg-slip-num small {
+      font-size: 1.22rem;
+      font-weight: 600;
+      margin-left: 3px;
+    }
+    .bg-slip-guest {
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 14px;
+    }
+    .bg-slip-call-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      background: #F4EFE7;
+      border: 1px solid var(--line-strong);
+      padding: 6px 14px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 13px;
+    }
+    .bg-slip-call-pill b {
+      font-family: var(--serif);
+      font-size: 1rem;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .bg-perk-box {
+      background: #FDF7EC;
+      border: 1px solid #E2CCA5;
+      border-left: 3.5px solid #9A6414;
+      padding: 8px 11px;
+      margin-bottom: 9px;
+      text-align: left;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: #5C3B09;
+      line-height: 1.44;
+    }
+    .bg-perk-box b {
+      color: #8A4F08;
+      font-weight: 800;
+    }
+    .bg-flow-bar {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      background: #F6F8F5;
+      border: 1px solid #D3DEC9;
+      padding: 7px 11px;
+      margin-bottom: 9px;
+      text-align: left;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #2B4C25;
+      line-height: 1.4;
+    }
+    .bg-flow-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #2E7D32;
+      flex-shrink: 0;
+      animation: livePulse 2s ease-in-out infinite;
+    }
+    @keyframes livePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.82); }
+    }
+    .bg-pub-notice-box {
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-left: 3.5px solid var(--seal);
+      padding: 8px 11px;
+      text-align: left;
+    }
+    .bg-pub-notice {
+      font-size: 0.8rem;
+      color: var(--ink);
+      line-height: 1.48;
+      font-weight: 500;
+    }
+    .bg-pub-notice strong {
+      font-weight: 800;
+      color: var(--ink);
+      background: linear-gradient(transparent 62%, #F3DFDC 62%);
+    }
+    .bg-call-box {
+      background: var(--seal);
+      color: #FFFFFF;
+      padding: 16px 14px;
+      margin: 10px 0 14px 0;
+      text-align: center;
+    }
+    .bg-call-title {
+      font-family: var(--serif);
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .bg-call-sub {
+      font-size: 0.84rem;
+      color: #FCE8E6;
+      line-height: 1.45;
+    }
+    .bg-slip-meta {
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--line);
+      line-height: 1.5;
+    }
+    .bg-slip-meta a {
+      color: var(--ink);
+      font-weight: 700;
+      text-decoration: underline;
+    }
+
+    .bg-btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .bg-btn {
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 3px;
+      font-family: var(--sans);
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .bg-btn:active {
+      background: var(--bg-warm);
+    }
+    .bg-btn-primary {
+      background: var(--seal);
+      border-color: var(--seal);
+      color: #FFFFFF;
+      width: 100%;
+    }
+    .bg-btn-primary:active {
+      background: #882018;
+    }
+    .bg-btn:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+
+    .bg-confirm-card {
+      background: var(--surface);
+      border: 1px solid var(--seal);
+      border-radius: 3px;
+      padding: 13px 14px;
+      margin-bottom: 10px;
+    }
+    .bg-confirm-txt {
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.48;
+      margin-bottom: 10px;
+    }
+
+    .bg-quiet-note {
+      font-size: 0.75rem;
+      color: var(--muted);
+      line-height: 1.55;
+      text-align: center;
+      margin: 8px 0 14px 0;
+    }
+
+    /* 즉시 열리는 네이티브 차림표 아코디언 (0.001초 오픈 · 자동갱신에도 닫히지 않음) */
+    details.bg-menu-acc {
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 3px;
+      margin-top: 8px;
+    }
+    details.bg-menu-acc summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 13px 15px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    details.bg-menu-acc summary::-webkit-details-marker {
+      display: none;
+    }
+    .bg-menu-chev {
+      font-size: 0.78rem;
+      color: var(--muted);
+      transition: transform 0.16s ease;
+    }
+    details.bg-menu-acc[open] .bg-menu-chev {
+      transform: rotate(180deg);
+    }
+    .bg-menu-body {
+      padding: 2px 15px 15px 15px;
+      border-top: 1px solid var(--line);
+    }
+    .bg-menu-cat {
+      font-family: var(--serif);
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: var(--seal);
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 4px;
+      margin: 11px 0 5px 0;
+    }
+    .bg-menu-cat:first-child {
+      margin-top: 8px;
+    }
+    .bg-menu-item {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 0;
+      border-bottom: 1px dotted #EAE3D7;
+      font-size: 0.83rem;
+    }
+    .bg-menu-item:last-of-type {
+      border-bottom: none;
+    }
+    .bg-menu-nm {
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .bg-menu-wt {
+      font-size: 0.74rem;
+      font-weight: 500;
+      color: var(--muted);
+      margin-left: 4px;
+    }
+    .bg-menu-pr {
+      font-weight: 700;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .bg-menu-link {
+      display: block;
+      text-align: center;
+      margin-top: 12px;
+      padding: 9px 12px;
+      background: var(--bg);
+      border: 1px solid var(--line-strong);
+      color: var(--ink) !important;
+      text-decoration: none !important;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+
+    /* 백그라운드 0x0 동기화 브릿지 (시각 노출 0%) */
+    .sync-worker-hidden {
+      position: fixed;
+      width: 0;
+      height: 0;
+      border: 0;
+      opacity: 0;
+      pointer-events: none;
+      left: -9999px;
+      top: -9999px;
+    }
   </style>
 </head>
 <body>
-  <div class="frame-wrap">
-    <iframe id="waitFrame" title="분당그릴 실시간 웨이팅" allow="clipboard-write"></iframe>
+  <!-- 1) 입구 QR 신규 접수 화면 전용 컨테이너 (?ticket 없을 때만 사용) -->
+  <div class="frame-wrap" id="qrFrameWrap" style="display:none;">
+    <iframe id="waitFrame" title="분당그릴 실시간 웨이팅 접수" allow="clipboard-write"></iframe>
   </div>
-  <div class="splash" id="waitSplash">
+  <div class="splash" id="waitSplash" style="display:none;">
     <div class="splash-card">
       <img class="splash-seal" src="../img/logo-seal.png" alt="분당그릴" />
       <div class="splash-brand" id="spBrand">분당그릴</div>
-      <div class="splash-num" id="spNum" style="display:none;"></div>
-      <div class="splash-msg" id="spMsg">실시간 대기 현황을 불러오고 있습니다...</div>
+      <div class="splash-msg">웨이팅 접수 화면을 준비하고 있습니다...</div>
       <div class="splash-bar"></div>
     </div>
   </div>
+
+  <!-- 2) 초경량 단독 손님 대기표 화면 (?ticket=... 접속 또는 QR 접수 완료 직후 즉시 전환) -->
+  <main class="ticket-page" id="standaloneTicketRoot" style="display:none;">
+    <header class="bg-pub-head">
+      <div class="bg-pub-brand-bar">
+        <img class="bg-pub-seal" src="../img/logo-seal.png" alt="분당그릴" />
+        <span class="bg-pub-brand-nm" id="tkStoreTitle">분당그릴</span>
+      </div>
+      <div class="bg-pub-sub">실시간 대기 안내</div>
+    </header>
+
+    <section id="tkCardSlot"></section>
+    <section id="tkActionsSlot"></section>
+
+    <details class="bg-menu-acc" id="tkMenuAcc">
+      <summary>
+        <span>기다리시는 동안 차림표 · 대표 메뉴 미리보기</span>
+        <span class="bg-menu-chev">▼</span>
+      </summary>
+      <div class="bg-menu-body">
+        <div class="bg-menu-cat">대표 세트 (2~3인 추천)</div>
+        <div class="bg-menu-item"><span><span class="bg-menu-nm">특숙성삼겹세트</span><span class="bg-menu-wt">(500g · 삼겹+목살)</span></span><span class="bg-menu-pr">49,000원</span></div>
+        <div class="bg-menu-item"><span><span class="bg-menu-nm">특수모듬세트</span><span class="bg-menu-wt">(500g · 가브리+갈매기+늑간)</span></span><span class="bg-menu-pr">51,000원</span></div>
+
+        <div class="bg-menu-cat">한돈 참숯 숙성구이</div>
+        <div class="bg-menu-item"><span><span class="bg-menu-nm">특숙성삼겹살</span><span class="bg-menu-wt">(180g)</span></span><span class="bg-menu-pr">18,000원</span></div>
+        <div class="bg-menu-item"><span><span class="bg-menu-nm">특숙성목살</span><span class="bg-menu-wt">(180g)</span></span><span class="bg-menu-pr">18,000원</span></div>
+        <div class="bg-menu-item"><span><span class="bg-menu-nm">갈매기살</span><span class="bg-menu-wt">(180g)</span></span><span class="bg-menu-pr">19,000원</span></div>
+        <div class="bg-menu-item"><span><span class="bg-menu-nm">항정살</span><span class="bg-menu-wt">(160g)</span></span><span class="bg-menu-pr">19,000원</span></div>
+        <div class="bg-menu-item"><span><span class="bg-menu-nm">가브리살</span><span class="bg-menu-wt">(180g)</span></span><span class="bg-menu-pr">19,000원</span></div>
+        <div class="bg-menu-item"><span><span class="bg-menu-nm">꼬들살</span><span class="bg-menu-wt">(180g)</span></span><span class="bg-menu-pr">18,000원</span></div>
+        <div class="bg-menu-item"><span><span class="bg-menu-nm">늑간살</span><span class="bg-menu-wt">(180g)</span></span><span class="bg-menu-pr">19,000원</span></div>
+        <div class="bg-menu-item"><span><span class="bg-menu-nm">양념갈비</span><span class="bg-menu-wt">(300g)</span></span><span class="bg-menu-pr">20,000원</span></div>
+
+        <div class="bg-menu-cat">곁들임 식사 · 별미</div>
+        <div class="bg-menu-item"><span><span class="bg-menu-nm">제주젓갈볶음밥</span></span><span class="bg-menu-pr">9,000원</span></div>
+        <div class="bg-menu-item"><span><span class="bg-menu-nm">등뼈김치찌개</span></span><span class="bg-menu-pr">9,000원</span></div>
+        <div class="bg-menu-item"><span><span class="bg-menu-nm">명태회비빔막국수</span></span><span class="bg-menu-pr">6,000원</span></div>
+        <div class="bg-menu-item"><span><span class="bg-menu-nm">시골동치미막국수</span></span><span class="bg-menu-pr">6,000원</span></div>
+        <div class="bg-menu-item"><span><span class="bg-menu-nm">계란찜</span></span><span class="bg-menu-pr">4,000원</span></div>
+
+        <a class="bg-menu-link" href="https://bdgrill.kr/#menu" target="_blank" rel="noopener">공식 홈페이지 사진 · 숙성 이야기 보기 ↗</a>
+      </div>
+    </details>
+  </main>
+
   <script>
     (function () {
+      var STREAMLIT_ORIGIN = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app";
+      var DEFAULT_NOTICE = "식사 중인 손님을 재촉하지 않고 정성껏 상을 준비해 드려 예상 대기시간 안내가 어렵습니다. 자리가 마련되는 대로 가장 먼저 카카오톡(문자)으로 모시겠습니다.";
+      var DEFAULT_FLOW = "식사 마치시는 테이블부터 순서대로 정성껏 상을 준비해 모십니다";
+
       var params = new URLSearchParams(window.location.search);
       var store = params.get("store") || "분당그릴";
-      var ticket = params.get("ticket") || "";
-      var spBrand = document.getElementById("spBrand");
-      var spNum = document.getElementById("spNum");
-      var spMsg = document.getElementById("spMsg");
-      if (spBrand) spBrand.textContent = store;
-      if (ticket) {
-        var parts = ticket.split("-");
-        if (parts.length >= 2 && /^\d+$/.test(parts[1]) && spNum) {
-          spNum.textContent = "호출번호 " + parts[1] + "번";
-          spNum.style.display = "inline-block";
+      var rawTicketParam = (params.get("ticket") || "").trim();
+
+      function esc(s) {
+        return String(s == null ? "" : s)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function formatNoticeHtml(raw) {
+        var h = esc(raw || DEFAULT_NOTICE);
+        [
+          "예상 대기시간 안내가 어렵습니다.",
+          "정확한 예상 대기시간은 안내드리지 못하고 있습니다.",
+          "가장 먼저 카카오톡(문자)으로 모시겠습니다.",
+          "가장 먼저 문자로 모시겠습니다."
+        ].forEach(function (ph) {
+          if (h.indexOf(ph) !== -1) {
+            h = h.replace(ph, "<strong>" + ph + "</strong>");
+          }
+        });
+        h = h.replace("</strong> 자리가", "</strong><br/>자리가");
+        return h;
+      }
+
+      function formatPerkNotice(perkShort) {
+        var s = String(perkShort || "").trim();
+        if (!s) return "";
+        var lbl = /서비스$/.test(s) ? s : (s + " 서비스");
+        return "기다려 주신 감사한 마음으로 입장 시 테이블당 " + lbl + "를 함께 준비해 드립니다.";
+      }
+
+      function nowKstParts() {
+        var kst = new Date(Date.now() + 9 * 3600 * 1000);
+        var yyyy = kst.getUTCFullYear();
+        var mm = String(kst.getUTCMonth() + 1).padStart(2, "0");
+        var dd = String(kst.getUTCDate()).padStart(2, "0");
+        var hh = String(kst.getUTCHours()).padStart(2, "0");
+        var mi = String(kst.getUTCMinutes()).padStart(2, "0");
+        var ss = String(kst.getUTCSeconds()).padStart(2, "0");
+        return {
+          date: yyyy + "-" + mm + "-" + dd,
+          hms: hh + ":" + mi + ":" + ss,
+          hm: hh + ":" + mi,
+          totalMin: kst.getUTCHours() * 60 + kst.getUTCMinutes()
+        };
+      }
+
+      function elapsedMinFromHm(hmStr) {
+        var m = String(hmStr || "").match(/^(\d{1,2}):(\d{2})/);
+        if (!m) return 0;
+        var regMin = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+        var curMin = nowKstParts().totalMin;
+        return Math.max(0, curMin - regMin);
+      }
+
+      function parseTicketToken(rawTok) {
+        var str = String(rawTok || "").trim();
+        var idx = str.indexOf("~");
+        var cleanId = idx === -1 ? str : str.slice(0, idx);
+        var snap = {};
+        if (idx !== -1 && idx + 1 < str.length) {
+          try {
+            var b64 = str.slice(idx + 1).replace(/-/g, "+").replace(/_/g, "/");
+            while (b64.length % 4 !== 0) b64 += "=";
+            var bin = atob(b64);
+            var bytes = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            var jsonStr = new TextDecoder("utf-8").decode(bytes);
+            snap = JSON.parse(jsonStr) || {};
+          } catch (_) {
+            snap = {};
+          }
         }
-        if (spMsg) spMsg.textContent = "내 앞 실시간 대기 순서를 확인하고 있습니다...";
+        var idParts = cleanId.split("-");
+        var parsedNum = (idParts.length >= 2 && /^\d+$/.test(idParts[1])) ? parseInt(idParts[1], 10) : 0;
+        return { waitId: cleanId, waitNum: parsedNum, snap: snap };
       }
 
-      var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?waiting=" + encodeURIComponent(store);
-      if (ticket) {
-        target += "&ticket=" + encodeURIComponent(ticket);
-      }
-      target += "&embed=true&embed_options=light_theme,hide_loading_screen";
+      /* =====================================================================
+       * 단독 손님 대기표 엔진 (Streamlit 화면 미로드 · 0.03초 즉시 표시)
+       * ===================================================================== */
+      var state = {
+        active: false,
+        waitId: "",
+        mirrorId: params.get("m") || "",
+        storeTitle: store,
+        storePhone: "031-713-0342",
+        waitNotice: DEFAULT_NOTICE,
+        flowSignal: DEFAULT_FLOW,
+        syncedOnce: false,
+        found: true,
+        status: "대기중",
+        waitNum: 0,
+        guestName: "",
+        partySize: 0,
+        babyChair: false,
+        regTime: "",
+        callTime: "",
+        perkShort: "",
+        perkPromise: "",
+        teamsAhead: null,
+        totalActive: null,
+        lastCheckHms: "",
+        confirmCancel: false,
+        cancelling: false,
+        gvizTimer: null,
+        syncWorkerFrame: null
+      };
 
-      var frame = document.getElementById("waitFrame");
-      var splash = document.getElementById("waitSplash");
-      var dismissed = false;
-      function hideSplash() {
-        if (dismissed || !splash) return;
-        dismissed = true;
-        splash.classList.add("hide");
-        setTimeout(function () {
-          if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
-        }, 350);
+      function readCachedMirrorId() {
+        try {
+          return localStorage.getItem("bdg_wait_mirror_id") || "";
+        } catch (_) {
+          return "";
+        }
       }
-      frame.addEventListener("load", function () {
-        setTimeout(hideSplash, 900);
+
+      function saveCachedMirrorId(mid) {
+        if (!mid) return;
+        state.mirrorId = mid;
+        try {
+          localStorage.setItem("bdg_wait_mirror_id", mid);
+        } catch (_) {}
+      }
+
+      function renderStandaloneTicket() {
+        var titleEl = document.getElementById("tkStoreTitle");
+        var cardSlot = document.getElementById("tkCardSlot");
+        var actSlot = document.getElementById("tkActionsSlot");
+        if (!cardSlot || !actSlot) return;
+        if (titleEl) titleEl.textContent = state.storeTitle || "분당그릴";
+
+        if (state.syncedOnce && !state.found) {
+          cardSlot.innerHTML =
+            '<div class="bg-slip">' +
+              '<div class="bg-slip-kicker muted">TICKET EXPIRED</div>' +
+              '<div style="font-family:var(--serif);font-size:1.22rem;font-weight:700;margin:14px 0 8px 0;">오늘 접수된 대기 내역을 찾을 수 없습니다</div>' +
+              '<div style="font-size:0.84rem;color:#7A7369;line-height:1.55;">전일 대기표는 영업 종료 후 개인정보 보호를 위해 자동 파기됩니다.</div>' +
+            '</div>';
+          actSlot.innerHTML =
+            '<a class="bg-btn bg-btn-primary" href="' + esc(window.location.pathname) + '">새로 웨이팅 등록하기</a>';
+          return;
+        }
+
+        var numStr = state.waitNum > 0 ? String(state.waitNum).padStart(2, "0") : "--";
+        var guestParts = [];
+        if (state.guestName) guestParts.push(esc(state.guestName));
+        if (state.partySize > 0) {
+          var pStr = state.partySize + "명" + (state.babyChair ? " · 아기의자 요청" : "");
+          guestParts.push("(" + esc(pStr) + ")");
+        }
+        var guestInfoHtml = guestParts.length > 0
+          ? '<span style="color:#CFC5B6;">|</span><span>' + guestParts.join(" ") + '</span>'
+          : "";
+
+        var perkText = state.perkPromise || formatPerkNotice(state.perkShort);
+        var perkHtml = perkText
+          ? '<div class="bg-perk-box"><b>웨이팅 감사 약속</b> · ' + esc(perkText) + '</div>'
+          : "";
+
+        if (state.status === "호출중") {
+          var callHm = state.callTime || nowKstParts().hm;
+          cardSlot.innerHTML =
+            '<div class="bg-slip called">' +
+              '<div class="bg-slip-kicker">NOW CALLING · 입장 안내</div>' +
+              '<div class="bg-slip-num">' + esc(numStr) + '<small>번</small></div>' +
+              '<div class="bg-slip-guest">호출번호 ' + esc(numStr) + '번' + (guestParts.length ? " · " + guestParts.join(" ") : "") + '</div>' +
+              '<div class="bg-call-box">' +
+                '<div class="bg-call-title">지금 입장 순서가 되었습니다</div>' +
+                '<div class="bg-call-sub">5분 이내에 매장 카운터로 와주시기 바랍니다.</div>' +
+              '</div>' +
+              perkHtml +
+              '<div class="bg-slip-meta">호출 시각 ' + esc(callHm) + ' · 매장 문의 <a href="tel:' + esc(state.storePhone) + '">' + esc(state.storePhone) + '</a></div>' +
+            '</div>';
+        } else if (state.status === "대기중") {
+          var heroCls = "bg-slip-hero";
+          var heroTxt = "";
+          if (state.teamsAhead === null) {
+            heroCls = "bg-slip-hero syncing";
+            heroTxt = "실시간 순서 확인 중...";
+          } else if (state.teamsAhead <= 0) {
+            heroTxt = "바로 다음 순서입니다";
+          } else {
+            heroTxt = "내 앞 대기 " + state.teamsAhead + "팀";
+          }
+
+          var metaBits = [];
+          if (state.regTime) {
+            metaBits.push("접수 " + esc(state.regTime) + " (" + elapsedMinFromHm(state.regTime) + "분 경과)");
+          }
+          if (state.totalActive !== null) {
+            metaBits.push("현재 전체 대기 " + state.totalActive + "팀");
+          } else {
+            metaBits.push("실시간 대기 현황 동기화 중");
+          }
+
+          cardSlot.innerHTML =
+            '<div class="bg-slip">' +
+              '<div class="bg-slip-kicker">WAITING · 대기 접수됨</div>' +
+              '<div class="' + heroCls + '">' + esc(heroTxt) + '</div>' +
+              '<div class="bg-slip-call-pill">' +
+                '<span>호출번호 <b>' + esc(numStr) + '번</b></span>' +
+                guestInfoHtml +
+              '</div>' +
+              perkHtml +
+              '<div class="bg-flow-bar">' +
+                '<span class="bg-flow-dot"></span>' +
+                '<span>' + esc(state.flowSignal || DEFAULT_FLOW) + '</span>' +
+              '</div>' +
+              '<div class="bg-pub-notice-box">' +
+                '<div class="bg-pub-notice">' + formatNoticeHtml(state.waitNotice) + '</div>' +
+              '</div>' +
+              '<div class="bg-slip-meta">' + metaBits.join(" · ") + '</div>' +
+            '</div>';
+        } else if (state.status === "입장완료") {
+          cardSlot.innerHTML =
+            '<div class="bg-slip">' +
+              '<div class="bg-slip-kicker muted">SEATED · 입장 완료</div>' +
+              '<div class="bg-slip-call-pill" style="margin-top:10px;"><span>호출번호 <b>' + esc(numStr) + '번</b></span>' + guestInfoHtml + '</div>' +
+              '<div style="font-size:0.88rem;color:#4A453E;line-height:1.6;">입장이 완료되었습니다.<br/>분당그릴에서 따뜻하고 편안한 식사 시간 되시기 바랍니다.</div>' +
+            '</div>';
+        } else {
+          var closedMsg = state.status === "노쇼"
+            ? "미입장(노쇼)으로 대기가 종료되었습니다"
+            : "웨이팅이 취소되었습니다";
+          cardSlot.innerHTML =
+            '<div class="bg-slip">' +
+              '<div class="bg-slip-kicker muted">CLOSED · 대기 종료</div>' +
+              '<div class="bg-slip-call-pill" style="margin-top:10px;"><span>호출번호 <b>' + esc(numStr) + '번</b></span>' + guestInfoHtml + '</div>' +
+              '<div style="font-size:0.86rem;color:#7A7369;">' + esc(closedMsg) + '</div>' +
+            '</div>';
+        }
+
+        if (state.status === "대기중" || state.status === "호출중") {
+          var confirmHtml = "";
+          if (state.confirmCancel) {
+            confirmHtml =
+              '<div class="bg-confirm-card">' +
+                '<div class="bg-confirm-txt">웨이팅을 취소하시겠습니까? 취소 후에는 처음부터 다시 등록하셔야 합니다.</div>' +
+                '<div class="bg-btn-row" style="margin-bottom:0;">' +
+                  '<button type="button" class="bg-btn bg-btn-primary" data-act="cancel-yes" ' + (state.cancelling ? "disabled" : "") + '>' +
+                    (state.cancelling ? "취소 처리 중..." : "네, 취소합니다") +
+                  '</button>' +
+                  '<button type="button" class="bg-btn" data-act="cancel-no" ' + (state.cancelling ? "disabled" : "") + '>대기 유지</button>' +
+                '</div>' +
+              '</div>';
+          }
+          var checkTxt = state.lastCheckHms
+            ? "실시간 자동 갱신 중 (최근 확인 " + esc(state.lastCheckHms) + ")"
+            : "실시간 대기 순서를 동기화하고 있습니다...";
+          actSlot.innerHTML =
+            '<div class="bg-btn-row">' +
+              '<button type="button" class="bg-btn" data-act="refresh">현황 새로고침</button>' +
+              '<button type="button" class="bg-btn" data-act="cancel-ask" ' + (state.cancelling ? "disabled" : "") + '>웨이팅 취소</button>' +
+            '</div>' +
+            confirmHtml +
+            '<div class="bg-quiet-note">' + checkTxt + '<br/>호출 알림 수신 후 5분 내 미입장 시 다음 순서로 넘어갈 수 있습니다.</div>';
+        } else {
+          actSlot.innerHTML =
+            '<a class="bg-btn bg-btn-primary" href="' + esc(window.location.pathname) + '">새로 웨이팅 등록하기</a>';
+        }
+      }
+
+      /* 1순위: 구글 서울 엣지 CDN 공개 캐시 시트 (gviz/tq · 0.15초 · Streamlit 0% 사용) */
+      function pollMirrorGviz(onFallbackNeeded) {
+        if (!state.mirrorId || !state.waitId) {
+          if (onFallbackNeeded) onFallbackNeeded();
+          return;
+        }
+        var url = "https://docs.google.com/spreadsheets/d/" + encodeURIComponent(state.mirrorId) +
+                  "/gviz/tq?tqx=out:json&headers=1&_=" + Date.now();
+        fetch(url, { cache: "no-store" })
+          .then(function (r) { return r.ok ? r.text() : Promise.reject(new Error("http_" + r.status)); })
+          .then(function (txt) {
+            var start = txt.indexOf("{");
+            var end = txt.lastIndexOf("}");
+            if (start === -1 || end === -1) throw new Error("bad_gviz");
+            var obj = JSON.parse(txt.slice(start, end + 1));
+            var rows = (obj.table && obj.table.rows) ? obj.table.rows : [];
+            var tdy = nowKstParts().date;
+            var activeRows = [];
+            var myRow = null;
+            var metaRow = null;
+
+            rows.forEach(function (rw) {
+              var c = rw.c || [];
+              var val = function (idx) { return (c[idx] && c[idx].v != null) ? String(c[idx].v).trim() : ""; };
+              var wid = val(0);
+              var dt = val(1);
+              if (!wid || wid === "wait_id") return;
+              if (val(11)) metaRow = { title: val(11), phone: val(12), notice: val(13), flow: val(14) };
+              if (dt !== tdy || wid === "__META__") return;
+              var rec = {
+                wait_id: wid,
+                wait_num: parseInt(val(2) || "0", 10) || 0,
+                name: val(3),
+                party: parseInt(val(4) || "2", 10) || 2,
+                baby: val(5).toUpperCase() === "Y",
+                status: val(6),
+                reg_hm: val(7),
+                call_hm: val(8),
+                done_hm: val(9),
+                perk_short: val(10)
+              };
+              if (rec.status === "대기중" || rec.status === "호출중") activeRows.push(rec);
+              if (rec.wait_id === state.waitId) myRow = rec;
+            });
+
+            if (metaRow) {
+              if (metaRow.title) state.storeTitle = metaRow.title;
+              if (metaRow.phone) state.storePhone = metaRow.phone;
+              if (metaRow.notice) state.waitNotice = metaRow.notice;
+              if (metaRow.flow) state.flowSignal = metaRow.flow;
+            }
+
+            if (!myRow) {
+              if (!state.syncedOnce && onFallbackNeeded) {
+                onFallbackNeeded();
+                return;
+              }
+              state.syncedOnce = true;
+              state.found = false;
+            } else {
+              state.syncedOnce = true;
+              state.found = true;
+              state.waitNum = myRow.wait_num || state.waitNum;
+              state.guestName = myRow.name || state.guestName;
+              state.partySize = myRow.party || state.partySize;
+              state.babyChair = myRow.baby;
+              state.status = myRow.status || "대기중";
+              state.regTime = myRow.reg_hm || state.regTime;
+              state.callTime = myRow.call_hm || state.callTime;
+              if (myRow.perk_short) state.perkShort = myRow.perk_short;
+              state.totalActive = activeRows.length;
+              if (state.status === "대기중" || state.status === "호출중") {
+                var ahead = 0;
+                activeRows.forEach(function (ar) {
+                  if (ar.wait_num < myRow.wait_num) ahead++;
+                });
+                state.teamsAhead = ahead;
+              } else {
+                state.teamsAhead = 0;
+              }
+            }
+            state.lastCheckHms = nowKstParts().hms;
+            renderStandaloneTicket();
+          })
+          .catch(function () {
+            if (onFallbackNeeded) onFallbackNeeded();
+          });
+      }
+
+      /* 2순위: 화면 노출 없는 0x0 백그라운드 경량 JSON 브릿지 (미러 시트 미설정 시 및 취소 처리용) */
+      function ensureBackgroundSyncWorker(forceCancel) {
+        if (!state.waitId) return;
+        var modeQuery = forceCancel ? "&lite_cancel=1" : "&lite_sync=1";
+        var src = STREAMLIT_ORIGIN + "/?waiting=" + encodeURIComponent(store) +
+                  modeQuery + "&ticket=" + encodeURIComponent(state.waitId) +
+                  "&ts=" + Date.now() +
+                  "&embed=true&embed_options=light_theme,hide_loading_screen";
+
+        if (!state.syncWorkerFrame) {
+          var ifr = document.createElement("iframe");
+          ifr.className = "sync-worker-hidden";
+          ifr.setAttribute("aria-hidden", "true");
+          ifr.setAttribute("tabindex", "-1");
+          document.body.appendChild(ifr);
+          state.syncWorkerFrame = ifr;
+          ifr.src = src;
+        } else if (forceCancel) {
+          state.syncWorkerFrame.src = src;
+        }
+      }
+
+      function removeBackgroundSyncWorker() {
+        if (state.syncWorkerFrame && state.syncWorkerFrame.parentNode) {
+          state.syncWorkerFrame.parentNode.removeChild(state.syncWorkerFrame);
+        }
+        state.syncWorkerFrame = null;
+      }
+
+      function triggerLiveRefresh() {
+        if (state.mirrorId) {
+          pollMirrorGviz(function () { ensureBackgroundSyncWorker(false); });
+        } else {
+          if (state.syncWorkerFrame) {
+            state.syncWorkerFrame.src = STREAMLIT_ORIGIN + "/?waiting=" + encodeURIComponent(store) +
+              "&lite_sync=1&ticket=" + encodeURIComponent(state.waitId) +
+              "&ts=" + Date.now() +
+              "&embed=true&embed_options=light_theme,hide_loading_screen";
+          } else {
+            ensureBackgroundSyncWorker(false);
+          }
+        }
+      }
+
+      function bootStandaloneTicketMode(rawTok) {
+        var parsed = parseTicketToken(rawTok);
+        if (!parsed.waitId) return;
+
+        state.active = true;
+        state.waitId = parsed.waitId;
+        state.waitNum = parsed.waitNum;
+
+        var sn = parsed.snap || {};
+        if (sn.n) state.guestName = String(sn.n);
+        if (sn.p) state.partySize = parseInt(sn.p, 10) || 0;
+        if (sn.b !== undefined) state.babyChair = Boolean(Number(sn.b));
+        if (sn.t) state.regTime = String(sn.t);
+        if (sn.a !== undefined && sn.a !== null) {
+          state.teamsAhead = Math.max(0, parseInt(sn.a, 10) || 0);
+          state.totalActive = state.teamsAhead + 1;
+        }
+        if (sn.k) state.perkShort = String(sn.k);
+        if (sn.m) saveCachedMirrorId(String(sn.m));
+        if (!state.mirrorId) state.mirrorId = readCachedMirrorId();
+
+        document.body.classList.remove("mode-qr");
+        document.body.classList.add("mode-ticket");
+
+        var qrWrap = document.getElementById("qrFrameWrap");
+        var splash = document.getElementById("waitSplash");
+        var qrFrame = document.getElementById("waitFrame");
+        if (qrFrame) qrFrame.removeAttribute("src");
+        if (qrWrap) qrWrap.style.display = "none";
+        if (splash) splash.style.display = "none";
+
+        var root = document.getElementById("standaloneTicketRoot");
+        if (root) root.style.display = "block";
+
+        renderStandaloneTicket();
+
+        requestAnimationFrame(function () {
+          if (state.mirrorId) {
+            pollMirrorGviz(function () { ensureBackgroundSyncWorker(false); });
+            if (state.gvizTimer) clearInterval(state.gvizTimer);
+            state.gvizTimer = setInterval(function () {
+              if (state.status === "대기중" || state.status === "호출중") {
+                pollMirrorGviz(null);
+              }
+            }, 12000);
+          } else {
+            ensureBackgroundSyncWorker(false);
+          }
+        });
+      }
+
+      document.addEventListener("click", function (e) {
+        var btn = e.target.closest("[data-act]");
+        if (!btn || !state.active) return;
+        var act = btn.getAttribute("data-act");
+        if (act === "refresh") {
+          state.lastCheckHms = nowKstParts().hms;
+          renderStandaloneTicket();
+          triggerLiveRefresh();
+        } else if (act === "cancel-ask") {
+          state.confirmCancel = true;
+          renderStandaloneTicket();
+        } else if (act === "cancel-no") {
+          state.confirmCancel = false;
+          renderStandaloneTicket();
+        } else if (act === "cancel-yes") {
+          state.cancelling = true;
+          renderStandaloneTicket();
+          ensureBackgroundSyncWorker(true);
+        }
       });
-      setTimeout(hideSplash, 4200);
-      frame.src = target;
+
+      window.addEventListener("message", function (ev) {
+        if (ev.origin !== STREAMLIT_ORIGIN) return;
+        var d = ev.data || {};
+
+        if (d.type === "BDGRILL_SWITCH_TO_STANDALONE" && d.ticket_token) {
+          try {
+            var nextQuery = "?ticket=" + encodeURIComponent(d.ticket_token);
+            if (store && store !== "분당그릴") {
+              nextQuery = "?store=" + encodeURIComponent(store) + "&ticket=" + encodeURIComponent(d.ticket_token);
+            }
+            window.history.replaceState(null, "", nextQuery);
+          } catch (_) {}
+          bootStandaloneTicketMode(d.ticket_token);
+          return;
+        }
+
+        if (d.type === "BDGRILL_TICKET_SYNC" && state.active && d.wait_id === state.waitId) {
+          state.syncedOnce = true;
+          state.cancelling = false;
+          state.confirmCancel = false;
+          if (d.store_title) state.storeTitle = d.store_title;
+          if (d.store_phone) state.storePhone = d.store_phone;
+          if (d.wait_notice) state.waitNotice = d.wait_notice;
+          if (d.flow_signal) state.flowSignal = d.flow_signal;
+          if (d.mirror_id) saveCachedMirrorId(d.mirror_id);
+
+          if (!d.found || !d.ticket) {
+            state.found = false;
+          } else {
+            state.found = true;
+            var tk = d.ticket;
+            state.waitNum = Number(tk.wait_num || state.waitNum || 0);
+            state.guestName = tk.name || state.guestName;
+            state.partySize = Number(tk.party_size || state.partySize || 0);
+            state.babyChair = Boolean(tk.baby_chair);
+            state.status = tk.status || "대기중";
+            state.regTime = tk.reg_time || state.regTime;
+            state.callTime = tk.call_time || state.callTime;
+            state.perkShort = tk.perk_short || state.perkShort;
+            state.perkPromise = tk.perk_promise || state.perkPromise;
+            state.teamsAhead = Number(d.teams_ahead || 0);
+            state.totalActive = Number(d.total_active || 0);
+          }
+          state.lastCheckHms = d.server_time || nowKstParts().hms;
+          renderStandaloneTicket();
+
+          /* 공개 캐시 시트 ID가 활성화되어 있고 취소 작업이 끝났으면 백그라운드 iframe을 즉시 해제해 리소스 0으로 전환 */
+          if (state.mirrorId && !state.cancelling) {
+            removeBackgroundSyncWorker();
+            if (!state.gvizTimer) {
+              state.gvizTimer = setInterval(function () {
+                if (state.status === "대기중" || state.status === "호출중") {
+                  pollMirrorGviz(null);
+                }
+              }, 12000);
+            }
+          }
+        }
+      });
+
+      /* ===== 초기 진입 분기 ===== */
+      if (rawTicketParam) {
+        /* [단독 대기표 모드] Streamlit 화면을 띄우지 않고 0.03초 만에 자체 HTML 렌더링 */
+        bootStandaloneTicketMode(rawTicketParam);
+      } else {
+        /* [입구 QR 신규 접수 모드] */
+        document.body.classList.add("mode-qr");
+        var qrWrap = document.getElementById("qrFrameWrap");
+        var splash = document.getElementById("waitSplash");
+        var spBrand = document.getElementById("spBrand");
+        var frame = document.getElementById("waitFrame");
+        if (spBrand) spBrand.textContent = store;
+        if (qrWrap) qrWrap.style.display = "block";
+        if (splash) splash.style.display = "flex";
+
+        var target = STREAMLIT_ORIGIN + "/?waiting=" + encodeURIComponent(store) +
+                     "&embed=true&embed_options=light_theme,hide_loading_screen";
+        var dismissed = false;
+        function hideSplash() {
+          if (dismissed || !splash) return;
+          dismissed = true;
+          splash.classList.add("hide");
+          setTimeout(function () {
+            if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
+          }, 350);
+        }
+        if (frame) {
+          frame.addEventListener("load", function () { setTimeout(hideSplash, 850); });
+          setTimeout(hideSplash, 4000);
+          frame.src = target;
+        }
+      }
     })();
   </script>
 </body>

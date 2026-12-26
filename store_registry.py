@@ -278,6 +278,10 @@ def get_default_store_settings(store_name: str = "분당그릴") -> dict:
         "solapi_tpl_wait_recall": "KA01TP2612250638003748ck0Y2rF6Ll",
         "waiting_time_notice": "",
         "waiting_close_msg": "",
+        "waiting_perk_mode": "OFF",
+        "waiting_perk_short": "",
+        "waiting_perk_notice": "",
+        "waiting_public_mirror_id": "",
         # 10. 식자재 발주처 · 거래원장 수신처
         "haedamsun_contact": "",
         "haedamsun_phone": "010-3299-9461",

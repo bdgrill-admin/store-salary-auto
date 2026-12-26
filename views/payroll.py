@@ -1196,6 +1196,7 @@ def send_email_simple(to_email: str, subject: str, body_text: str, app_cfg: dict
     if webapp_url:
         payload = {
             "action": "send_email",
+            "secretKey": str(app_cfg.get("payment_webhook_secret", "") or "").strip(),
             "toEmail": to_email.strip(),
             "subject": subject,
             "body": body_text,

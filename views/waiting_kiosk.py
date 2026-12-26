@@ -21,6 +21,7 @@ from waiting_utils import (
     DEFAULT_WAIT_TIME_NOTICE,
     STATUS_CALLED,
     enqueue_waiting_sms,
+    format_perk_promise_notice,
     get_waiting_qr_url,
     get_waiting_ticket_url,
     is_valid_mobile_digits,
@@ -30,7 +31,9 @@ from waiting_utils import (
     make_qr_png_bytes,
     mask_guest_name_for_public,
     normalize_phone,
+    parse_waiting_memo,
     register_waiting_entry,
+    resolve_waiting_perk,
 )
 
 apply_base_theme(max_width=1600)
@@ -119,6 +122,7 @@ def render_kiosk_fragment():
     waiting_open = str(app_cfg.get("waiting_open", "TRUE")).strip().upper() != "FALSE"
     waiting_sms_enabled = str(app_cfg.get("waiting_sms_enabled", "TRUE")).strip().upper() != "FALSE"
     wait_notice = str(app_cfg.get("waiting_time_notice") or DEFAULT_WAIT_TIME_NOTICE).strip()
+    _, active_perk_short, active_perk_notice = resolve_waiting_perk(app_cfg)
     close_msg = str(
         app_cfg.get("waiting_close_msg")
         or f"현재 현장 웨이팅 접수가 마감되었습니다. 입장 가능 여부는 매장 직원에게 문의해 주세요. ({store_phone})"
@@ -158,6 +162,8 @@ def render_kiosk_fragment():
         queue_items=queue_items,
         extra_cnt=extra_cnt,
         wait_notice=wait_notice,
+        perk_short=active_perk_short,
+        perk_notice=active_perk_notice,
         waiting_open=waiting_open,
         close_msg=close_msg,
         qr_b64=qr_b64,
@@ -189,9 +195,16 @@ def render_kiosk_fragment():
                     baby_chair=baby_ch,
                     memo="",
                     source="키오스크",
+                    app_cfg=app_cfg,
                 )
                 if not is_existing and waiting_sms_enabled:
-                    t_url = get_waiting_ticket_url(store_name, ticket["대기ID"], app_cfg)
+                    t_url = get_waiting_ticket_url(
+                        store_name,
+                        ticket["대기ID"],
+                        app_cfg,
+                        ticket=ticket,
+                        teams_ahead=teams_ahead,
+                    )
                     enqueue_waiting_sms(
                         db_id=db_id,
                         store_name=store_title,
@@ -205,6 +218,7 @@ def render_kiosk_fragment():
                         notify_ops_room=True,
                         app_cfg=app_cfg,
                     )
+                promised_short, _ = parse_waiting_memo(str(ticket.get("비고", "") or ""))
                 st.session_state["_kiosk_last_receipt"] = {
                     "nonce": sub_ts,
                     "wait_num": int(ticket["대기번호"]),
@@ -212,6 +226,7 @@ def render_kiosk_fragment():
                     "party_size": int(ticket["인원수"]),
                     "teams_ahead": int(teams_ahead),
                     "is_existing": bool(is_existing),
+                    "perk_promise": format_perk_promise_notice(promised_short) if promised_short else "",
                 }
                 st.rerun()
 

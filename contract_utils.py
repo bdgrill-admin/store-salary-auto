@@ -672,6 +672,7 @@ def upload_pdf_to_drive(
     target_folder_id = (folder_id or CONTRACT_FOLDER_ID).strip() or CONTRACT_FOLDER_ID
     payload = {
         "action": "upload_pdf",
+        "secretKey": str(cfg.get("payment_webhook_secret", "") or "").strip(),
         "folderId": target_folder_id,
         "filename": filename,
         "base64Data": base64.b64encode(pdf_bytes).decode("utf-8"),
@@ -714,6 +715,7 @@ def send_contract_email(
 
     payload = {
         "action": "send_email",
+        "secretKey": str(cfg.get("payment_webhook_secret", "") or "").strip(),
         "toEmail": to_email.strip(),
         "subject": f"[{store_title}] {emp_name}님 전자 근로계약서 사본 교부",
         "body": (

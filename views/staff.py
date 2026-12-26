@@ -217,6 +217,7 @@ def send_contract_link_via_webapp(to_email: str, emp_name: str, sign_url: str, a
         return False, "이메일 주소 또는 웹앱 URL 미설정"
     payload = {
         "action": "send_email",
+        "secretKey": str(app_cfg.get("payment_webhook_secret", "") or "").strip(),
         "toEmail": to_email.strip(),
         "subject": f"[{store_title}] {emp_name}님 전자 근로계약서 서명 요청 안내",
         "body": (

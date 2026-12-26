@@ -75,6 +75,103 @@ DEFAULT_WAIT_TIME_NOTICE = (
     "자리가 마련되는 대로 가장 먼저 카카오톡(문자)으로 모시겠습니다."
 )
 
+WAITING_PERK_PRESETS: dict[str, tuple[str, str]] = {
+    "OFF": ("", ""),
+    "DRINK": (
+        "음료 1캔",
+        "기다려 주신 감사한 마음으로 입장 시 테이블당 시원한 음료 1캔을 서비스로 드립니다.",
+    ),
+    "EGG": (
+        "계란찜",
+        "기다려 주신 감사한 마음으로 입장 시 테이블당 따뜻한 계란찜을 서비스로 드립니다.",
+    ),
+}
+
+_PERK_TAG_RE = re.compile(r"\[약속:([^\]]+)\]")
+
+
+def resolve_waiting_perk(app_cfg: dict | None) -> tuple[str, str, str]:
+    """환경설정에서 현재 활성화된 웨이팅 감사 서비스 (mode, short_label, guest_notice)를 반환합니다."""
+    cfg = app_cfg or {}
+    mode = str(cfg.get("waiting_perk_mode", "OFF") or "OFF").strip().upper()
+    if mode in ("", "OFF", "FALSE", "NONE"):
+        return "OFF", "", ""
+    if mode in WAITING_PERK_PRESETS:
+        short_lbl, notice_txt = WAITING_PERK_PRESETS[mode]
+        return mode, short_lbl, notice_txt
+    if mode == "CUSTOM":
+        short_lbl = str(cfg.get("waiting_perk_short", "") or "").strip()[:18]
+        notice_txt = str(cfg.get("waiting_perk_notice", "") or "").strip()[:90]
+        if not short_lbl and not notice_txt:
+            return "OFF", "", ""
+        if not short_lbl:
+            short_lbl = "감사 서비스"
+        if not notice_txt:
+            notice_txt = format_perk_promise_notice(short_lbl)
+        return "CUSTOM", short_lbl, notice_txt
+    return "OFF", "", ""
+
+
+def format_perk_promise_notice(perk_short: str) -> str:
+    """티켓에 스냅샷된 짧은 약속명('음료 1캔', '계란찜' 등)을 손님 대기표 안내 문구로 변환합니다."""
+    s = str(perk_short or "").strip()
+    if not s:
+        return ""
+    label = s if s.endswith("서비스") else f"{s} 서비스"
+    return f"기다려 주신 감사한 마음으로 입장 시 테이블당 {label}를 함께 준비해 드립니다."
+
+
+def parse_waiting_memo(raw_memo: str) -> tuple[str, str]:
+    """'비고' 문자열에서 접수 시점 스냅샷된 '[약속:...]' 태그와 일반 메모를 분리해 반환합니다."""
+    s = str(raw_memo or "").strip()
+    if not s:
+        return "", ""
+    m = _PERK_TAG_RE.search(s)
+    perk_short = m.group(1).strip() if m else ""
+    cleaned = _PERK_TAG_RE.sub("", s).strip()
+    if cleaned == "[현장]":
+        cleaned = "현장접수"
+    elif cleaned.startswith("[현장]"):
+        cleaned = cleaned.replace("[현장]", "", 1).strip()
+    return perk_short, cleaned
+
+
+def encode_ticket_url_token(
+    wait_id: str,
+    ticket: dict | None = None,
+    teams_ahead: int | None = None,
+    app_cfg: dict | None = None,
+) -> str:
+    """
+    카카오 알림톡 버튼(https://bdgrill.kr/waiting?ticket=#{wait_id}) 및 문자 링크가
+    Streamlit 로딩 없이 0.05초 만에 단독 대기표 화면을 즉시 그릴 수 있도록
+    대기ID 뒤에 URL-safe 초기 스냅샷 토큰('~base64url')을 결합합니다.
+    """
+    clean_id = str(wait_id or "").split("~")[0].strip()
+    if not clean_id or not ticket:
+        return clean_id
+    try:
+        perk_short, _ = parse_waiting_memo(str(ticket.get("비고", "") or ""))
+        mirror_id = str((app_cfg or {}).get("waiting_public_mirror_id", "") or "").strip()
+        snap = {
+            "n": str(ticket.get("성함", "") or "").strip()[:12],
+            "p": int(ticket.get("인원수", 2) or 2),
+            "b": 1 if str(ticket.get("유아의자", "N")).strip().upper() == "Y" else 0,
+            "t": str(ticket.get("등록시각", "") or "")[:5],
+        }
+        if teams_ahead is not None:
+            snap["a"] = max(0, int(teams_ahead))
+        if perk_short:
+            snap["k"] = perk_short[:18]
+        if mirror_id:
+            snap["m"] = mirror_id
+        raw_bytes = json.dumps(snap, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        b64_tok = base64.urlsafe_b64encode(raw_bytes).decode("ascii").rstrip("=")
+        combined = f"{clean_id}~{b64_tok}"
+        return combined if len(combined) <= 220 else clean_id
+    except Exception:
+        return clean_id
+
 
 def kst_now() -> datetime.datetime:
     return datetime.datetime.now(KST)
@@ -156,11 +253,18 @@ def get_waiting_qr_url(store_name: str, app_cfg: dict | None = None) -> str:
     return f"{BRAND_WAITING_URL}?{urlencode({'store': sname})}"
 
 
-def get_waiting_ticket_url(store_name: str, wait_id: str, app_cfg: dict | None = None) -> str:
+def get_waiting_ticket_url(
+    store_name: str,
+    wait_id: str,
+    app_cfg: dict | None = None,
+    ticket: dict | None = None,
+    teams_ahead: int | None = None,
+) -> str:
     """손님 문자로 보낼 실시간 대기표 확인 URL을 반환합니다."""
     base = get_waiting_qr_url(store_name, app_cfg)
     sep = "&" if "?" in base else "?"
-    return f"{base}{sep}{urlencode({'ticket': wait_id})}"
+    tok = encode_ticket_url_token(wait_id, ticket=ticket, teams_ahead=teams_ahead, app_cfg=app_cfg)
+    return f"{base}{sep}{urlencode({'ticket': tok})}"
 
 
 @st.cache_resource(ttl=1800)
@@ -304,11 +408,12 @@ def compute_ticket_position(df_today: pd.DataFrame, wait_id: str) -> tuple[dict 
     """
     특정 대기ID의 (티켓 dict, 내 앞 대기 팀 수, 현재 전체 활성 팀 수)를 반환합니다.
     """
-    if df_today.empty or not wait_id:
+    clean_id = str(wait_id or "").split("~")[0].strip()
+    if df_today.empty or not clean_id:
         return None, 0, 0
     active_df = df_today[df_today["상태"].isin(ACTIVE_STATUSES)]
     total_active = len(active_df)
-    matched = df_today[df_today["대기ID"] == str(wait_id).strip()]
+    matched = df_today[df_today["대기ID"] == clean_id]
     if matched.empty:
         return None, 0, total_active
     ticket = matched.iloc[-1].to_dict()
@@ -346,6 +451,70 @@ def compute_recent_seating_signal(
     return f"오늘 대기 {seated_cnt}팀 입장 완료 · 자리가 나는 대로 바로 안내해 드립니다"
 
 
+def sync_waiting_public_mirror(db_id: str, app_cfg: dict | None = None, _raw_vals: list | None = None) -> bool:
+    """
+    선택적 초경량 공개 캐시 시트(waiting_public_mirror_id)가 연결된 경우,
+    연락처를 완전히 제거한 당일 비식별 대기 현황만 동기화하여 gviz CDN(0.15초) 조회를 지원합니다.
+    """
+    cfg = app_cfg or {}
+    mirror_id = str(cfg.get("waiting_public_mirror_id", "") or "").strip()
+    if not db_id or not mirror_id or mirror_id == db_id:
+        return False
+    try:
+        tdy = kst_today_str()
+        if _raw_vals is None:
+            _, raw_vals = _fetch_waiting_rows_fast(db_id)
+        else:
+            raw_vals = _raw_vals
+        df_all = _rows_to_df(raw_vals)
+        df_tdy = (
+            df_all[df_all["날짜"] == tdy].sort_values(["대기번호", "_sheet_row"]).reset_index(drop=True)
+            if not df_all.empty
+            else pd.DataFrame(columns=WAITING_HEADERS)
+        )
+        store_title = str(cfg.get("store_title", "분당그릴") or "분당그릴").strip()
+        store_phone = str(cfg.get("store_phone", "031-713-0342") or "031-713-0342").strip()
+        wait_notice = str(cfg.get("waiting_time_notice", "") or DEFAULT_WAIT_TIME_NOTICE).strip()
+        flow_sig = compute_recent_seating_signal(df_tdy, tdy, kst_now())
+
+        out_rows = [[
+            "wait_id", "date", "wait_num", "guest_name", "party_size", "baby_chair",
+            "status", "reg_hm", "call_hm", "done_hm", "perk_short",
+            "store_title", "store_phone", "wait_notice", "flow_signal",
+        ]]
+        for idx, r in df_tdy.iterrows():
+            p_short, _ = parse_waiting_memo(str(r.get("비고", "") or ""))
+            out_rows.append([
+                str(r.get("대기ID", "")).strip(),
+                tdy,
+                str(int(r.get("대기번호", 0) or 0)),
+                mask_guest_name_for_public(str(r.get("성함", "") or "")),
+                str(int(r.get("인원수", 2) or 2)),
+                "Y" if str(r.get("유아의자", "N")).strip().upper() == "Y" else "N",
+                str(r.get("상태", "")).strip(),
+                str(r.get("등록시각", ""))[:5],
+                str(r.get("호출시각", ""))[:5],
+                str(r.get("완료시각", ""))[:5],
+                p_short,
+                store_title if idx == 0 else "",
+                store_phone if idx == 0 else "",
+                wait_notice if idx == 0 else "",
+                flow_sig if idx == 0 else "",
+            ])
+        if len(out_rows) == 1:
+            out_rows.append([
+                "__META__", tdy, "0", "", "0", "N", "META", "", "", "", "",
+                store_title, store_phone, wait_notice, flow_sig,
+            ])
+        mss = get_cached_spreadsheet(mirror_id)
+        mws = mss.get_worksheet(0)
+        mws.clear()
+        mws.update(range_name="A1", values=out_rows, value_input_option="RAW")
+        return True
+    except Exception:
+        return False
+
+
 def register_waiting_entry(
     db_id: str,
     name: str,
@@ -354,10 +523,14 @@ def register_waiting_entry(
     baby_chair: bool = False,
     memo: str = "",
     source: str = "QR",
+    perk_short: str = "",
+    app_cfg: dict | None = None,
 ) -> tuple[dict, bool, int, int]:
     """
     신규 웨이팅을 등록합니다.
     - 같은 연락처로 이미 활성(대기중/호출중) 대기표가 있으면 중복 등록 대신 기존 대기표를 반환합니다.
+    - 접수 시점에 '웨이팅 감사 서비스'가 켜져 있으면 '[약속:...]'을 해당 행에 스냅샷 기록하여
+      이후 서비스를 OFF 하더라도 이미 약속된 손님을 놓치지 않도록 보장합니다.
     반환: (ticket_dict, is_existing, teams_ahead, total_active)
     """
     now_dt = kst_now()
@@ -366,9 +539,21 @@ def register_waiting_entry(
     digits, formatted_phone = normalize_phone(phone)
     clean_name = str(name or "").strip()[:20]
     clean_party = max(1, min(30, int(party_size or 1)))
-    clean_memo = str(memo or "").strip()[:80]
-    if source == "수기" and "[현장]" not in clean_memo:
-        clean_memo = f"[현장] {clean_memo}".strip()
+
+    eff_perk = str(perk_short or "").strip()
+    if not eff_perk and app_cfg:
+        _, eff_perk, _ = resolve_waiting_perk(app_cfg)
+    eff_perk = eff_perk.replace("[", "").replace("]", "").strip()[:18]
+
+    raw_note = _PERK_TAG_RE.sub("", str(memo or "")).strip()[:60]
+    memo_parts = []
+    if source == "수기" and "[현장]" not in raw_note:
+        memo_parts.append("[현장]")
+    if eff_perk:
+        memo_parts.append(f"[약속:{eff_perk}]")
+    if raw_note:
+        memo_parts.append(raw_note)
+    clean_memo = " ".join(memo_parts).strip()[:80]
 
     ss, raw_vals = _fetch_waiting_rows_fast(db_id)
     ws = _ensure_waiting_ws(ss)
@@ -408,6 +593,8 @@ def register_waiting_entry(
     ]
     ws.append_row(row_vals, value_input_option="RAW")
     load_waiting_today.clear()
+    if app_cfg and str(app_cfg.get("waiting_public_mirror_id", "") or "").strip():
+        sync_waiting_public_mirror(db_id, app_cfg=app_cfg, _raw_vals=(raw_vals + [row_vals]))
 
     active_before = int(df_today["상태"].isin(ACTIVE_STATUSES).sum()) if not df_today.empty else 0
     ticket = {col: row_vals[i] for i, col in enumerate(WAITING_HEADERS)}
@@ -419,9 +606,11 @@ def update_waiting_status(
     wait_id: str,
     new_status: str,
     sms_note: str = "",
+    app_cfg: dict | None = None,
 ) -> dict | None:
     """대기ID로 정확한 시트 행을 찾아 상태·시각·문자상태를 갱신합니다."""
-    if not db_id or not wait_id:
+    clean_id = str(wait_id or "").split("~")[0].strip()
+    if not db_id or not clean_id:
         return None
     now_hms = kst_now().strftime("%H:%M:%S")
     ss, raw_vals = _fetch_waiting_rows_fast(db_id)
@@ -431,7 +620,7 @@ def update_waiting_status(
     target_row = None
     for idx, row in enumerate(raw_vals[1:], start=2):
         rid = str(row[0]).strip() if len(row) > 0 else ""
-        if rid == str(wait_id).strip():
+        if rid == clean_id:
             target_row_num = idx
             padded = list(row[: len(WAITING_HEADERS)]) + [""] * max(0, len(WAITING_HEADERS) - len(row))
             target_row = {col: str(padded[i]).strip() for i, col in enumerate(WAITING_HEADERS)}
@@ -454,6 +643,8 @@ def update_waiting_status(
     ws.batch_update(updates, value_input_option="RAW")
     target_row["상태"] = new_status
     load_waiting_today.clear()
+    if app_cfg and str(app_cfg.get("waiting_public_mirror_id", "") or "").strip():
+        sync_waiting_public_mirror(db_id, app_cfg=app_cfg)
     return target_row
 
 
@@ -484,7 +675,13 @@ def enqueue_waiting_sms(
     party = int(ticket.get("인원수", 1) or 1)
     baby = str(ticket.get("유아의자", "N")).strip().upper() == "Y"
     memo = str(ticket.get("비고", "") or "").strip()
-    wait_id_str = str(ticket.get("대기ID", "")).strip()
+    wait_id_str = str(ticket.get("대기ID", "")).split("~")[0].strip()
+    wait_id_url_tok = encode_ticket_url_token(
+        wait_id_str,
+        ticket=ticket,
+        teams_ahead=teams_ahead,
+        app_cfg=app_cfg,
+    )
     ahead_txt = "바로 다음 순서" if teams_ahead == 0 else f"앞 대기 {teams_ahead}팀"
 
     if event_type == "registered":
@@ -501,7 +698,7 @@ def enqueue_waiting_sms(
             "#{guest_name}": name_with_nim,
             "#{party_size}": str(party),
             "#{ahead_txt}": ahead_txt,
-            "#{wait_id}": wait_id_str,
+            "#{wait_id}": wait_id_url_tok,
         }
         tpl_key = "solapi_tpl_wait_reg"
     elif event_type == "recalled":

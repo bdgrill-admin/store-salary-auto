@@ -21,18 +21,79 @@ function doPost(e) {
     var action = String(data.action || "").trim();
 
     if (action === "upload_pdf") {
+      var authPdf = verifyWebhookSecret_(data);
+      if (!authPdf.ok) return jsonResponse_(authPdf);
       return jsonResponse_(handleUploadPdf_(data));
     }
     if (action === "send_email") {
+      var authMail = verifyWebhookSecret_(data);
+      if (!authMail.ok) return jsonResponse_(authMail);
       return jsonResponse_(handleSendEmail_(data));
     }
     if (action === "payment_alert") {
       return jsonResponse_(handlePaymentAlert_(data));
     }
+    if (action === "init_waiting_mirror") {
+      var authMirror = verifyWebhookSecret_(data);
+      if (!authMirror.ok) return jsonResponse_(authMirror);
+      return jsonResponse_(handleInitWaitingMirror_(data));
+    }
     return jsonResponse_({ ok: false, error: "지원하지 않는 action입니다: " + action });
   } catch (err) {
     return jsonResponse_({ ok: false, error: String(err) });
   }
+}
+
+function verifyWebhookSecret_(data) {
+  var dbId = String((data && data.dbId) || DEFAULT_DB_ID).trim() || DEFAULT_DB_ID;
+  var ss = SpreadsheetApp.openById(dbId);
+  var cfg = loadStoreConfigMap_(ss);
+  var expectedSecret = String(cfg.payment_webhook_secret || "").trim();
+  var providedSecret = String((data && data.secretKey) || "").trim();
+  if (expectedSecret && providedSecret !== expectedSecret) {
+    return { ok: false, error: "웹훅 보안키(secretKey)가 일치하지 않습니다." };
+  }
+  return { ok: true, ss: ss, cfg: cfg };
+}
+
+function handleInitWaitingMirror_(data) {
+  var dbId = String(data.dbId || DEFAULT_DB_ID).trim() || DEFAULT_DB_ID;
+  var saEmail = String(data.serviceAccountEmail || "").trim();
+  var ss = SpreadsheetApp.openById(dbId);
+  var cfg = loadStoreConfigMap_(ss);
+  var existingId = String(cfg.waiting_public_mirror_id || "").trim();
+  if (existingId && existingId !== dbId) {
+    try {
+      var exSs = SpreadsheetApp.openById(existingId);
+      return { ok: true, mirrorId: existingId, url: exSs.getUrl(), reused: true };
+    } catch (ignoreErr) {}
+  }
+
+  var mirrorSs = SpreadsheetApp.create("분당그릴_실시간대기표_공개캐시");
+  var mirrorId = mirrorSs.getId();
+  var file = DriveApp.getFileById(mirrorId);
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  if (saEmail) {
+    mirrorSs.addEditor(saEmail);
+  }
+
+  var cfgWs = ss.getSheetByName("환경설정");
+  if (cfgWs) {
+    var rows = cfgWs.getDataRange().getValues();
+    var nowStr = Utilities.formatDate(new Date(), "Asia/Seoul", "yyyy-MM-dd HH:mm:ss");
+    var updated = false;
+    for (var i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || "").trim() === "waiting_public_mirror_id") {
+        cfgWs.getRange(i + 1, 2, 1, 2).setValues([[mirrorId, nowStr]]);
+        updated = true;
+        break;
+      }
+    }
+    if (!updated) {
+      cfgWs.appendRow(["waiting_public_mirror_id", mirrorId, nowStr]);
+    }
+  }
+  return { ok: true, mirrorId: mirrorId, url: mirrorSs.getUrl(), reused: false };
 }
 
 function doGet() {
