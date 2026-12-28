@@ -1053,26 +1053,44 @@ df_part, df_reg, staff_phone_map, staff_docs_map, all_contracts = load_staff_pag
     db_id, cache_ver=get_db_cache_version(db_id)
 )
 
-contract_status_by_name: dict[str, str] = {}
-for _c in all_contracts:
+contracts_by_name: dict[str, list[dict]] = {}
+for _c in reversed(all_contracts):
     _cnm = str(_c.get("직원명", "")).strip()
-    if not _cnm:
-        continue
-    if _c.get("상태") == "서명완료":
+    if _cnm:
+        contracts_by_name.setdefault(_cnm, []).append(_c)
+
+contract_status_by_name: dict[str, str] = {}
+for _cnm, _clist in contracts_by_name.items():
+    # 가장 최근 발급된 계약서가 서명대기(신규 또는 재계약)이면 'wait', 서명완료이면 'done'
+    if _clist[0].get("상태") == "서명완료":
         contract_status_by_name[_cnm] = "done"
-    elif _cnm not in contract_status_by_name:
+    else:
         contract_status_by_name[_cnm] = "wait"
 
+roster_known_names: set[str] = set()
 for _df_ref in (df_part, df_reg):
     if not _df_ref.empty:
         _resolved_phs = []
         for _, _rr in _df_ref.iterrows():
             _nm = str(_rr.get("이름", "")).strip()
             _act = str(_rr.get("실근무자", "")).strip()
+            if _nm:
+                roster_known_names.add(_nm)
+            if _act:
+                roster_known_names.add(_act)
             _cur_p = str(_rr.get("연락처", "")).strip()
             _ph = resolve_staff_phone(_act or _nm, _cur_p, staff_phone_map) or resolve_staff_phone(_nm, "", staff_phone_map)
             _resolved_phs.append(_ph)
         _df_ref["연락처"] = _resolved_phs
+
+# 명부 등록 전 '+ 직접 입력'으로 계약서 카톡만 먼저 발송한 예비 입사자(서명 대기 중) 추출
+unregistered_pending_contracts: list[dict] = [
+    _c
+    for _c in reversed(all_contracts)
+    if _c.get("상태") != "서명완료"
+    and str(_c.get("직원명", "")).strip()
+    and str(_c.get("직원명", "")).strip() not in roster_known_names
+]
 
 
 # ==============================================================================
@@ -1355,7 +1373,21 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
     sub_key = f"_staff_dlg_submode_{selected_store}_{kind}_{sheet_r}"
     sub_mode = st.session_state.get(sub_key, "edit")
 
-    con_st = contract_status_by_name.get(old_name) or contract_status_by_name.get(act_name) or ""
+    emp_contracts: list[dict] = []
+    _seen_cids: set[str] = set()
+    for _nm_k in (act_name, old_name):
+        if _nm_k and _nm_k in contracts_by_name:
+            for _ci in contracts_by_name[_nm_k]:
+                _cid_k = str(_ci.get("계약ID", ""))
+                if _cid_k not in _seen_cids:
+                    _seen_cids.add(_cid_k)
+                    emp_contracts.append(_ci)
+    emp_contracts.sort(key=lambda x: (str(x.get("생성일시", "")), str(x.get("계약ID", ""))), reverse=True)
+    latest_con = emp_contracts[0] if emp_contracts else None
+    latest_signed_con = next((c for c in emp_contracts if c.get("상태") == "서명완료"), None)
+    latest_wait_con = next((c for c in emp_contracts if c.get("상태") != "서명완료"), None)
+
+    con_st = "wait" if (latest_con and latest_con.get("상태") != "서명완료") else ("done" if latest_signed_con else "")
     con_lbl = "✓ 근로계약 체결완료" if con_st == "done" else ("⏳ 근로계약 서명대기" if con_st == "wait" else "근로계약서 미발급")
     doc_prog = summarize_doc_progress_for_staff(
         staff_docs_map,
@@ -1371,9 +1403,53 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
         + f" &nbsp;·&nbsp; 서류 **{doc_prog['done_cnt']}/{doc_prog['total_cnt']} 완료**{req_pill_txt}"
     )
 
-    # ---- 📋 서류별 요청 · 제출 진행상황 상태판 (미제출 ➔ 📤 요청중 ➔ ✅ 제출완료 + 원본 링크) ----
+    # ---- 📋 근로계약서 + 필수서류 통합 진행상황 상태판 ----
     prog_cards_html = []
     drive_links_for_btns: list[tuple[str, str]] = []
+
+    if latest_con and latest_con.get("상태") != "서명완료":
+        c_pay_s = f"{latest_con.get('임금구분', '시급')} {clean_int(latest_con.get('금액', 0)):,}원"
+        c_dt_s = str(latest_con.get("생성일시", ""))[5:16] or str(latest_con.get("근로개시일", ""))
+        prog_cards_html.append(
+            f'<div style="flex:1 1 175px; background:#FFFBEB; border:1px solid #F59E0B; border-radius:9px; padding:0.48rem 0.68rem;">'
+            f'<div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">'
+            f'<span style="font-size:0.8rem; font-weight:800; color:#0F172A;">근로계약서</span>'
+            f'<span style="font-size:0.73rem; font-weight:800; color:#92400E;">⏳ 서명대기</span>'
+            f'</div>'
+            f'<div style="font-size:0.71rem; color:#475569; margin-top:2px; line-height:1.3;">{html.escape(c_pay_s)} · {html.escape(c_dt_s)} 발송됨</div>'
+            f'</div>'
+        )
+    elif latest_signed_con:
+        s_dt_s = str(latest_signed_con.get("서명일시", ""))[:10] or str(latest_signed_con.get("근로개시일", ""))
+        c_pay_s = f"{latest_signed_con.get('임금구분', '시급')} {clean_int(latest_signed_con.get('금액', 0)):,}원"
+        extra_tags = []
+        if str(latest_signed_con.get("비밀유지서약", "")).upper() == "Y":
+            extra_tags.append("비밀유지")
+        if str(latest_signed_con.get("연소근로자여부", "")).upper() == "Y":
+            extra_tags.append("친권자동의")
+        tag_tail = f" ({'·'.join(extra_tags)})" if extra_tags else ""
+        prog_cards_html.append(
+            f'<div style="flex:1 1 175px; background:#ECFDF5; border:1px solid #6EE7B7; border-radius:9px; padding:0.48rem 0.68rem;">'
+            f'<div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">'
+            f'<span style="font-size:0.8rem; font-weight:800; color:#0F172A;">근로계약서</span>'
+            f'<span style="font-size:0.73rem; font-weight:800; color:#065F46;">✅ 체결완료 ({html.escape(s_dt_s)})</span>'
+            f'</div>'
+            f'<div style="font-size:0.71rem; color:#475569; margin-top:2px; line-height:1.3;">{html.escape(c_pay_s)}{html.escape(tag_tail)}</div>'
+            f'</div>'
+        )
+        if str(latest_signed_con.get("드라이브PDF링크", "")).strip():
+            drive_links_for_btns.append(("근로계약서 PDF", str(latest_signed_con["드라이브PDF링크"]).strip()))
+    else:
+        prog_cards_html.append(
+            f'<div style="flex:1 1 175px; background:#F8FAFC; border:1px solid #CBD5E1; border-radius:9px; padding:0.48rem 0.68rem;">'
+            f'<div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">'
+            f'<span style="font-size:0.8rem; font-weight:800; color:#0F172A;">근로계약서</span>'
+            f'<span style="font-size:0.73rem; font-weight:800; color:#64748B;">⚪ 미발급</span>'
+            f'</div>'
+            f'<div style="font-size:0.71rem; color:#475569; margin-top:2px; line-height:1.3;">하단 [💬 계약서 발급·발송]으로 즉시 발급</div>'
+            f'</div>'
+        )
+
     for p_item in doc_prog["items"]:
         p_st = p_item["state"]
         if p_st == "done":
@@ -1401,11 +1477,41 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
         f'<div style="display:flex; flex-wrap:wrap; gap:7px; margin:4px 0 8px 0;">{"".join(prog_cards_html)}</div>',
         unsafe_allow_html=True,
     )
-    if drive_links_for_btns:
-        doc_cols = st.columns(min(4, max(1, len(drive_links_for_btns))))
+
+    # 서명대기 계약서가 있는 경우 팝업 상단에서 바로 재발송 · 대기 취소 처리 지원
+    if latest_wait_con:
+        w_cid = str(latest_wait_con.get("계약ID", "")).strip()
+        w_url = build_brand_contract_url(w_cid, selected_store)
+        wc1, wc2, wc3 = st.columns([2.2, 1.0, 0.8], vertical_alignment="center")
+        with wc1:
+            st.caption(f"⏳ 서명 대기 링크: `{w_url}`")
+        with wc2:
+            if st.button("💬 서명링크 카톡 재발송", width="stretch", key=f"m_wcon_res_{kind}_{sheet_r}_{w_cid}"):
+                st.session_state.pop(sub_key, None)
+                st.session_state["_pending_resend_contract"] = latest_wait_con
+                st.rerun()
+        with wc3:
+            if st.button("대기 취소", width="stretch", key=f"m_wcon_del_{kind}_{sheet_r}_{w_cid}"):
+                if delete_contract_by_id(st.secrets, w_cid, db_id=db_id):
+                    _clear_all_staff_caches()
+                    st.session_state["staff_saved_banner"] = f"🗑️ [{old_name}] 님의 서명대기 계약서를 취소했습니다."
+                    st.rerun()
+
+    # 원본 PDF / 제출서류 열기 버튼 + 체결된 계약서 사본 카톡 재발송 버튼 한 줄 배치
+    extra_copy_btn = 1 if latest_signed_con else 0
+    total_top_btns = len(drive_links_for_btns) + extra_copy_btn
+    if total_top_btns > 0:
+        doc_cols = st.columns(min(5, total_top_btns))
         for d_idx, (d_tp, d_url) in enumerate(drive_links_for_btns):
             with doc_cols[d_idx % len(doc_cols)]:
-                st.link_button(f"📄 {d_tp} 원본 열기", d_url, width="stretch")
+                lbl_btn = f"📄 {d_tp}" if "PDF" in d_tp else f"📄 {d_tp} 원본"
+                st.link_button(lbl_btn, d_url, width="stretch")
+        if latest_signed_con:
+            with doc_cols[len(drive_links_for_btns) % len(doc_cols)]:
+                if st.button("💬 계약서 사본 카톡", width="stretch", key=f"m_scon_copy_{kind}_{sheet_r}"):
+                    st.session_state.pop(sub_key, None)
+                    st.session_state["_pending_resend_contract"] = latest_signed_con
+                    st.rerun()
 
     # ---- [4순위 연동 · 지연 로딩] 토글 클릭 시에만 급여히스토리 시트 조회 (팝업 오픈 속도 0.08초 유지) ----
     if st.toggle(
@@ -1508,12 +1614,21 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
         for _k_ev in {old_name, act_name}:
             if _k_ev and _k_ev in staff_docs_map:
                 emp_doc_events.extend(staff_docs_map[_k_ev])
+        for _c_ev in emp_contracts:
+            _c_done = _c_ev.get("상태") == "서명완료"
+            emp_doc_events.append({
+                "제출일시": str(_c_ev.get("서명일시") if _c_done else _c_ev.get("생성일시") or ""),
+                "서류종류": "전자 근로계약서",
+                "드라이브링크": str(_c_ev.get("드라이브PDF링크", "")).strip() if _c_done else "",
+                "제출경로": "전자서명 완료" if _c_done else "서명요청 발송",
+                "메모": f"{_c_ev.get('임금구분', '')} {clean_int(_c_ev.get('금액', 0)):,}원",
+            })
         emp_doc_events.sort(key=lambda x: x.get("제출일시", ""), reverse=True)
         if emp_doc_events:
-            with st.expander(f"🕒 최근 서류 요청 · 제출 이력 ({len(emp_doc_events)}건)", expanded=False):
-                for ev in emp_doc_events[:12]:
+            with st.expander(f"🕒 최근 계약 · 서류 요청 및 제출 이력 ({len(emp_doc_events)}건)", expanded=False):
+                for ev in emp_doc_events[:15]:
                     is_up = bool(str(ev.get("드라이브링크", "")).strip())
-                    st_tag = "✅ 제출완료" if is_up else "📤 카톡요청"
+                    st_tag = "✅ 완료" if is_up else "📤 요청/대기"
                     ts_s = str(ev.get("제출일시", ""))[:16]
                     dt_s = str(ev.get("서류종류", ""))
                     src_s = str(ev.get("제출경로", ""))
@@ -1729,12 +1844,11 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
             e_bank = er2.selectbox("은행명", options=bank_opts, index=bank_idx)
             e_acct = er3.text_input("계좌번호", value=clean_account_digits(row_data.get("계좌번호", "")), placeholder="하이픈(-) 없이 숫자만 입력")
 
-        ec1, ec2, ec3, ec4, ec5 = st.columns([1.1, 1.05, 0.95, 1.05, 0.8])
+        ec1, ec2, ec3, ec4 = st.columns([1.15, 1.1, 1.0, 1.25])
         e_ssn = ec1.text_input("주민등록번호", value=str(row_data.get("주민번호", "")), placeholder="숫자 13자리만 입력")
         e_phone = ec2.text_input("연락처 (카톡용)", value=str(row_data.get("연락처", "")), placeholder="숫자만 입력 (예: 01012345678)")
         e_health = ec3.text_input("보건증 만료일", value=str(row_data.get("보건증만료일", "")), placeholder="숫자 8자리 (예: 20271118)")
         e_email = ec4.text_input("이메일 (선택)", value=str(row_data.get("이메일", "")))
-        e_tg = ec5.text_input("텔레그램 ID", value=str(row_data.get("텔레그램ID", "")))
         e_memo = st.text_input("메모 (직책 / 선호시간 / 특이사항)", value=old_memo)
 
         fb1, fb2 = st.columns([2.4, 1.0])
@@ -1751,6 +1865,7 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
             return
         fmt_ph = normalize_staff_phone(e_phone)[1] if e_phone.strip() else ""
         clean_e_acct = clean_account_digits(e_acct)
+        preserved_tg = str(row_data.get("텔레그램ID", "")).strip()
         if is_reg_edit:
             calc_v = max(0, int(e_cpay) - int(e_tax))
             upd_dict = {
@@ -1760,7 +1875,7 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
                 "계약급여": str(int(e_cpay)) if int(e_cpay) > 0 else "",
                 "제세금": str(int(e_tax)), "계산급여": str(calc_v) if calc_v > 0 else "",
                 "상태": e_status, "메모": e_memo.strip(), "이메일": e_email.strip(),
-                "텔레그램ID": e_tg.strip(), "보건증만료일": format_iso_date8(e_health), "연락처": fmt_ph,
+                "텔레그램ID": preserved_tg, "보건증만료일": format_iso_date8(e_health), "연락처": fmt_ph,
             }
             update_single_staff_row(db_id, "정규직", REG_COLS, sheet_r, upd_dict, expected_name=old_name, expected_join_date=old_join, expected_status=cur_status)
             st.session_state["staff_saved_banner"] = f"✅ [정규직] **{e_name.strip()}** 님 정보가 저장되었습니다. (계산급여: {calc_v:,}원)"
@@ -1771,7 +1886,7 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
                 "주민번호": format_kr_rrn(e_ssn), "은행명": normalize_bank_name(e_bank), "계좌번호": clean_e_acct,
                 "시급": str(int(e_wage)) if int(e_wage) > 0 else "",
                 "상태": e_status, "메모": e_memo.strip(), "이메일": e_email.strip(),
-                "텔레그램ID": e_tg.strip(), "보건증만료일": format_iso_date8(e_health), "연락처": fmt_ph,
+                "텔레그램ID": preserved_tg, "보건증만료일": format_iso_date8(e_health), "연락처": fmt_ph,
             }
             update_single_staff_row(db_id, "파트타임", PART_COLS, sheet_r, upd_dict, expected_name=old_name, expected_join_date=old_join, expected_status=cur_status)
             notify_single_part_wage_change(e_name.strip(), old_wage, int(e_wage), app_cfg, selected_store)
@@ -1785,7 +1900,8 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
     st.divider()
     sa1, sa2, sa3, sa4 = st.columns([1.25, 1.2, 1.05, 0.85])
     with sa1:
-        if st.button("💬 계약서 카톡 발송", disabled=(cur_status == "퇴사"), width="stretch", key=f"m_go_con_{kind}_{sheet_r}"):
+        con_btn_lbl = "💬 새 계약서 재발급" if latest_signed_con else "💬 계약서 발급·발송"
+        if st.button(con_btn_lbl, disabled=(cur_status == "퇴사"), width="stretch", key=f"m_go_con_{kind}_{sheet_r}"):
             st.session_state.pop(sub_key, None)
             st.session_state["_pending_open_contract"] = {"kind": kind, "row": row_data}
             st.rerun()
@@ -2059,7 +2175,7 @@ def _open_contract_resend_dialog(contract_item: dict):
 # 한 번의 스크립트 실행에서 오직 하나의 @st.dialog만 열리도록 보장하는 플래그
 _dialog_opened = False
 
-# 직원 상세 팝업에서 '[💬 근로계약서 발급 · 카톡 발송]' 클릭 시 모달 전환 처리
+# 직원 상세 팝업에서 '[💬 계약서 발급·발송]' 또는 '[💬 사본/서명링크 재발송]' 클릭 시 모달 전환 처리
 _pending_con = st.session_state.pop("_pending_open_contract", None)
 if isinstance(_pending_con, dict) and not _dialog_opened:
     _dialog_opened = True
@@ -2067,6 +2183,11 @@ if isinstance(_pending_con, dict) and not _dialog_opened:
         preselected_kind=str(_pending_con.get("kind") or ""),
         preselected_row=_pending_con.get("row"),
     )
+
+_pending_res_con = st.session_state.pop("_pending_resend_contract", None)
+if isinstance(_pending_res_con, dict) and not _dialog_opened:
+    _dialog_opened = True
+    _open_contract_resend_dialog(_pending_res_con)
 
 
 # ==============================================================================
@@ -2166,6 +2287,34 @@ with st.container(border=True):
             if st.button(f"🏥 보건증 요청 ({len(health_alert_targets)})", width="stretch", key=f"btn_hlth_kakao_{selected_store}") and not _dialog_opened:
                 _dialog_opened = True
                 _open_health_notify_dialog(health_alert_targets)
+
+# 명부 등록 전 '+ 직접 입력'으로 계약서 카톡만 먼저 발송한 예비 입사자가 있을 때만 1줄 대기 바 노출 (평소 0명일 때는 완전 숨김)
+if unregistered_pending_contracts:
+    with st.container(border=True):
+        st.caption(f"⏳ **서명 대기 중인 신규 입사자 ({len(unregistered_pending_contracts)}명)** — 직원이 카톡 링크에서 서명을 완료하면 아래 명부에 자동 등록됩니다.")
+        for _upc in unregistered_pending_contracts:
+            _ucid = str(_upc.get("계약ID", "")).strip()
+            _unm = str(_upc.get("직원명", "")).strip()
+            _uph = resolve_staff_phone(_unm, str(_upc.get("연락처", "")), staff_phone_map)
+            _uurl = build_contract_sign_url(_ucid, selected_store)
+            uc1, uc2, uc3, uc4 = st.columns([2.2, 2.0, 0.95, 0.75], vertical_alignment="center")
+            with uc1:
+                st.markdown(
+                    f"**{_unm}** · {_upc.get('임금구분')} {clean_int(_upc.get('금액', 0)):,}원 · 개시일 {_upc.get('근로개시일')}"
+                    + (f" · 📞 `{_uph}`" if _uph else "")
+                )
+            with uc2:
+                st.code(_uurl, language="text")
+            with uc3:
+                if st.button("💬 카톡 재발송", type="primary", width="stretch", key=f"upc_res_{selected_store}_{_ucid}") and not _dialog_opened:
+                    _dialog_opened = True
+                    _open_contract_resend_dialog(_upc)
+            with uc4:
+                if st.button("대기 취소", width="stretch", key=f"upc_del_{selected_store}_{_ucid}"):
+                    if delete_contract_by_id(st.secrets, _ucid, db_id=db_id):
+                        _clear_all_staff_caches()
+                        st.toast(f"[{_unm}] 님의 서명대기 계약서를 취소했습니다.")
+                        st.rerun()
 
 
 def _filter_staff_df(df_in: pd.DataFrame) -> pd.DataFrame:
@@ -2301,73 +2450,3 @@ else:
             _dialog_opened = True
             st.session_state.pop(f"_staff_dlg_submode_{selected_store}_정규직_{target_sr}", None)
             _open_manage_staff_dialog("정규직", matched_r.iloc[0].to_dict())
-
-
-# ==============================================================================
-# 3. 전자 근로계약서 발급 및 서명 현황
-# ==============================================================================
-st.divider()
-con_h1, con_h2 = st.columns([3.3, 1.0], vertical_alignment="center")
-with con_h1:
-    render_section_banner(
-        f"3. [{selected_store}] 전자 근로계약서 발급 및 서명 현황",
-        badge="카톡 원클릭 발송 · 드라이브 보관",
-        subtitle="신규 입사자도 명부 등록 전 [이름+휴대폰+시급]만으로 바로 카톡 서명 요청이 가능합니다",
-        accent="emerald",
-    )
-with con_h2:
-    if st.button("➕ 새 근로계약서 발급 · 발송", type="primary", width="stretch", key=f"btn_sec3_new_con_{selected_store}") and not _dialog_opened:
-        _dialog_opened = True
-        _open_issue_contract_dialog()
-
-if not all_contracts:
-    st.info("아직 발급된 전자 근로계약서가 없습니다.")
-else:
-    for item in reversed(all_contracts[-20:]):
-        cid_val = item.get("계약ID", "")
-        emp_nm = item.get("직원명", "")
-        is_done = item.get("상태") == "서명완료"
-        status_badge = "✓ 서명완료" if is_done else "· 서명대기"
-        nda_badge = " · 비밀유지서약" if str(item.get("비밀유지서약", "")).upper() == "Y" else ""
-        minor_badge = " · 친권자동의" if str(item.get("연소근로자여부", "")).upper() == "Y" else ""
-        link_url = build_contract_sign_url(cid_val, selected_store)
-        item_ph = resolve_staff_phone(emp_nm, str(item.get("연락처", "")), staff_phone_map)
-
-        with st.container(border=True):
-            r1, r2, r3 = st.columns([2.7, 2.2, 2.3], vertical_alignment="center")
-            with r1:
-                st.markdown(f"**{emp_nm}** · {status_badge}{nda_badge}{minor_badge} ({item.get('계약유형')})")
-                st.caption(
-                    f"입사일: {item.get('근로개시일')} | {item.get('임금구분')} {clean_int(item.get('금액', 0)):,}원"
-                    + (f" | 📞 {item_ph}" if item_ph else "")
-                )
-            with r2:
-                if is_done:
-                    st.caption(f"서명일시: {item.get('서명일시')}")
-                    st.caption(f"연락처: {item.get('연락처') or item_ph} / 보건증제출: {item.get('보건증제출일')}")
-                else:
-                    st.code(link_url, language="text")
-            with r3:
-                if is_done:
-                    d_col1, d_col2 = st.columns(2)
-                    with d_col1:
-                        if item.get("드라이브PDF링크"):
-                            st.link_button("PDF 열기", item.get("드라이브PDF링크"), width="stretch")
-                    with d_col2:
-                        if st.button("💬 사본 카톡", key=f"res_done_k_{selected_store}_{cid_val}", width="stretch") and not _dialog_opened:
-                            _dialog_opened = True
-                            _open_contract_resend_dialog(item)
-                else:
-                    b_col1, b_col2 = st.columns(2)
-                    with b_col1:
-                        if st.button("💬 카톡 발송", type="primary", key=f"resend_{selected_store}_{cid_val}", width="stretch") and not _dialog_opened:
-                            _dialog_opened = True
-                            _open_contract_resend_dialog(item)
-                    with b_col2:
-                        if st.button("대기 삭제", key=f"del_c_{selected_store}_{cid_val}", width="stretch"):
-                            if delete_contract_by_id(st.secrets, cid_val, db_id=db_id):
-                                _clear_all_staff_caches()
-                                st.toast(f"[{emp_nm}] 님의 서명대기 계약서를 삭제했습니다.")
-                                st.rerun()
-                            else:
-                                st.error("삭제 대상을 찾지 못했습니다.")

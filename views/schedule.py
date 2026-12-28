@@ -638,14 +638,8 @@ with tab_plan:
                     if st.button("닫기", width="stretch", key=f"dlg_sconf_close_{week_str}"):
                         st.rerun()
 
-            sb_c1, sb_c2 = st.columns(2)
-            with sb_c1:
-                if st.button("💬 개인별 확정 근무표 카톡 발송", type="primary", width="stretch", key=f"btn_kakao_conf_sched_{selected_store}_{week_str}"):
-                    _open_sched_conf_dialog()
-            with sb_c2:
-                if st.button("텔레그램으로 확정 스케줄 발송", width="stretch", key=f"btn_tg_sched_{selected_store}_{week_str}"):
-                    dispatch_telegram_alert(app_cfg, "tg_target_reg_change", kakao_text, default_target="모두")
-                    st.toast("텔레그램으로 확정 주간 스케줄을 발송했습니다.")
+            if st.button("💬 개인별 확정 근무표 카톡 발송", type="primary", width="stretch", key=f"btn_kakao_conf_sched_{selected_store}_{week_str}"):
+                _open_sched_conf_dialog()
     with sh_right:
         with st.container(border=True):
             st.markdown("**모바일용 주간 시간표 이미지 (PNG)**")

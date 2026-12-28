@@ -2103,6 +2103,7 @@ with tab_calc:
                     "변동급여": st.column_config.NumberColumn("변동급여 (+/-)", format="%,d", step=1),
                     "변동급여사유": st.column_config.TextColumn("변동급여사유"),
                     "입금급여": st.column_config.NumberColumn("입금급여 (실이체액)", format="%,d", disabled=True),
+                    "텔레그램ID": None,
                 },
             )
 
@@ -2347,6 +2348,7 @@ with tab_calc:
                 "기타급여": st.column_config.NumberColumn("기타급여", format="%,d", step=1),
                 "최종급여": st.column_config.NumberColumn("최종급여", format="%,d", step=1),
                 "기타급여사유": st.column_config.TextColumn("기타급여사유"),
+                "텔레그램ID": None,
             },
         )
 
@@ -2853,7 +2855,7 @@ with tab_calc:
                         unsafe_allow_html=True,
                     )
                 send_to_staff = st.checkbox(
-                    "직원 개별 급여명세서 동시 발송 (카카오 알림톡 · 이메일 · 텔레그램)",
+                    "직원 개별 급여명세서 동시 발송 (카카오 알림톡 · 문자 · 이메일)",
                     value=default_auto_slip,
                 )
                 if warnings:
@@ -2984,9 +2986,8 @@ with tab_calc:
                                     continue
                                 emp_name = str(r.get("이름", "")).strip()
                                 emp_email = str(r.get("이메일", "")).strip()
-                                emp_tg = str(r.get("텔레그램ID", "")).strip()
                                 emp_phone = resolve_staff_phone(emp_name, str(r.get("연락처", "")), staff_pmap)
-                                if not emp_phone and not emp_email and not emp_tg:
+                                if not emp_phone and not emp_email:
                                     continue
 
                                 fields = _extract_payslip_notify_fields(selected_store, r, is_part, start_dt, end_dt)
@@ -3013,10 +3014,6 @@ with tab_calc:
                                         channels.append("이메일")
                                     except Exception as mail_err:
                                         channels.append(f"이메일실패({mail_err})")
-
-                                if emp_tg:
-                                    ok = send_telegram_to_chat(bot_token, emp_tg, slip_text)
-                                    channels.append("텔레그램" if ok else "텔레그램실패")
 
                                 per_emp_channels.append((emp_name, channels, queued_kakao))
 
