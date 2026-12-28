@@ -1,7 +1,7 @@
 """
 ================================================================================
 [파일명] views/staff.py
-[역할] 관리자/매니저 전용 '직원 명부 CRUD(조회·팝업등록·선택수정·퇴사/안전삭제) · 보건증 · 전자 근로계약서' 페이지
+[역할] 관리자/매니저 전용 '직원 명부(1클릭 모던 테이블 · 팝업 등록/관리) · 보건증 · 전자 근로계약서' 페이지
 ================================================================================
 """
 
@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import datetime
 import re
-import requests
 import pandas as pd
 import streamlit as st
 
@@ -31,7 +30,6 @@ from staff_alimtalk_utils import (
 )
 from store_registry import (
     bump_db_cache_version,
-    col_index_to_letter,
     dispatch_telegram_alert,
     get_cached_spreadsheet,
     get_db_cache_version,
@@ -67,38 +65,426 @@ BANK_ALIAS_MAP = {
 }
 
 apply_base_theme(max_width=1360)
-st.markdown(
-    """
-    <style>
-    .crud-sel-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        background: #EFF6FF;
-        border: 1px solid #93C5FD;
-        color: #1E3A8A;
-        font-size: 0.82rem;
-        font-weight: 800;
-        padding: 4px 11px;
-        border-radius: 999px;
-    }
-    .crud-hint-pill {
-        display: inline-flex;
-        align-items: center;
-        background: #F8FAFC;
-        border: 1px solid #E2E8F0;
-        color: #64748B;
-        font-size: 0.8rem;
-        font-weight: 600;
-        padding: 4px 11px;
-        border-radius: 999px;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
 
 
+# ==============================================================================
+# 1클릭 인터랙티브 직원 명부 CCv2 컴포넌트 (체크박스·중복 툴바 없는 모던 HR 테이블)
+# ==============================================================================
+_ROSTER_HTML = """
+<div id="sr-root" class="sr-wrap"></div>
+"""
+
+_ROSTER_CSS = """
+:host {
+  display: block;
+  width: 100%;
+  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+}
+* { box-sizing: border-box; }
+.sr-wrap {
+  width: 100%;
+  overflow-x: auto;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 10px;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+}
+table.sr-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  color: #0F172A;
+}
+table.sr-tbl thead th {
+  background: #F8FAFC;
+  color: #475569;
+  font-size: 0.77rem;
+  font-weight: 800;
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1.5px solid #E2E8F0;
+  white-space: nowrap;
+}
+table.sr-tbl thead th.r { text-align: right; }
+table.sr-tbl thead th.c { text-align: center; }
+
+table.sr-tbl tbody tr {
+  border-bottom: 1px solid #EEF2F6;
+  cursor: pointer;
+  transition: background-color 0.1s ease;
+}
+table.sr-tbl tbody tr:last-child {
+  border-bottom: none;
+}
+table.sr-tbl tbody tr:hover {
+  background: #F1F5F9;
+}
+table.sr-tbl tbody tr.retired {
+  background: #FAFAFA;
+  color: #64748B;
+}
+table.sr-tbl tbody tr.retired:hover {
+  background: #F1F5F9;
+}
+table.sr-tbl tbody td {
+  padding: 9px 12px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+table.sr-tbl tbody td.r {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+table.sr-tbl tbody td.c {
+  text-align: center;
+}
+.sr-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sr-nm {
+  font-weight: 800;
+  color: #0F172A;
+  font-size: 0.9rem;
+}
+tr.retired .sr-nm {
+  color: #64748B;
+}
+.sr-sub-tag {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+}
+.sr-con-ok {
+  background: #ECFDF5;
+  color: #047857;
+  border-color: #A7F3D0;
+}
+.sr-con-wait {
+  background: #FFFBEB;
+  color: #B45309;
+  border-color: #FDE68A;
+}
+.sr-ret-tag {
+  background: #F1F5F9;
+  color: #64748B;
+  border-color: #CBD5E1;
+}
+.sr-phone {
+  font-weight: 700;
+  color: #1E293B;
+  font-variant-numeric: tabular-nums;
+}
+.sr-muted {
+  color: #94A3B8;
+  font-size: 0.79rem;
+}
+.sr-pay {
+  font-weight: 800;
+  color: #0F172A;
+  font-variant-numeric: tabular-nums;
+}
+.sr-pay-net {
+  font-weight: 800;
+  color: #1D4ED8;
+  font-variant-numeric: tabular-nums;
+}
+.sr-acct-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.sr-copy-btn {
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #475569;
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 0.71rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.sr-copy-btn:hover {
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border-color: #93C5FD;
+}
+.sr-copy-btn.copied {
+  background: #ECFDF5;
+  color: #047857;
+  border-color: #6EE7B7;
+}
+.sr-hlth {
+  display: inline-block;
+  font-size: 0.77rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+.sr-hlth-ok {
+  color: #334155;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+}
+.sr-hlth-warn {
+  color: #92400E;
+  background: #FEF3C7;
+  border: 1px solid #F59E0B;
+  font-weight: 800;
+}
+.sr-hlth-exp {
+  color: #991B1B;
+  background: #FEE2E2;
+  border: 1px solid #EF4444;
+  font-weight: 800;
+}
+.sr-hlth-miss {
+  color: #94A3B8;
+  font-size: 0.77rem;
+}
+.sr-memo {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #475569;
+  font-size: 0.8rem;
+}
+.sr-manage-btn {
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #0F172A;
+  border-radius: 6px;
+  padding: 5px 11px;
+  font-size: 0.79rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.1s ease;
+}
+table.sr-tbl tbody tr:hover .sr-manage-btn {
+  background: #0F172A;
+  border-color: #0F172A;
+  color: #FFFFFF;
+}
+"""
+
+_ROSTER_JS = """
+const BOUND = new WeakSet();
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export default function (component) {
+  const { data, parentElement, setTriggerValue } = component;
+  const root = parentElement.querySelector("#sr-root");
+  if (!root) return;
+
+  const d = data || {};
+  const kind = String(d.kind || "파트타임");
+  const isReg = Boolean(d.is_reg);
+  const showRetireCol = Boolean(d.show_retire);
+  const rows = Array.isArray(d.rows) ? d.rows : [];
+
+  let headCols = `
+    <th>직원명</th>
+    <th>연락처</th>
+  `;
+  if (isReg) {
+    headCols += `
+      <th class="r">계약급여</th>
+      <th class="r">제세금</th>
+      <th class="r">실지급(계산)</th>
+    `;
+  } else {
+    headCols += `<th class="r">시급</th>`;
+  }
+  headCols += `
+    <th>입금계좌</th>
+    <th>보건증 만료일</th>
+    <th>입사일${showRetireCol ? " / 퇴사일" : ""}</th>
+    <th>메모</th>
+    <th class="c">관리</th>
+  `;
+
+  let bodyHtml = "";
+  rows.forEach((r) => {
+    const isRet = r.status === "퇴사";
+    const actBadge = r.actual ? `<span class="sr-sub-tag">실근무:${esc(r.actual)}</span>` : "";
+    let conBadge = "";
+    if (r.contract_st === "done") {
+      conBadge = `<span class="sr-sub-tag sr-con-ok">✓계약</span>`;
+    } else if (r.contract_st === "wait") {
+      conBadge = `<span class="sr-sub-tag sr-con-wait">서명대기</span>`;
+    }
+    const retBadge = isRet ? `<span class="sr-sub-tag sr-ret-tag">퇴사</span>` : "";
+
+    const phHtml = r.phone
+      ? `<span class="sr-phone">${esc(r.phone)}</span>`
+      : `<span class="sr-muted">미등록</span>`;
+
+    let payCells = "";
+    if (isReg) {
+      payCells = `
+        <td class="r sr-pay">${esc(r.cpay_fmt)}</td>
+        <td class="r" style="color:#64748B;">${esc(r.tax_fmt)}</td>
+        <td class="r sr-pay-net">${esc(r.net_fmt)}</td>
+      `;
+    } else {
+      payCells = `<td class="r sr-pay">${esc(r.wage_fmt)}</td>`;
+    }
+
+    const acctFull = [r.bank, r.account].filter(Boolean).join(" ").trim();
+    const acctHtml = acctFull
+      ? `<span class="sr-acct-wrap"><span>${esc(acctFull)}</span><button type="button" class="sr-copy-btn" data-copy="${esc(acctFull)}" title="계좌 복사">복사</button></span>`
+      : `<span class="sr-muted">-</span>`;
+
+    let hlthHtml = `<span class="sr-hlth-miss">미등록</span>`;
+    if (r.health_state === "exp") {
+      hlthHtml = `<span class="sr-hlth sr-hlth-exp">${esc(r.health_label)}</span>`;
+    } else if (r.health_state === "warn") {
+      hlthHtml = `<span class="sr-hlth sr-hlth-warn">${esc(r.health_label)}</span>`;
+    } else if (r.health_state === "ok") {
+      hlthHtml = `<span class="sr-hlth sr-hlth-ok">${esc(r.health_label)}</span>`;
+    }
+
+    const dateTxt = showRetireCol && r.retire_date
+      ? `${esc(r.join_date)} → ${esc(r.retire_date)}`
+      : esc(r.join_date || "-");
+
+    bodyHtml += `
+      <tr class="${isRet ? "retired" : ""}" data-sheet-row="${r.sheet_row}" data-kind="${esc(kind)}">
+        <td>
+          <div class="sr-name-cell">
+            <span class="sr-nm">${esc(r.name)}</span>
+            ${actBadge}${retBadge}${conBadge}
+          </div>
+        </td>
+        <td>${phHtml}</td>
+        ${payCells}
+        <td>${acctHtml}</td>
+        <td>${hlthHtml}</td>
+        <td style="font-variant-numeric:tabular-nums;color:#475569;">${dateTxt}</td>
+        <td class="sr-memo" title="${esc(r.memo || "")}">${esc(r.memo || "")}</td>
+        <td class="c">
+          <button type="button" class="sr-manage-btn" data-manage-row="${r.sheet_row}">관리</button>
+        </td>
+      </tr>
+    `;
+  });
+
+  root.innerHTML = `
+    <table class="sr-tbl">
+      <thead><tr>${headCols}</tr></thead>
+      <tbody>${bodyHtml}</tbody>
+    </table>
+  `;
+
+  if (!BOUND.has(root)) {
+    BOUND.add(root);
+    const copyText = (txt) => {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(txt);
+      }
+      return new Promise((resolve, reject) => {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = txt;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+          resolve();
+        } catch (err) {
+          reject(err);
+        }
+      });
+    };
+
+    root.addEventListener("click", (e) => {
+      const copyBtn = e.target.closest("[data-copy]");
+      if (copyBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const txt = copyBtn.getAttribute("data-copy") || "";
+        if (txt) {
+          copyText(txt).then(() => {
+            copyBtn.textContent = "복사됨";
+            copyBtn.classList.add("copied");
+            setTimeout(() => {
+              copyBtn.textContent = "복사";
+              copyBtn.classList.remove("copied");
+            }, 1300);
+          }).catch(() => {});
+        }
+        return;
+      }
+
+      const tr = e.target.closest("tr[data-sheet-row]");
+      if (!tr) return;
+      const sheetRow = parseInt(tr.getAttribute("data-sheet-row") || "0", 10);
+      const rowKind = tr.getAttribute("data-kind") || "";
+      if (sheetRow > 0) {
+        setTriggerValue("clicked", {
+          kind: rowKind,
+          sheet_row: sheetRow,
+          ts: Date.now(),
+        });
+      }
+    });
+  }
+}
+"""
+
+
+@st.cache_resource
+def _get_roster_component():
+    return st.components.v2.component(
+        "bdgrill_staff_roster_table",
+        html=_ROSTER_HTML,
+        css=_ROSTER_CSS,
+        js=_ROSTER_JS,
+    )
+
+
+def mount_staff_roster_table(
+    *,
+    kind: str,
+    rows: list[dict],
+    is_reg: bool,
+    show_retire: bool,
+    key: str,
+):
+    comp = _get_roster_component()
+    return comp(
+        key=key,
+        data={
+            "kind": kind,
+            "is_reg": is_reg,
+            "show_retire": show_retire,
+            "rows": rows,
+        },
+        width="stretch",
+        on_clicked_change=lambda: None,
+    )
+
+
+# ==============================================================================
+# 유틸리티 & 단일 행 안전 CRUD 백엔드
+# ==============================================================================
 def clean_int(val) -> int:
     if pd.isna(val) or val is None or str(val).strip() == "":
         return 0
@@ -166,9 +552,6 @@ def _compose_rehire_memo(prev_join: str, prev_retire: str, prev_memo: str, new_m
     return " ".join(parts).strip()
 
 
-# ==============================================================================
-# 데이터 로드 및 단일 행 안전 CRUD 백엔드
-# ==============================================================================
 @st.cache_data(ttl=120, show_spinner="직원 명부를 불러오는 중...")
 def load_staff_sheets(db_id: str, cache_ver: int = 0):
     _ = cache_ver
@@ -234,10 +617,7 @@ def load_contracts_cached(db_id: str, cache_ver: int = 0):
 
 
 def check_staff_work_history(db_id: str, emp_name: str, actual_name: str = "") -> dict[str, int]:
-    """
-    물리 행 삭제 전 안전 검증:
-    출퇴근기록('통합근태DB'), '정규직근태변동', '근로계약서'에 해당 직원의 이력이 몇 건 있는지 확인합니다.
-    """
+    """물리 행 삭제 전 출퇴근기록('통합근태DB') · '정규직근태변동' · '근로계약서' 연동 건수를 조회합니다."""
     targets = {str(x).strip() for x in (emp_name, actual_name) if str(x or "").strip()}
     counts = {"attendance": 0, "reg_change": 0, "contracts": 0}
     if not db_id or not targets:
@@ -350,7 +730,6 @@ def update_single_staff_row(
     expected_join_date: str = "",
     expected_status: str = "",
 ):
-    """직원 1명의 행만 구글 시트에 즉시 반영합니다 (행 밀림·동명이인 구분 검증 포함, 전체 덮어쓰기 없음)."""
     db_ss = get_cached_spreadsheet(db_id)
     ws = db_ss.worksheet(tab_name)
     headers = _ensure_tab_headers(ws, expected_cols)
@@ -363,7 +742,6 @@ def update_single_staff_row(
         expected_join_date=expected_join_date,
         expected_status=expected_status,
     )
-
     row_out = []
     for idx, h in enumerate(headers):
         if h in updated_dict:
@@ -375,7 +753,6 @@ def update_single_staff_row(
 
 
 def append_single_staff_row(db_id: str, tab_name: str, expected_cols: list, new_dict: dict):
-    """신규 직원 1명의 행만 구글 시트 하단에 추가합니다."""
     db_ss = get_cached_spreadsheet(db_id)
     ws = db_ss.worksheet(tab_name)
     headers = _ensure_tab_headers(ws, expected_cols)
@@ -393,7 +770,6 @@ def delete_single_staff_row(
     expected_join_date: str = "",
     expected_status: str = "",
 ):
-    """오입력·테스트 직원 행 1건을 위치·이름·입사일 검증 후 안전하게 물리 삭제합니다."""
     db_ss = get_cached_spreadsheet(db_id)
     ws = db_ss.worksheet(tab_name)
     headers = _ensure_tab_headers(ws, expected_cols)
@@ -432,12 +808,10 @@ def notify_single_part_wage_change(emp_name: str, old_w: int, new_w: int, app_cf
     dispatch_telegram_alert(app_cfg, "tg_target_wage_change", msg, default_target="대표")
 
 
-def _clear_all_staff_caches(reset_selection: bool = False):
+def _clear_all_staff_caches():
     load_staff_sheets.clear()
     load_staff_phone_map.clear()
     load_contracts_cached.clear()
-    if reset_selection:
-        st.session_state["staff_sel_ver"] = st.session_state.get("staff_sel_ver", 0) + 1
 
 
 # ==============================================================================
@@ -450,7 +824,7 @@ def _refresh_staff_store():
     else:
         for _cfg in STORES.values():
             bump_db_cache_version(_cfg["db_id"], clear_settings=True)
-    _clear_all_staff_caches(reset_selection=True)
+    _clear_all_staff_caches()
 
 
 selected_store = render_page_header(
@@ -481,9 +855,21 @@ if not render_auth_gate(
 
 df_part, df_reg = load_staff_sheets(db_id, cache_ver=get_db_cache_version(db_id))
 staff_phone_map = load_staff_phone_map(db_id)
-sel_ver = st.session_state.setdefault("staff_sel_ver", 0)
+try:
+    all_contracts = load_contracts_cached(db_id, cache_ver=get_db_cache_version(db_id))
+except Exception:
+    all_contracts = []
 
-# 계약서 미연동 연락처도 표에서 바로 보이도록 표시용 보완
+contract_status_by_name: dict[str, str] = {}
+for _c in all_contracts:
+    _cnm = str(_c.get("직원명", "")).strip()
+    if not _cnm:
+        continue
+    if _c.get("상태") == "서명완료":
+        contract_status_by_name[_cnm] = "done"
+    elif _cnm not in contract_status_by_name:
+        contract_status_by_name[_cnm] = "wait"
+
 for _df_ref in (df_part, df_reg):
     if not _df_ref.empty:
         _resolved_phs = []
@@ -497,7 +883,7 @@ for _df_ref in (df_part, df_reg):
 
 
 # ==============================================================================
-# 모달 팝업 1: 보건증 갱신 카카오 알림톡 발송
+# 모달 팝업 A: 보건증 갱신 카카오 알림톡 발송
 # ==============================================================================
 @st.dialog("보건증 갱신 카카오 알림톡 발송")
 def _open_health_notify_dialog(targets: list[dict]):
@@ -554,7 +940,7 @@ def _open_health_notify_dialog(targets: list[dict]):
 
 
 # ==============================================================================
-# 모달 팝업 2: 신규 직원 등록 (Create)
+# 모달 팝업 B: 신규 직원 등록
 # ==============================================================================
 @st.dialog("신규 직원 등록", width="large")
 def _open_create_staff_dialog(default_kind: str = "파트타임"):
@@ -633,7 +1019,7 @@ def _open_create_staff_dialog(default_kind: str = "파트타임"):
                 if er_rrn_d and er_rrn_d == in_rrn_d and er_st != "퇴사":
                     dup_block_msg = (
                         f"이미 **[{chk_lbl}] {er.get('이름', '')}** 님으로 재직 등록된 주민등록번호입니다. "
-                        f"명부에서 해당 직원을 체크한 뒤 **[정보 수정]**을 이용해 주세요."
+                        f"명부에서 해당 직원 줄을 클릭해 수정해 주세요."
                     )
                     break
             if dup_block_msg:
@@ -667,9 +1053,7 @@ def _open_create_staff_dialog(default_kind: str = "파트타임"):
                     if auto_rehire_merge:
                         rehire_row = er
                     else:
-                        dup_block_msg = (
-                            f"퇴사 명단에 **'{er_nm}'** 님 기록이 이미 있습니다. 동일인 재입사라면 자동 복귀 옵션을 켜 주세요."
-                        )
+                        dup_block_msg = f"퇴사 명단에 **'{er_nm}'** 님 기록이 있습니다. 동일인 재입사라면 자동 복귀 옵션을 켜 주세요."
                     break
 
         if dup_block_msg:
@@ -719,7 +1103,7 @@ def _open_create_staff_dialog(default_kind: str = "파트타임"):
                 notify_new_part_staff(clean_nm, join_str, int(new_wage), f"[재입사 복귀] {merged_memo}".strip(), app_cfg, selected_store, real_name=keep_act)
 
             st.session_state["staff_saved_banner"] = f"🔄 [{clean_nm}] 님의 기존 퇴사 기록을 찾아 중복 행 없이 **재입사(재직)**로 복귀 처리했습니다!"
-            _clear_all_staff_caches(reset_selection=True)
+            _clear_all_staff_caches()
             st.rerun()
 
         fmt_new_phone = normalize_staff_phone(new_phone)[1] if new_phone.strip() else ""
@@ -744,25 +1128,172 @@ def _open_create_staff_dialog(default_kind: str = "파트타임"):
             notify_new_part_staff(clean_nm, join_str, int(new_wage), new_memo.strip(), app_cfg, selected_store, real_name=clean_act)
 
         st.session_state["staff_saved_banner"] = f"✅ [{target_tab_lbl}] **{clean_nm}** 님이 신규 등록되었습니다!"
-        _clear_all_staff_caches(reset_selection=True)
+        _clear_all_staff_caches()
         st.rerun()
 
 
 # ==============================================================================
-# 모달 팝업 3: 선택 직원 정보 수정 (Update)
+# 모달 팝업 C: 1클릭 직원 통합 관리 팝업 (정보 수정 + 계약서 발송 + 퇴사/복귀 + 안전 삭제)
 # ==============================================================================
-@st.dialog("직원 정보 수정", width="large")
-def _open_edit_staff_dialog(kind: str, row_data: dict):
+def _set_staff_dlg_submode(sub_key: str, mode: str) -> None:
+    st.session_state[sub_key] = mode
+
+
+@st.dialog("직원 상세 · 관리", width="large")
+def _open_manage_staff_dialog(kind: str, row_data: dict):
     is_reg_edit = kind == "정규직"
+    cols_spec = REG_COLS if is_reg_edit else PART_COLS
     sheet_r = int(row_data["_sheet_row"])
     old_name = str(row_data.get("이름", "")).strip()
+    act_name = str(row_data.get("실근무자", "")).strip()
     cur_status = str(row_data.get("상태", "재직")).strip()
+    old_join = str(row_data.get("입사일자", "")).strip()
+    old_ret = str(row_data.get("퇴사일자", "")).strip()
+    old_memo = str(row_data.get("메모", "")).strip()
+
+    sub_key = f"_staff_dlg_submode_{selected_store}_{kind}_{sheet_r}"
+    sub_mode = st.session_state.get(sub_key, "edit")
+
+    con_st = contract_status_by_name.get(old_name) or contract_status_by_name.get(act_name) or ""
+    con_lbl = "✓ 근로계약 체결완료" if con_st == "done" else ("⏳ 근로계약 서명대기" if con_st == "wait" else "근로계약서 미발급")
+    st.markdown(
+        f"**[{kind}] {old_name}**"
+        + (f" *(실근무: {act_name})*" if act_name and act_name != old_name else "")
+        + f" &nbsp;·&nbsp; 상태: **{cur_status}** &nbsp;·&nbsp; {con_lbl}"
+    )
+
+    # ---- 서브모드 2: 퇴사 처리 / 재입사 복귀 ----
+    if sub_mode == "retire":
+        st.divider()
+        if cur_status != "퇴사":
+            st.markdown("#### 🚪 퇴사 처리")
+            st.caption("과거 급여·근무 기록은 그대로 보존되며, 출퇴근기록부와 주간스케줄 명단에서만 즉시 제외됩니다.")
+            ret_date = st.date_input("퇴사일자", value=_parse_iso_date_safe(old_ret), key=f"m_ret_dt_{kind}_{sheet_r}")
+            ret_note = st.text_input("퇴사 메모 추가 (선택)", placeholder="예: 학업 사유 자진퇴사", key=f"m_ret_nt_{kind}_{sheet_r}")
+            rc1, rc2 = st.columns(2)
+            with rc1:
+                if st.button("퇴사 처리 확정", type="primary", width="stretch", key=f"m_ret_ok_{kind}_{sheet_r}"):
+                    merged_m = f"{old_memo} {ret_note.strip()}".strip() if ret_note.strip() else old_memo
+                    update_single_staff_row(
+                        db_id, kind, cols_spec, sheet_r,
+                        {"상태": "퇴사", "퇴사일자": ret_date.strftime("%Y-%m-%d"), "메모": merged_m},
+                        expected_name=old_name, expected_join_date=old_join, expected_status=cur_status,
+                    )
+                    st.session_state.pop(sub_key, None)
+                    st.session_state["staff_saved_banner"] = f"🚪 [{kind}] **{old_name}** 님이 퇴사 처리되었습니다. (퇴사일: {ret_date.strftime('%Y-%m-%d')})"
+                    _clear_all_staff_caches()
+                    st.rerun()
+            with rc2:
+                st.button(
+                    "← 정보 수정으로 돌아가기",
+                    width="stretch",
+                    key=f"m_ret_back_{kind}_{sheet_r}",
+                    on_click=_set_staff_dlg_submode,
+                    args=(sub_key, "edit"),
+                )
+        else:
+            st.markdown("#### 🔄 재입사(재직) 복귀")
+            st.caption(f"이전 근무 이력(`{old_join}~{old_ret}`)은 메모에 자동 보존되며, 기존 계좌·연락처가 유지됩니다.")
+            re_join_dt = st.date_input("재입사 일자", value=kst_today(), key=f"m_reh_dt_{kind}_{sheet_r}")
+            if is_reg_edit:
+                c1, c2 = st.columns(2)
+                re_cpay = c1.number_input("계약 월급여 (세전, 원)", min_value=0, value=clean_int(row_data.get("계약급여", 3500000)) or 3500000, step=50000)
+                re_tax = c2.number_input("월 제세금 (원)", min_value=0, value=clean_int(row_data.get("제세금", 242320)), step=1000)
+                re_wage = 0
+            else:
+                re_wage = st.number_input("적용 시급 (원)", min_value=0, value=clean_int(row_data.get("시급", 12000)) or 12000, step=100)
+                re_cpay, re_tax = 0, 0
+            re_memo = st.text_input("추가 메모 (선택)", placeholder="예: 방학 시즌 재근무", key=f"m_reh_nt_{kind}_{sheet_r}")
+            rc1, rc2 = st.columns(2)
+            with rc1:
+                if st.button("재입사 복귀 확정", type="primary", width="stretch", key=f"m_reh_ok_{kind}_{sheet_r}"):
+                    new_m = _compose_rehire_memo(old_join, old_ret, old_memo, re_memo.strip())
+                    upd_d = {"입사일자": re_join_dt.strftime("%Y-%m-%d"), "퇴사일자": "", "상태": "재직", "메모": new_m}
+                    if is_reg_edit:
+                        upd_d["계약급여"] = str(int(re_cpay))
+                        upd_d["제세금"] = str(int(re_tax))
+                        upd_d["계산급여"] = str(max(0, int(re_cpay) - int(re_tax)))
+                    else:
+                        upd_d["시급"] = str(int(re_wage))
+                    update_single_staff_row(
+                        db_id, kind, cols_spec, sheet_r, upd_d,
+                        expected_name=old_name, expected_join_date=old_join, expected_status="퇴사",
+                    )
+                    if not is_reg_edit:
+                        notify_new_part_staff(old_name, re_join_dt.strftime("%Y-%m-%d"), int(re_wage), f"[재입사 복귀] {new_m}", app_cfg, selected_store)
+                    st.session_state.pop(sub_key, None)
+                    st.session_state["staff_saved_banner"] = f"🔄 [{kind}] **{old_name}** 님이 재입사(재직)로 복귀되었습니다!"
+                    _clear_all_staff_caches()
+                    st.rerun()
+            with rc2:
+                st.button(
+                    "← 정보 수정으로 돌아가기",
+                    width="stretch",
+                    key=f"m_reh_back_{kind}_{sheet_r}",
+                    on_click=_set_staff_dlg_submode,
+                    args=(sub_key, "edit"),
+                )
+        return
+
+    # ---- 서브모드 3: 안전 행 삭제 ----
+    if sub_mode == "delete":
+        st.divider()
+        st.markdown("#### 🗑️ 시트 행 영구 삭제")
+        hist = check_staff_work_history(db_id, old_name, act_name)
+        total_refs = hist["attendance"] + hist["reg_change"] + hist["contracts"]
+
+        if total_refs > 0:
+            st.warning(
+                f"⚠️ **{old_name}** 님은 시스템에 연결된 근무·계약 기록이 있습니다.\n\n"
+                f"- 출퇴근 기록: **{hist['attendance']}건**\n"
+                f"- 정규직 근태변동: **{hist['reg_change']}건**\n"
+                f"- 전자 근로계약서: **{hist['contracts']}건**\n\n"
+                f"실제 근무했던 직원은 행을 삭제하면 과거 급여 대조 및 재입사 중복 방지가 풀리므로 **[퇴사 처리]**를 권장합니다."
+            )
+            if cur_status != "퇴사":
+                st.button(
+                    "🚪 삭제 대신 안전하게 퇴사 처리로 이동 (권장)",
+                    type="primary",
+                    width="stretch",
+                    key=f"m_del_toret_{kind}_{sheet_r}",
+                    on_click=_set_staff_dlg_submode,
+                    args=(sub_key, "retire"),
+                )
+            force_ok = st.checkbox(
+                "오입력·중복 행임을 확인했으며 시트에서 영구 삭제하는 것에 동의합니다.",
+                value=False,
+                key=f"m_del_force_{kind}_{sheet_r}",
+            )
+        else:
+            st.caption("연결된 출퇴근 기록 및 전자 근로계약서가 없는 행입니다. 삭제 후에는 되돌릴 수 없습니다.")
+            force_ok = True
+
+        dc1, dc2 = st.columns(2)
+        with dc1:
+            if st.button("시트에서 영구 삭제", type="primary" if total_refs == 0 else "secondary", disabled=not force_ok, width="stretch", key=f"m_del_yes_{kind}_{sheet_r}"):
+                delete_single_staff_row(
+                    db_id, kind, cols_spec, sheet_r,
+                    expected_name=old_name, expected_join_date=old_join, expected_status=cur_status,
+                )
+                st.session_state.pop(sub_key, None)
+                st.session_state["staff_saved_banner"] = f"🗑️ [{kind}] **{old_name}** 님의 행을 삭제했습니다."
+                _clear_all_staff_caches()
+                st.rerun()
+        with dc2:
+            st.button(
+                "← 정보 수정으로 돌아가기",
+                width="stretch",
+                key=f"m_del_back_{kind}_{sheet_r}",
+                on_click=_set_staff_dlg_submode,
+                args=(sub_key, "edit"),
+            )
+        return
+
+    # ---- 기본 서브모드 1: 인사·계좌·연락처 수정 + 하단 원스톱 보조 액션 ----
     status_idx = 1 if cur_status == "퇴사" else 0
     cur_bank = normalize_bank_name(row_data.get("은행명", ""))
     bank_opts = BANK_OPTIONS if (not cur_bank or cur_bank in BANK_OPTIONS) else [cur_bank] + BANK_OPTIONS
     bank_idx = bank_opts.index(cur_bank) if cur_bank in bank_opts else 0
-
-    st.caption(f"**[{kind}] {old_name}** 님의 인사·급여·연락처 정보를 수정합니다.")
 
     with st.form(f"dlg_edit_staff_form_{kind}_{sheet_r}", border=False):
         if is_reg_edit:
@@ -770,10 +1301,10 @@ def _open_edit_staff_dialog(kind: str, row_data: dict):
             old_tax = clean_int(row_data.get("제세금", 0))
             old_wage = 0
             er1, er2, er3, er4, er5 = st.columns([1.0, 1.0, 1.1, 1.0, 0.85])
-            e_join = er1.text_input("입사일자", value=str(row_data.get("입사일자", "")))
-            e_retire = er2.text_input("퇴사일자", value=str(row_data.get("퇴사일자", "")), placeholder="예: 2026-11-20")
+            e_join = er1.text_input("입사일자", value=old_join)
+            e_retire = er2.text_input("퇴사일자", value=old_ret, placeholder="예: 2026-11-20")
             e_name = er3.text_input("이름 (계좌 예금주명)*", value=old_name)
-            e_actual = er4.text_input("실근무자 (선택)", value=str(row_data.get("실근무자", "")))
+            e_actual = er4.text_input("실근무자 (선택)", value=act_name)
             e_status = er5.selectbox("상태", options=["재직", "퇴사"], index=status_idx)
 
             ep1, ep2, ep3, ep4 = st.columns([1.1, 1.0, 1.0, 1.3])
@@ -786,10 +1317,10 @@ def _open_edit_staff_dialog(kind: str, row_data: dict):
             old_wage = clean_int(row_data.get("시급", 0))
             e_cpay, e_tax = 0, 0
             ep1, ep2, ep3, ep4, ep5 = st.columns([1.0, 1.0, 1.1, 1.0, 0.85])
-            e_join = ep1.text_input("입사일자", value=str(row_data.get("입사일자", "")))
-            e_retire = ep2.text_input("퇴사일자", value=str(row_data.get("퇴사일자", "")), placeholder="예: 2026-11-20")
+            e_join = ep1.text_input("입사일자", value=old_join)
+            e_retire = ep2.text_input("퇴사일자", value=old_ret, placeholder="예: 2026-11-20")
             e_name = ep3.text_input("이름 (계좌 예금주명)*", value=old_name)
-            e_actual = ep4.text_input("실근무자 (선택)", value=str(row_data.get("실근무자", "")))
+            e_actual = ep4.text_input("실근무자 (선택)", value=act_name)
             e_status = ep5.selectbox("상태", options=["재직", "퇴사"], index=status_idx)
 
             er1, er2, er3 = st.columns([1.0, 1.0, 1.5])
@@ -803,13 +1334,14 @@ def _open_edit_staff_dialog(kind: str, row_data: dict):
         e_health = ec3.text_input("보건증 만료일", value=str(row_data.get("보건증만료일", "")), placeholder="YYYY-MM-DD")
         e_email = ec4.text_input("이메일 (선택)", value=str(row_data.get("이메일", "")))
         e_tg = ec5.text_input("텔레그램 ID", value=str(row_data.get("텔레그램ID", "")))
-        e_memo = st.text_input("메모 (직책 / 선호시간 / 특이사항)", value=str(row_data.get("메모", "")))
+        e_memo = st.text_input("메모 (직책 / 선호시간 / 특이사항)", value=old_memo)
 
-        b1, b2 = st.columns([2.2, 1.0])
-        save_clicked = b1.form_submit_button("수정 내용 저장", type="primary", width="stretch")
-        cancel_clicked = b2.form_submit_button("취소", width="stretch")
+        fb1, fb2 = st.columns([2.4, 1.0])
+        save_clicked = fb1.form_submit_button("변경사항 저장", type="primary", width="stretch")
+        close_clicked = fb2.form_submit_button("닫기", width="stretch")
 
-    if cancel_clicked:
+    if close_clicked:
+        st.session_state.pop(sub_key, None)
         st.rerun()
 
     if save_clicked:
@@ -820,198 +1352,62 @@ def _open_edit_staff_dialog(kind: str, row_data: dict):
         if is_reg_edit:
             calc_v = max(0, int(e_cpay) - int(e_tax))
             upd_dict = {
-                "입사일자": _norm_date_text(e_join),
-                "퇴사일자": _norm_date_text(e_retire),
-                "이름": e_name.strip(),
-                "실근무자": e_actual.strip(),
-                "주민번호": format_ssn(e_ssn),
-                "은행명": normalize_bank_name(e_bank),
-                "계좌번호": e_acct.strip(),
+                "입사일자": _norm_date_text(e_join), "퇴사일자": _norm_date_text(e_retire),
+                "이름": e_name.strip(), "실근무자": e_actual.strip(),
+                "주민번호": format_ssn(e_ssn), "은행명": normalize_bank_name(e_bank), "계좌번호": e_acct.strip(),
                 "계약급여": str(int(e_cpay)) if int(e_cpay) > 0 else "",
-                "제세금": str(int(e_tax)),
-                "계산급여": str(calc_v) if calc_v > 0 else "",
-                "상태": e_status,
-                "메모": e_memo.strip(),
-                "이메일": e_email.strip(),
-                "텔레그램ID": e_tg.strip(),
-                "보건증만료일": _norm_date_text(e_health),
-                "연락처": fmt_ph,
+                "제세금": str(int(e_tax)), "계산급여": str(calc_v) if calc_v > 0 else "",
+                "상태": e_status, "메모": e_memo.strip(), "이메일": e_email.strip(),
+                "텔레그램ID": e_tg.strip(), "보건증만료일": _norm_date_text(e_health), "연락처": fmt_ph,
             }
-            update_single_staff_row(
-                db_id, "정규직", REG_COLS, sheet_r, upd_dict,
-                expected_name=old_name,
-                expected_join_date=str(row_data.get("입사일자", "")).strip(),
-                expected_status=cur_status,
-            )
-            st.session_state["staff_saved_banner"] = f"✅ [정규직] **{e_name.strip()}** 님 정보가 수정되었습니다. (계산급여: {calc_v:,}원)"
+            update_single_staff_row(db_id, "정규직", REG_COLS, sheet_r, upd_dict, expected_name=old_name, expected_join_date=old_join, expected_status=cur_status)
+            st.session_state["staff_saved_banner"] = f"✅ [정규직] **{e_name.strip()}** 님 정보가 저장되었습니다. (계산급여: {calc_v:,}원)"
         else:
             upd_dict = {
-                "입사일자": _norm_date_text(e_join),
-                "퇴사일자": _norm_date_text(e_retire),
-                "이름": e_name.strip(),
-                "실근무자": e_actual.strip(),
-                "주민번호": format_ssn(e_ssn),
-                "은행명": normalize_bank_name(e_bank),
-                "계좌번호": e_acct.strip(),
+                "입사일자": _norm_date_text(e_join), "퇴사일자": _norm_date_text(e_retire),
+                "이름": e_name.strip(), "실근무자": e_actual.strip(),
+                "주민번호": format_ssn(e_ssn), "은행명": normalize_bank_name(e_bank), "계좌번호": e_acct.strip(),
                 "시급": str(int(e_wage)) if int(e_wage) > 0 else "",
-                "상태": e_status,
-                "메모": e_memo.strip(),
-                "이메일": e_email.strip(),
-                "텔레그램ID": e_tg.strip(),
-                "보건증만료일": _norm_date_text(e_health),
-                "연락처": fmt_ph,
+                "상태": e_status, "메모": e_memo.strip(), "이메일": e_email.strip(),
+                "텔레그램ID": e_tg.strip(), "보건증만료일": _norm_date_text(e_health), "연락처": fmt_ph,
             }
-            update_single_staff_row(
-                db_id, "파트타임", PART_COLS, sheet_r, upd_dict,
-                expected_name=old_name,
-                expected_join_date=str(row_data.get("입사일자", "")).strip(),
-                expected_status=cur_status,
-            )
+            update_single_staff_row(db_id, "파트타임", PART_COLS, sheet_r, upd_dict, expected_name=old_name, expected_join_date=old_join, expected_status=cur_status)
             notify_single_part_wage_change(e_name.strip(), old_wage, int(e_wage), app_cfg, selected_store)
-            st.session_state["staff_saved_banner"] = f"✅ [파트타임] **{e_name.strip()}** 님 정보가 수정되었습니다."
+            st.session_state["staff_saved_banner"] = f"✅ [파트타임] **{e_name.strip()}** 님 정보가 저장되었습니다."
 
-        _clear_all_staff_caches(reset_selection=True)
+        st.session_state.pop(sub_key, None)
+        _clear_all_staff_caches()
         st.rerun()
 
-
-# ==============================================================================
-# 모달 팝업 4: 퇴사 처리 / 재입사 복귀 (Retire / Reactivate)
-# ==============================================================================
-@st.dialog("직원 퇴사 처리 · 재입사 복귀")
-def _open_retire_or_rehire_dialog(kind: str, row_data: dict):
-    is_reg_row = kind == "정규직"
-    cols_spec = REG_COLS if is_reg_row else PART_COLS
-    sheet_r = int(row_data["_sheet_row"])
-    emp_nm = str(row_data.get("이름", "")).strip()
-    cur_st = str(row_data.get("상태", "재직")).strip()
-    old_join = str(row_data.get("입사일자", "")).strip()
-    old_ret = str(row_data.get("퇴사일자", "")).strip()
-    old_memo = str(row_data.get("메모", "")).strip()
-
-    if cur_st != "퇴사":
-        st.markdown(f"**[{kind}] {emp_nm}** 님을 **퇴사** 상태로 전환합니다.")
-        st.caption("과거 급여·근무 기록은 안전하게 보존되며, 출퇴근기록부와 주간스케줄 명단에서만 즉시 제외됩니다.")
-        ret_date = st.date_input("퇴사일자", value=_parse_iso_date_safe(old_ret))
-        ret_note = st.text_input("퇴사 메모 추가 (선택)", placeholder="예: 학업 사유 자진퇴사")
-        b1, b2 = st.columns(2)
-        with b1:
-            if st.button("퇴사 처리 확정", type="primary", width="stretch", key=f"dlg_ret_ok_{kind}_{sheet_r}"):
-                merged_m = f"{old_memo} {ret_note.strip()}".strip() if ret_note.strip() else old_memo
-                update_single_staff_row(
-                    db_id, kind, cols_spec, sheet_r,
-                    {"상태": "퇴사", "퇴사일자": ret_date.strftime("%Y-%m-%d"), "메모": merged_m},
-                    expected_name=emp_nm, expected_join_date=old_join, expected_status=cur_st,
-                )
-                st.session_state["staff_saved_banner"] = f"🚪 [{kind}] **{emp_nm}** 님이 퇴사 처리되었습니다. (퇴사일: {ret_date.strftime('%Y-%m-%d')})"
-                _clear_all_staff_caches(reset_selection=True)
-                st.rerun()
-        with b2:
-            if st.button("취소", width="stretch", key=f"dlg_ret_no_{kind}_{sheet_r}"):
-                st.rerun()
-    else:
-        st.markdown(f"**[{kind}] {emp_nm}** 님을 중복 행 생성 없이 **재입사(재직)**로 복귀시킵니다.")
-        st.caption(f"이전 근무 이력(`{old_join}~{old_ret}`)은 메모에 자동 기록되며, 기존 계좌·주민번호가 그대로 유지됩니다.")
-        re_join_dt = st.date_input("재입사 일자", value=kst_today())
-        if is_reg_row:
-            c1, c2 = st.columns(2)
-            re_cpay = c1.number_input("계약 월급여 (세전, 원)", min_value=0, value=clean_int(row_data.get("계약급여", 3500000)) or 3500000, step=50000)
-            re_tax = c2.number_input("월 제세금 (원)", min_value=0, value=clean_int(row_data.get("제세금", 242320)), step=1000)
-            re_wage = 0
-        else:
-            re_wage = st.number_input("적용 시급 (원)", min_value=0, value=clean_int(row_data.get("시급", 12000)) or 12000, step=100)
-            re_cpay, re_tax = 0, 0
-        re_memo = st.text_input("추가 메모 (선택)", placeholder="예: 방학 시즌 재근무")
-
-        b1, b2 = st.columns(2)
-        with b1:
-            if st.button("재입사 복귀 확정", type="primary", width="stretch", key=f"dlg_reh_ok_{kind}_{sheet_r}"):
-                new_m = _compose_rehire_memo(old_join, old_ret, old_memo, re_memo.strip())
-                upd_d = {
-                    "입사일자": re_join_dt.strftime("%Y-%m-%d"),
-                    "퇴사일자": "",
-                    "상태": "재직",
-                    "메모": new_m,
-                }
-                if is_reg_row:
-                    upd_d["계약급여"] = str(int(re_cpay))
-                    upd_d["제세금"] = str(int(re_tax))
-                    upd_d["계산급여"] = str(max(0, int(re_cpay) - int(re_tax)))
-                else:
-                    upd_d["시급"] = str(int(re_wage))
-                update_single_staff_row(
-                    db_id, kind, cols_spec, sheet_r, upd_d,
-                    expected_name=emp_nm, expected_join_date=old_join, expected_status="퇴사",
-                )
-                if not is_reg_row:
-                    notify_new_part_staff(emp_nm, re_join_dt.strftime("%Y-%m-%d"), int(re_wage), f"[재입사 복귀] {new_m}", app_cfg, selected_store)
-                st.session_state["staff_saved_banner"] = f"🔄 [{kind}] **{emp_nm}** 님이 재입사(재직)로 복귀되었습니다!"
-                _clear_all_staff_caches(reset_selection=True)
-                st.rerun()
-        with b2:
-            if st.button("취소", width="stretch", key=f"dlg_reh_no_{kind}_{sheet_r}"):
-                st.rerun()
-
-
-# ==============================================================================
-# 모달 팝업 5: 안전 행 삭제 (Delete — 출퇴근·계약 이력 자동 감지 보호)
-# ==============================================================================
-@st.dialog("직원 행 삭제 확인")
-def _open_delete_staff_dialog(kind: str, row_data: dict):
-    cols_spec = REG_COLS if kind == "정규직" else PART_COLS
-    sheet_r = int(row_data["_sheet_row"])
-    emp_nm = str(row_data.get("이름", "")).strip()
-    act_nm = str(row_data.get("실근무자", "")).strip()
-    cur_st = str(row_data.get("상태", "재직")).strip()
-    old_join = str(row_data.get("입사일자", "")).strip()
-
-    hist = check_staff_work_history(db_id, emp_nm, act_nm)
-    total_refs = hist["attendance"] + hist["reg_change"] + hist["contracts"]
-
-    if total_refs > 0:
-        st.warning(
-            f"⚠️ **[{kind}] {emp_nm}** 님은 시스템에 연결된 근무·계약 기록이 있습니다.\n\n"
-            f"- 출퇴근 기록: **{hist['attendance']}건**\n"
-            f"- 정규직 근태변동: **{hist['reg_change']}건**\n"
-            f"- 전자 근로계약서: **{hist['contracts']}건**\n\n"
-            f"실제 근무했던 직원은 행을 삭제하면 과거 급여 정산 대조 및 재입사 중복 방지가 풀리므로 **[퇴사 처리]**를 권장합니다."
-        )
-        if cur_st != "퇴사":
-            if st.button("🚪 삭제 대신 안전하게 퇴사 처리하기 (권장)", type="primary", width="stretch", key=f"dlg_del_to_ret_{kind}_{sheet_r}"):
-                update_single_staff_row(
-                    db_id, kind, cols_spec, sheet_r,
-                    {"상태": "퇴사", "퇴사일자": kst_today().strftime("%Y-%m-%d")},
-                    expected_name=emp_nm, expected_join_date=old_join, expected_status=cur_st,
-                )
-                st.session_state["staff_saved_banner"] = f"🚪 [{kind}] **{emp_nm}** 님을 삭제 대신 안전하게 퇴사 처리했습니다."
-                _clear_all_staff_caches(reset_selection=True)
-                st.rerun()
-        force_ok = st.checkbox(
-            "오입력·중복 행임을 확인했으며 시트에서 영구 삭제하는 것에 동의합니다.",
-            value=False,
-            key=f"dlg_del_force_{kind}_{sheet_r}",
-        )
-    else:
-        st.markdown(f"**[{kind}] {emp_nm}** 님의 행을 시트에서 완전히 삭제하시겠습니까?")
-        st.caption("연결된 출퇴근 기록 및 전자 근로계약서가 없는 행입니다. 삭제 후에는 되돌릴 수 없습니다.")
-        force_ok = True
-
-    b1, b2 = st.columns(2)
-    with b1:
-        if st.button("시트에서 영구 삭제", type="primary" if total_refs == 0 else "secondary", disabled=not force_ok, width="stretch", key=f"dlg_del_yes_{kind}_{sheet_r}"):
-            delete_single_staff_row(
-                db_id, kind, cols_spec, sheet_r,
-                expected_name=emp_nm, expected_join_date=old_join, expected_status=cur_st,
-            )
-            st.session_state["staff_saved_banner"] = f"🗑️ [{kind}] **{emp_nm}** 님의 행을 삭제했습니다."
-            _clear_all_staff_caches(reset_selection=True)
+    # 하단 인사 보조 액션 (평소 메인 화면에는 노출되지 않고 해당 직원 팝업 내부에서만 안전하게 접근)
+    st.divider()
+    sa1, sa2, sa3 = st.columns([1.35, 1.15, 0.9])
+    with sa1:
+        if st.button("💬 근로계약서 발급 · 카톡 발송", disabled=(cur_status == "퇴사"), width="stretch", key=f"m_go_con_{kind}_{sheet_r}"):
+            st.session_state.pop(sub_key, None)
+            st.session_state["_pending_open_contract"] = {"kind": kind, "row": row_data}
             st.rerun()
-    with b2:
-        if st.button("취소", width="stretch", key=f"dlg_del_no_{kind}_{sheet_r}"):
-            st.rerun()
+    with sa2:
+        ret_btn_lbl = "🔄 재입사(재직) 복귀..." if cur_status == "퇴사" else "🚪 퇴사 처리..."
+        st.button(
+            ret_btn_lbl,
+            width="stretch",
+            key=f"m_go_ret_{kind}_{sheet_r}",
+            on_click=_set_staff_dlg_submode,
+            args=(sub_key, "retire"),
+        )
+    with sa3:
+        st.button(
+            "🗑️ 오입력 삭제...",
+            width="stretch",
+            key=f"m_go_del_{kind}_{sheet_r}",
+            on_click=_set_staff_dlg_submode,
+            args=(sub_key, "delete"),
+        )
 
 
 # ==============================================================================
-# 모달 팝업 6: 전자 근로계약서 발급 및 카톡 발송 (원스톱 팝업)
+# 모달 팝업 D: 전자 근로계약서 발급 및 카톡 발송
 # ==============================================================================
 def build_contract_sign_url(contract_id: str, store_name: str) -> str:
     return build_brand_contract_url(contract_id, store_name)
@@ -1180,7 +1576,7 @@ def _open_issue_contract_dialog(preselected_kind: str = "", preselected_row: dic
             }
             new_cid = create_new_contract(st.secrets, payload, db_id=db_id)
             bump_db_cache_version(db_id)
-            _clear_all_staff_caches(reset_selection=True)
+            _clear_all_staff_caches()
 
             if c_auto_kakao and is_valid_staff_phone(c_emp_phone):
                 k_ok, k_msg = enqueue_contract_request_notify(
@@ -1249,6 +1645,19 @@ def _open_contract_resend_dialog(contract_item: dict):
             st.rerun()
 
 
+# 한 번의 스크립트 실행에서 오직 하나의 @st.dialog만 열리도록 보장하는 플래그
+_dialog_opened = False
+
+# 직원 상세 팝업에서 '[💬 근로계약서 발급 · 카톡 발송]' 클릭 시 모달 전환 처리
+_pending_con = st.session_state.pop("_pending_open_contract", None)
+if isinstance(_pending_con, dict) and not _dialog_opened:
+    _dialog_opened = True
+    _open_issue_contract_dialog(
+        preselected_kind=str(_pending_con.get("kind") or ""),
+        preselected_row=_pending_con.get("row"),
+    )
+
+
 # ==============================================================================
 # 상단 보건증 만료 경보 & 작업 완료 배너
 # ==============================================================================
@@ -1303,7 +1712,8 @@ if health_alerts or health_missing:
                     st.markdown(f"- {hm}")
         with al_c2:
             if health_alert_targets:
-                if st.button("💬 본인 카톡으로 갱신 안내 발송", type="primary", width="stretch", key=f"btn_hlth_kakao_{selected_store}"):
+                if st.button("💬 본인 카톡으로 갱신 안내 발송", type="primary", width="stretch", key=f"btn_hlth_kakao_{selected_store}") and not _dialog_opened:
+                    _dialog_opened = True
                     _open_health_notify_dialog(health_alert_targets)
             if health_alerts and st.button("📲 텔레그램으로 갱신 명단 전송", width="stretch"):
                 clean_lines = [re.sub(r"[*`]", "", x) for x in health_alerts]
@@ -1316,7 +1726,7 @@ if st.session_state.get("staff_saved_banner"):
 
 
 # ==============================================================================
-# 통합 조회(검색·상태 필터) + 신규 등록 · 계약서 발송 상단 컨트롤 바
+# 상단 심플 컨트롤 바 (통합 검색 · 상태 필터 · 신규 등록 · 신규 계약서 발송)
 # ==============================================================================
 with st.container(border=True):
     tb1, tb2, tb3, tb4 = st.columns([1.85, 1.15, 0.95, 1.10], vertical_alignment="center")
@@ -1340,10 +1750,12 @@ with st.container(border=True):
             or "재직자"
         )
     with tb3:
-        if st.button("➕ 신규 직원 등록", type="primary", width="stretch", key=f"btn_top_new_staff_{selected_store}"):
+        if st.button("➕ 신규 직원 등록", type="primary", width="stretch", key=f"btn_top_new_staff_{selected_store}") and not _dialog_opened:
+            _dialog_opened = True
             _open_create_staff_dialog("파트타임")
     with tb4:
-        if st.button("💬 신규 계약서 카톡 발송", width="stretch", key=f"btn_top_new_con_{selected_store}"):
+        if st.button("💬 신규 계약서 카톡 발송", width="stretch", key=f"btn_top_new_con_{selected_store}") and not _dialog_opened:
+            _dialog_opened = True
             _open_issue_contract_dialog()
 
 
@@ -1365,41 +1777,56 @@ def _filter_staff_df(df_in: pd.DataFrame) -> pd.DataFrame:
     return out.reset_index(drop=True)
 
 
-def _render_crud_action_bar(kind: str, selected_row: dict | None):
-    """각 명부 상단의 표준 CRUD 액션바 (행 체크 시 수정·계약서·퇴사/복귀·삭제 버튼 활성화)."""
-    has_sel = selected_row is not None
-    sel_nm = str(selected_row.get("이름", "")).strip() if has_sel else ""
-    sel_st = str(selected_row.get("상태", "재직")).strip() if has_sel else "재직"
+def _format_health_badge_info(raw_exp: str) -> tuple[str, str]:
+    s = str(raw_exp or "").strip()
+    if not s:
+        return "miss", "미등록"
+    try:
+        exp_dt = datetime.date.fromisoformat(s[:10])
+        d_left = (exp_dt - today_dt).days
+        if d_left < 0:
+            return "exp", f"{s[:10]} (만료)"
+        if d_left <= alert_threshold_days:
+            return "warn", f"{s[:10]} (D-{d_left})"
+        return "ok", s[:10]
+    except Exception:
+        return "warn", s
 
-    ac_info, ac_edit, ac_con, ac_ret, ac_del = st.columns([2.1, 0.88, 1.05, 0.88, 0.68], vertical_alignment="center")
-    with ac_info:
-        if has_sel:
-            st.markdown(
-                f'<span class="crud-sel-pill">✓ [{kind}] {sel_nm} ({sel_st}) 선택됨</span>',
-                unsafe_allow_html=True,
-            )
+
+def _serialize_roster_rows(df_view: pd.DataFrame, is_reg: bool) -> list[dict]:
+    items = []
+    for _, r in df_view.iterrows():
+        nm = str(r.get("이름", "")).strip()
+        act = str(r.get("실근무자", "")).strip()
+        h_state, h_lbl = _format_health_badge_info(str(r.get("보건증만료일", "")))
+        con_st = contract_status_by_name.get(nm) or contract_status_by_name.get(act) or ""
+        rec = {
+            "sheet_row": int(r["_sheet_row"]),
+            "name": nm,
+            "actual": act if (act and act != nm) else "",
+            "status": str(r.get("상태", "재직")).strip(),
+            "phone": str(r.get("연락처", "")).strip(),
+            "bank": str(r.get("은행명", "")).strip(),
+            "account": str(r.get("계좌번호", "")).strip(),
+            "health_state": h_state,
+            "health_label": h_lbl,
+            "join_date": str(r.get("입사일자", "")).strip(),
+            "retire_date": str(r.get("퇴사일자", "")).strip(),
+            "memo": str(r.get("메모", "")).strip(),
+            "contract_st": con_st,
+        }
+        if is_reg:
+            rec["cpay_fmt"] = f"{clean_int(r.get('계약급여', 0)):,}원"
+            rec["tax_fmt"] = f"-{clean_int(r.get('제세금', 0)):,}원"
+            rec["net_fmt"] = f"{clean_int(r.get('계산급여', 0)):,}원"
         else:
-            st.markdown(
-                '<span class="crud-hint-pill">표 왼쪽 체크박스를 선택하면 우측 작업 버튼이 활성화됩니다</span>',
-                unsafe_allow_html=True,
-            )
-    with ac_edit:
-        if st.button("✏️ 정보 수정", type="primary" if has_sel else "secondary", disabled=not has_sel, width="stretch", key=f"act_edit_{kind}_{selected_store}"):
-            _open_edit_staff_dialog(kind, selected_row)
-    with ac_con:
-        if st.button("💬 계약서 발송", disabled=(not has_sel or sel_st == "퇴사"), width="stretch", key=f"act_con_{kind}_{selected_store}"):
-            _open_issue_contract_dialog(preselected_kind=kind, preselected_row=selected_row)
-    with ac_ret:
-        ret_lbl = "🔄 재입사 복귀" if (has_sel and sel_st == "퇴사") else "🚪 퇴사 처리"
-        if st.button(ret_lbl, disabled=not has_sel, width="stretch", key=f"act_ret_{kind}_{selected_store}"):
-            _open_retire_or_rehire_dialog(kind, selected_row)
-    with ac_del:
-        if st.button("🗑️ 삭제", disabled=not has_sel, width="stretch", key=f"act_del_{kind}_{selected_store}"):
-            _open_delete_staff_dialog(kind, selected_row)
+            rec["wage_fmt"] = f"{clean_int(r.get('시급', 0)):,}원"
+        items.append(rec)
+    return items
 
 
 # ==============================================================================
-# 1. 파트타임 직원 명부 (조회 + 행 선택 CRUD)
+# 1. 파트타임 직원 명부 (1클릭 행 선택 → 통합 관리 팝업)
 # ==============================================================================
 df_part_view = _filter_staff_df(df_part)
 active_part_total = int((df_part["상태"] != "퇴사").sum()) if not df_part.empty else 0
@@ -1407,47 +1834,32 @@ active_part_total = int((df_part["상태"] != "퇴사").sum()) if not df_part.em
 render_section_banner(
     "1. 파트타임 직원 명부",
     badge=f"재직 {active_part_total}명 · 표시 {len(df_part_view)}명",
-    subtitle="연락처·시급·계좌·보건증 한눈에 조회 · 왼쪽 체크박스 선택 후 수정/계약서/퇴사/삭제 실행",
+    subtitle="직원 줄(또는 우측 [관리])을 클릭하면 수정 · 계약서 발송 · 퇴사 처리 팝업이 바로 열립니다",
     accent="blue",
 )
-
-part_act_slot = st.container()
-sel_part_row = None
 
 if df_part_view.empty:
     st.info("조건에 해당하는 파트타임 직원이 없습니다.")
 else:
-    p_cols = ["이름", "실근무자", "연락처", "시급", "은행명", "계좌번호", "보건증만료일", "입사일자"]
-    if status_filter != "재직자":
-        p_cols.extend(["퇴사일자", "상태"])
-    p_cols.extend(["주민번호", "메모"])
-    if not df_part_view["실근무자"].astype(str).str.strip().any():
-        p_cols.remove("실근무자")
-
-    p_disp = df_part_view[p_cols].copy()
-    p_disp["시급"] = p_disp["시급"].apply(lambda x: f"{clean_int(x):,}원" if clean_int(x) > 0 else "")
-    p_grid_key = f"part_grid_{selected_store}_{status_filter}_{search_kw}_{sel_ver}"
-    p_height = max(170, min(len(p_disp) * 33 + 42, 380))
-    p_evt = st.dataframe(
-        p_disp,
-        width="stretch",
-        hide_index=True,
-        row_height=31,
-        height=p_height,
-        on_select="rerun",
-        selection_mode="single-row",
-        key=p_grid_key,
+    part_res = mount_staff_roster_table(
+        kind="파트타임",
+        rows=_serialize_roster_rows(df_part_view, is_reg=False),
+        is_reg=False,
+        show_retire=(status_filter != "재직자"),
+        key=f"roster_part_{selected_store}",
     )
-    p_sel_rows = p_evt.selection.rows if p_evt and p_evt.selection else []
-    if p_sel_rows and p_sel_rows[0] < len(df_part_view):
-        sel_part_row = df_part_view.iloc[p_sel_rows[0]].to_dict()
-
-with part_act_slot:
-    _render_crud_action_bar("파트타임", sel_part_row)
+    part_clicked = getattr(part_res, "clicked", None)
+    if not _dialog_opened and isinstance(part_clicked, dict) and part_clicked.get("sheet_row"):
+        target_sr = int(part_clicked["sheet_row"])
+        matched_p = df_part[df_part["_sheet_row"] == target_sr]
+        if not matched_p.empty:
+            _dialog_opened = True
+            st.session_state.pop(f"_staff_dlg_submode_{selected_store}_파트타임_{target_sr}", None)
+            _open_manage_staff_dialog("파트타임", matched_p.iloc[0].to_dict())
 
 
 # ==============================================================================
-# 2. 정규직 직원 명부 (조회 + 행 선택 CRUD)
+# 2. 정규직 직원 명부 (1클릭 행 선택 → 통합 관리 팝업)
 # ==============================================================================
 df_reg_view = _filter_staff_df(df_reg)
 active_reg_total = int((df_reg["상태"] != "퇴사").sum()) if not df_reg.empty else 0
@@ -1455,49 +1867,32 @@ active_reg_total = int((df_reg["상태"] != "퇴사").sum()) if not df_reg.empty
 render_section_banner(
     "2. 정규직 직원 명부",
     badge=f"재직 {active_reg_total}명 · 표시 {len(df_reg_view)}명",
-    subtitle="계약급여·제세금·계산급여·연락처 한눈에 조회 · 왼쪽 체크박스 선택 후 수정/계약서/퇴사/삭제 실행",
+    subtitle="직원 줄(또는 우측 [관리])을 클릭하면 수정 · 계약서 발송 · 퇴사 처리 팝업이 바로 열립니다",
     accent="indigo",
 )
-
-reg_act_slot = st.container()
-sel_reg_row = None
 
 if df_reg_view.empty:
     st.info("조건에 해당하는 정규직 직원이 없습니다.")
 else:
-    r_cols = ["이름", "실근무자", "연락처", "계약급여", "제세금", "계산급여", "은행명", "계좌번호", "보건증만료일", "입사일자"]
-    if status_filter != "재직자":
-        r_cols.extend(["퇴사일자", "상태"])
-    r_cols.extend(["주민번호", "메모"])
-    if not df_reg_view["실근무자"].astype(str).str.strip().any():
-        r_cols.remove("실근무자")
-
-    r_disp = df_reg_view[r_cols].copy()
-    r_disp["계약급여"] = r_disp["계약급여"].apply(lambda x: f"{clean_int(x):,}원" if clean_int(x) > 0 else "")
-    r_disp["제세금"] = r_disp["제세금"].apply(lambda x: f"{clean_int(x):,}원")
-    r_disp["계산급여"] = r_disp["계산급여"].apply(lambda x: f"{clean_int(x):,}원" if clean_int(x) > 0 else "")
-    r_grid_key = f"reg_grid_{selected_store}_{status_filter}_{search_kw}_{sel_ver}"
-    r_height = max(145, min(len(r_disp) * 33 + 42, 290))
-    r_evt = st.dataframe(
-        r_disp,
-        width="stretch",
-        hide_index=True,
-        row_height=31,
-        height=r_height,
-        on_select="rerun",
-        selection_mode="single-row",
-        key=r_grid_key,
+    reg_res = mount_staff_roster_table(
+        kind="정규직",
+        rows=_serialize_roster_rows(df_reg_view, is_reg=True),
+        is_reg=True,
+        show_retire=(status_filter != "재직자"),
+        key=f"roster_reg_{selected_store}",
     )
-    r_sel_rows = r_evt.selection.rows if r_evt and r_evt.selection else []
-    if r_sel_rows and r_sel_rows[0] < len(df_reg_view):
-        sel_reg_row = df_reg_view.iloc[r_sel_rows[0]].to_dict()
-
-with reg_act_slot:
-    _render_crud_action_bar("정규직", sel_reg_row)
+    reg_clicked = getattr(reg_res, "clicked", None)
+    if not _dialog_opened and isinstance(reg_clicked, dict) and reg_clicked.get("sheet_row"):
+        target_sr = int(reg_clicked["sheet_row"])
+        matched_r = df_reg[df_reg["_sheet_row"] == target_sr]
+        if not matched_r.empty:
+            _dialog_opened = True
+            st.session_state.pop(f"_staff_dlg_submode_{selected_store}_정규직_{target_sr}", None)
+            _open_manage_staff_dialog("정규직", matched_r.iloc[0].to_dict())
 
 
 # ==============================================================================
-# 3. 전자 근로계약서 발급 및 서명 현황 (팝업 발급 · 목록 조회 · 카톡 재발송)
+# 3. 전자 근로계약서 발급 및 서명 현황
 # ==============================================================================
 st.divider()
 con_h1, con_h2 = st.columns([3.3, 1.0], vertical_alignment="center")
@@ -1509,59 +1904,58 @@ with con_h1:
         accent="emerald",
     )
 with con_h2:
-    if st.button("➕ 새 근로계약서 발급 · 발송", type="primary", width="stretch", key=f"btn_sec3_new_con_{selected_store}"):
+    if st.button("➕ 새 근로계약서 발급 · 발송", type="primary", width="stretch", key=f"btn_sec3_new_con_{selected_store}") and not _dialog_opened:
+        _dialog_opened = True
         _open_issue_contract_dialog()
 
-try:
-    all_contracts = load_contracts_cached(db_id, cache_ver=get_db_cache_version(db_id))
-    if not all_contracts:
-        st.info("아직 발급된 전자 근로계약서가 없습니다.")
-    else:
-        for item in reversed(all_contracts[-20:]):
-            cid_val = item.get("계약ID", "")
-            emp_nm = item.get("직원명", "")
-            is_done = item.get("상태") == "서명완료"
-            status_badge = "✓ 서명완료" if is_done else "· 서명대기"
-            nda_badge = " · 비밀유지서약" if str(item.get("비밀유지서약", "")).upper() == "Y" else ""
-            minor_badge = " · 친권자동의" if str(item.get("연소근로자여부", "")).upper() == "Y" else ""
-            link_url = build_contract_sign_url(cid_val, selected_store)
-            item_ph = resolve_staff_phone(emp_nm, str(item.get("연락처", "")), staff_phone_map)
+if not all_contracts:
+    st.info("아직 발급된 전자 근로계약서가 없습니다.")
+else:
+    for item in reversed(all_contracts[-20:]):
+        cid_val = item.get("계약ID", "")
+        emp_nm = item.get("직원명", "")
+        is_done = item.get("상태") == "서명완료"
+        status_badge = "✓ 서명완료" if is_done else "· 서명대기"
+        nda_badge = " · 비밀유지서약" if str(item.get("비밀유지서약", "")).upper() == "Y" else ""
+        minor_badge = " · 친권자동의" if str(item.get("연소근로자여부", "")).upper() == "Y" else ""
+        link_url = build_contract_sign_url(cid_val, selected_store)
+        item_ph = resolve_staff_phone(emp_nm, str(item.get("연락처", "")), staff_phone_map)
 
-            with st.container(border=True):
-                r1, r2, r3 = st.columns([2.7, 2.2, 2.3], vertical_alignment="center")
-                with r1:
-                    st.markdown(f"**{emp_nm}** · {status_badge}{nda_badge}{minor_badge} ({item.get('계약유형')})")
-                    st.caption(
-                        f"입사일: {item.get('근로개시일')} | {item.get('임금구분')} {clean_int(item.get('금액', 0)):,}원"
-                        + (f" | 📞 {item_ph}" if item_ph else "")
-                    )
-                with r2:
-                    if is_done:
-                        st.caption(f"서명일시: {item.get('서명일시')}")
-                        st.caption(f"연락처: {item.get('연락처') or item_ph} / 보건증제출: {item.get('보건증제출일')}")
-                    else:
-                        st.code(link_url, language="text")
-                with r3:
-                    if is_done:
-                        d_col1, d_col2 = st.columns(2)
-                        with d_col1:
-                            if item.get("드라이브PDF링크"):
-                                st.link_button("PDF 열기", item.get("드라이브PDF링크"), width="stretch")
-                        with d_col2:
-                            if st.button("💬 사본 카톡", key=f"res_done_k_{selected_store}_{cid_val}", width="stretch"):
-                                _open_contract_resend_dialog(item)
-                    else:
-                        b_col1, b_col2 = st.columns(2)
-                        with b_col1:
-                            if st.button("💬 카톡 발송", type="primary", key=f"resend_{selected_store}_{cid_val}", width="stretch"):
-                                _open_contract_resend_dialog(item)
-                        with b_col2:
-                            if st.button("대기 삭제", key=f"del_c_{selected_store}_{cid_val}", width="stretch"):
-                                if delete_contract_by_id(st.secrets, cid_val, db_id=db_id):
-                                    _clear_all_staff_caches()
-                                    st.toast(f"[{emp_nm}] 님의 서명대기 계약서를 삭제했습니다.")
-                                    st.rerun()
-                                else:
-                                    st.error("삭제 대상을 찾지 못했습니다.")
-except Exception as e:
-    st.warning(f"근로계약서 목록을 불러오는 중 오류가 발생했습니다: {e}")
+        with st.container(border=True):
+            r1, r2, r3 = st.columns([2.7, 2.2, 2.3], vertical_alignment="center")
+            with r1:
+                st.markdown(f"**{emp_nm}** · {status_badge}{nda_badge}{minor_badge} ({item.get('계약유형')})")
+                st.caption(
+                    f"입사일: {item.get('근로개시일')} | {item.get('임금구분')} {clean_int(item.get('금액', 0)):,}원"
+                    + (f" | 📞 {item_ph}" if item_ph else "")
+                )
+            with r2:
+                if is_done:
+                    st.caption(f"서명일시: {item.get('서명일시')}")
+                    st.caption(f"연락처: {item.get('연락처') or item_ph} / 보건증제출: {item.get('보건증제출일')}")
+                else:
+                    st.code(link_url, language="text")
+            with r3:
+                if is_done:
+                    d_col1, d_col2 = st.columns(2)
+                    with d_col1:
+                        if item.get("드라이브PDF링크"):
+                            st.link_button("PDF 열기", item.get("드라이브PDF링크"), width="stretch")
+                    with d_col2:
+                        if st.button("💬 사본 카톡", key=f"res_done_k_{selected_store}_{cid_val}", width="stretch") and not _dialog_opened:
+                            _dialog_opened = True
+                            _open_contract_resend_dialog(item)
+                else:
+                    b_col1, b_col2 = st.columns(2)
+                    with b_col1:
+                        if st.button("💬 카톡 발송", type="primary", key=f"resend_{selected_store}_{cid_val}", width="stretch") and not _dialog_opened:
+                            _dialog_opened = True
+                            _open_contract_resend_dialog(item)
+                    with b_col2:
+                        if st.button("대기 삭제", key=f"del_c_{selected_store}_{cid_val}", width="stretch"):
+                            if delete_contract_by_id(st.secrets, cid_val, db_id=db_id):
+                                _clear_all_staff_caches()
+                                st.toast(f"[{emp_nm}] 님의 서명대기 계약서를 삭제했습니다.")
+                                st.rerun()
+                            else:
+                                st.error("삭제 대상을 찾지 못했습니다.")
