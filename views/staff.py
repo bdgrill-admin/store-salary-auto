@@ -103,10 +103,12 @@ apply_base_theme(max_width=1360)
 
 
 # ==============================================================================
-# 1클릭 인터랙티브 직원 명부 CCv2 컴포넌트 (체크박스·중복 툴바 없는 모던 HR 테이블)
+# 1클릭 반응형 직원 명부 CCv2 컴포넌트
+#   - PC/태블릿: 다이어트 압축 테이블 + 좌측 '직원명' 틀고정(Sticky)
+#   - 핸드폰/좁은창: 가로 스크롤 0% 2줄 컴팩트 카드 리스트 + 원터치 통화/계좌복사
 # ==============================================================================
 _ROSTER_HTML = """
-<div id="sr-root" class="sr-wrap"></div>
+<div id="sr-root" class="sr-outer"></div>
 """
 
 _ROSTER_CSS = """
@@ -116,76 +118,114 @@ _ROSTER_CSS = """
   font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
 }
 * { box-sizing: border-box; }
-.sr-wrap {
+.sr-outer {
+  width: 100%;
+  container-type: inline-size;
+  container-name: srbox;
+}
+.sr-desktop-wrap {
   width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   background: #FFFFFF;
   border: 1px solid #CBD5E1;
   border-radius: 10px;
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
 }
+.sr-mobile-list {
+  display: none;
+  width: 100%;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+}
+
+/* ---- PC / 태블릿 압축 테이블 + 좌측 직원명 Sticky 틀고정 ---- */
 table.sr-tbl {
   width: 100%;
-  border-collapse: collapse;
-  font-size: 0.85rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.84rem;
   color: #0F172A;
 }
 table.sr-tbl thead th {
   background: #F8FAFC;
   color: #475569;
-  font-size: 0.77rem;
+  font-size: 0.76rem;
   font-weight: 800;
   text-align: left;
-  padding: 10px 12px;
+  padding: 9px 10px;
   border-bottom: 1.5px solid #E2E8F0;
   white-space: nowrap;
 }
 table.sr-tbl thead th.r { text-align: right; }
 table.sr-tbl thead th.c { text-align: center; }
+table.sr-tbl thead th.sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: #F8FAFC;
+  border-right: 1px solid #E2E8F0;
+}
 
 table.sr-tbl tbody tr {
-  border-bottom: 1px solid #EEF2F6;
   cursor: pointer;
   transition: background-color 0.1s ease;
 }
-table.sr-tbl tbody tr:last-child {
+table.sr-tbl tbody td {
+  padding: 8px 10px;
+  vertical-align: middle;
+  white-space: nowrap;
+  border-bottom: 1px solid #EEF2F6;
+  background: #FFFFFF;
+}
+table.sr-tbl tbody tr:last-child td {
   border-bottom: none;
 }
-table.sr-tbl tbody tr:hover {
+table.sr-tbl tbody td.sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  border-right: 1px solid #EEF2F6;
+}
+table.sr-tbl tbody tr:hover td {
   background: #F1F5F9;
 }
-table.sr-tbl tbody tr.hlth-miss {
+table.sr-tbl tbody tr.hlth-miss td {
   background: #FEFCE8;
+}
+table.sr-tbl tbody tr.hlth-miss td.sticky-col {
   box-shadow: inset 4px 0 0 #F59E0B;
 }
-table.sr-tbl tbody tr.hlth-miss:hover {
+table.sr-tbl tbody tr.hlth-miss:hover td {
   background: #FEF9C3;
 }
-table.sr-tbl tbody tr.hlth-warn {
+table.sr-tbl tbody tr.hlth-warn td {
   background: #FFF7ED;
+}
+table.sr-tbl tbody tr.hlth-warn td.sticky-col {
   box-shadow: inset 4px 0 0 #EA580C;
 }
-table.sr-tbl tbody tr.hlth-warn:hover {
+table.sr-tbl tbody tr.hlth-warn:hover td {
   background: #FFEDD5;
 }
-table.sr-tbl tbody tr.hlth-exp {
+table.sr-tbl tbody tr.hlth-exp td {
   background: #FFF1F2;
+}
+table.sr-tbl tbody tr.hlth-exp td.sticky-col {
   box-shadow: inset 4px 0 0 #E11D48;
 }
-table.sr-tbl tbody tr.hlth-exp:hover {
+table.sr-tbl tbody tr.hlth-exp:hover td {
   background: #FFE4E6;
 }
-table.sr-tbl tbody tr.retired {
+table.sr-tbl tbody tr.retired td {
   background: #FAFAFA;
   color: #64748B;
 }
-table.sr-tbl tbody tr.retired:hover {
+table.sr-tbl tbody tr.retired:hover td {
   background: #F1F5F9;
-}
-table.sr-tbl tbody td {
-  padding: 9px 12px;
-  vertical-align: middle;
-  white-space: nowrap;
 }
 table.sr-tbl tbody td.r {
   text-align: right;
@@ -194,22 +234,23 @@ table.sr-tbl tbody td.r {
 table.sr-tbl tbody td.c {
   text-align: center;
 }
+
 .sr-name-cell {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 .sr-nm {
   font-weight: 800;
   color: #0F172A;
   font-size: 0.9rem;
 }
-tr.retired .sr-nm {
+tr.retired .sr-nm, .sr-m-card.retired .sr-nm {
   color: #64748B;
 }
 .sr-sub-tag {
   display: inline-block;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 999px;
@@ -217,29 +258,24 @@ tr.retired .sr-nm {
   color: #475569;
   border: 1px solid #CBD5E1;
 }
-.sr-con-ok {
-  background: #ECFDF5;
-  color: #047857;
-  border-color: #A7F3D0;
-}
-.sr-con-wait {
-  background: #FFFBEB;
-  color: #B45309;
-  border-color: #FDE68A;
-}
 .sr-ret-tag {
   background: #F1F5F9;
   color: #64748B;
   border-color: #CBD5E1;
 }
-.sr-phone {
+.sr-phone-link {
   font-weight: 700;
   color: #1E293B;
+  text-decoration: none;
   font-variant-numeric: tabular-nums;
+}
+.sr-phone-link:hover {
+  color: #1D4ED8;
+  text-decoration: underline;
 }
 .sr-muted {
   color: #94A3B8;
-  font-size: 0.79rem;
+  font-size: 0.78rem;
 }
 .sr-pay {
   font-weight: 800;
@@ -251,10 +287,17 @@ tr.retired .sr-nm {
   color: #1D4ED8;
   font-variant-numeric: tabular-nums;
 }
+.sr-pay-sub {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #64748B;
+}
 .sr-acct-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-variant-numeric: tabular-nums;
 }
 .sr-copy-btn {
@@ -266,6 +309,7 @@ tr.retired .sr-nm {
   font-size: 0.71rem;
   font-weight: 700;
   cursor: pointer;
+  font-family: inherit;
 }
 .sr-copy-btn:hover {
   background: #EFF6FF;
@@ -280,14 +324,14 @@ tr.retired .sr-nm {
 .sr-cell-inline {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 .sr-con-pill {
   display: inline-flex;
   align-items: center;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 800;
-  padding: 2px 9px;
+  padding: 2px 8px;
   border-radius: 999px;
   line-height: 1.35;
 }
@@ -310,9 +354,9 @@ tr.retired .sr-nm {
   display: inline-flex;
   align-items: center;
   font-family: inherit;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 800;
-  padding: 2px 9px;
+  padding: 2px 8px;
   border-radius: 999px;
   line-height: 1.35;
   cursor: pointer;
@@ -342,7 +386,7 @@ tr.retired .sr-nm {
 }
 .sr-hlth {
   display: inline-block;
-  font-size: 0.77rem;
+  font-size: 0.75rem;
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 999px;
@@ -387,7 +431,7 @@ tr.retired .sr-nm {
 }
 .sr-hlth-miss-ret {
   color: #94A3B8;
-  font-size: 0.77rem;
+  font-size: 0.76rem;
 }
 .sr-pdf-link {
   display: inline-flex;
@@ -396,8 +440,8 @@ tr.retired .sr-nm {
   background: #EFF6FF;
   color: #1D4ED8;
   border-radius: 5px;
-  padding: 2px 6px;
-  font-size: 0.71rem;
+  padding: 2px 5px;
+  font-size: 0.7rem;
   font-weight: 800;
   text-decoration: none;
   line-height: 1.25;
@@ -406,20 +450,21 @@ tr.retired .sr-nm {
   background: #DBEAFE;
   border-color: #93C5FD;
 }
-.sr-memo {
-  max-width: 185px;
+.sr-meta-cell {
+  max-width: 155px;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: #475569;
-  font-size: 0.8rem;
+  color: #64748B;
+  font-size: 0.77rem;
+  font-variant-numeric: tabular-nums;
 }
 .sr-manage-btn {
   border: 1px solid #CBD5E1;
   background: #FFFFFF;
   color: #0F172A;
   border-radius: 6px;
-  padding: 5px 11px;
-  font-size: 0.79rem;
+  padding: 4px 9px;
+  font-size: 0.77rem;
   font-weight: 800;
   cursor: pointer;
   transition: all 0.1s ease;
@@ -429,10 +474,146 @@ table.sr-tbl tbody tr:hover .sr-manage-btn {
   border-color: #0F172A;
   color: #FFFFFF;
 }
+
+/* ---- 모바일 · 작은 화면 2줄 카드 리스트 (가로 스크롤 0%) ---- */
+.sr-m-card {
+  padding: 10px 12px;
+  border-bottom: 1px solid #EEF2F6;
+  background: #FFFFFF;
+  cursor: pointer;
+  transition: background-color 0.1s ease;
+}
+.sr-m-card:last-child {
+  border-bottom: none;
+}
+.sr-m-card:active {
+  background: #F1F5F9;
+}
+.sr-m-card.hlth-miss {
+  background: #FEFCE8;
+  box-shadow: inset 4px 0 0 #F59E0B;
+}
+.sr-m-card.hlth-warn {
+  background: #FFF7ED;
+  box-shadow: inset 4px 0 0 #EA580C;
+}
+.sr-m-card.hlth-exp {
+  background: #FFF1F2;
+  box-shadow: inset 4px 0 0 #E11D48;
+}
+.sr-m-card.retired {
+  background: #FAFAFA;
+  color: #64748B;
+}
+.sr-m-row1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sr-m-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.sr-m-dot {
+  color: #CBD5E1;
+  font-weight: 700;
+}
+.sr-m-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+.sr-m-row2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 6px;
+}
+.sr-m-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.sr-m-tel {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.79rem;
+  font-weight: 700;
+  color: #1E293B;
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+  background: rgba(241, 245, 249, 0.85);
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+  padding: 2px 7px;
+}
+.sr-m-tel:active {
+  background: #DBEAFE;
+  color: #1D4ED8;
+}
+.sr-m-acct-btn {
+  padding: 2px 7px;
+  font-size: 0.74rem;
+  border-radius: 6px;
+}
+.sr-m-chev {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #64748B;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sr-m-memo {
+  margin-top: 5px;
+  font-size: 0.74rem;
+  color: #64748B;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 768px) {
+  .sr-desktop-wrap { display: none; }
+  .sr-mobile-list { display: block; }
+}
+@container srbox (max-width: 700px) {
+  .sr-desktop-wrap { display: none; }
+  .sr-mobile-list { display: block; }
+}
 """
 
 _ROSTER_JS = """
 const BOUND = new WeakSet();
+
+const SHORT_BANK_MAP = {
+  "카카오뱅크": "카카오",
+  "토스뱅크": "토스",
+  "케이뱅크": "케이",
+  "신한은행": "신한",
+  "우리은행": "우리",
+  "하나은행": "하나",
+  "IBK기업은행": "IBK기업",
+  "새마을금고": "새마을",
+  "대구은행(iM뱅크)": "iM뱅크",
+  "SC제일은행": "SC제일",
+  "부산은행": "부산",
+  "광주은행": "광주",
+  "전북은행": "전북",
+  "경남은행": "경남",
+  "수협은행": "수협",
+};
 
 function esc(s) {
   return String(s == null ? "" : s)
@@ -440,6 +621,23 @@ function esc(s) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function shortBank(b) {
+  const s = String(b || "").trim();
+  return SHORT_BANK_MAP[s] || s;
+}
+
+function shortDate(d) {
+  const s = String(d || "").trim();
+  if (/^[0-9]{4}-[0-9]{2}-[0-9]{2}/.test(s)) {
+    return s.slice(2, 10).replace(/-/g, ".");
+  }
+  return s;
+}
+
+function phoneDigits(p) {
+  return String(p || "").replace(/[^0-9]/g, "");
 }
 
 export default function (component) {
@@ -453,29 +651,21 @@ export default function (component) {
   const showRetireCol = Boolean(d.show_retire);
   const rows = Array.isArray(d.rows) ? d.rows : [];
 
-  let headCols = `
-    <th>직원명</th>
+  const payHeader = isReg ? `<th class="r">실지급 (세전)</th>` : `<th class="r">시급</th>`;
+  const headCols = `
+    <th class="sticky-col">직원명</th>
     <th>연락처</th>
-  `;
-  if (isReg) {
-    headCols += `
-      <th class="r">계약급여</th>
-      <th class="r">제세금</th>
-      <th class="r">실지급(계산)</th>
-    `;
-  } else {
-    headCols += `<th class="r">시급</th>`;
-  }
-  headCols += `
+    ${payHeader}
     <th>입금계좌</th>
     <th>근로계약서</th>
     <th>보건증</th>
-    <th>입사일${showRetireCol ? " / 퇴사일" : ""}</th>
-    <th>메모</th>
+    <th>입사${showRetireCol ? "/퇴사" : ""} · 메모</th>
     <th class="c">관리</th>
   `;
 
   let bodyHtml = "";
+  let mobileHtml = "";
+
   rows.forEach((r) => {
     const isRet = r.status === "퇴사";
     let rowCls = "";
@@ -491,40 +681,49 @@ export default function (component) {
     const actBadge = r.actual ? `<span class="sr-sub-tag">실근무:${esc(r.actual)}</span>` : "";
     const retBadge = isRet ? `<span class="sr-sub-tag sr-ret-tag">퇴사</span>` : "";
 
+    const pDigits = phoneDigits(r.phone);
     const phHtml = r.phone
-      ? `<span class="sr-phone">${esc(r.phone)}</span>`
+      ? `<a class="sr-phone-link" href="tel:${esc(pDigits)}" data-ext-link="1" title="클릭/터치 시 전화 연결">${esc(r.phone)}</a>`
       : `<span class="sr-muted">미등록</span>`;
 
     let payCells = "";
     if (isReg) {
-      payCells = `
-        <td class="r sr-pay">${esc(r.cpay_fmt)}</td>
-        <td class="r" style="color:#64748B;">${esc(r.tax_fmt)}</td>
-        <td class="r sr-pay-net">${esc(r.net_fmt)}</td>
-      `;
+      const regTip = `계약 ${r.cpay_fmt} / 제세금 ${r.tax_fmt} / 실지급 ${r.net_fmt}`;
+      const grossShort = r.cpay_short ? `<span class="sr-pay-sub">(${esc(r.cpay_short)})</span>` : "";
+      payCells = `<td class="r" title="${esc(regTip)}"><span class="sr-pay-net">${esc(r.net_fmt)}</span>${grossShort}</td>`;
     } else {
       payCells = `<td class="r sr-pay">${esc(r.wage_fmt)}</td>`;
     }
 
     const acctFull = [r.bank, r.account].filter(Boolean).join(" ").trim();
+    const sBank = shortBank(r.bank);
+    const acctDisp = [sBank, r.account].filter(Boolean).join(" ").trim();
     const acctHtml = acctFull
-      ? `<span class="sr-acct-wrap"><span>${esc(acctFull)}</span><button type="button" class="sr-copy-btn" data-copy="${esc(acctFull)}" title="계좌 복사">복사</button></span>`
+      ? `<span class="sr-acct-wrap" title="${esc(acctFull)}"><span>${esc(acctDisp)}</span><button type="button" class="sr-copy-btn" data-copy="${esc(acctFull)}" data-default-lbl="복사" title="계좌 복사">복사</button></span>`
       : `<span class="sr-muted">-</span>`;
 
     const conPdfBtn = r.con_pdf
       ? `<a class="sr-pdf-link" href="${esc(r.con_pdf)}" target="_blank" rel="noopener noreferrer" data-ext-link="1" title="계약서 PDF 새 창 열기">PDF ↗</a>`
       : "";
     let conInner = `<span class="sr-muted">-</span>`;
+    let mConInner = "";
     if (r.con_state === "done" || r.con_state === "paper_pdf") {
+      const mConShort = r.con_state === "paper_pdf" ? "✓서면" : "✓계약";
       conInner = `<span class="sr-con-pill sr-con-done">${esc(r.con_label)}</span>${conPdfBtn}`;
+      mConInner = `<span class="sr-con-pill sr-con-done">${mConShort}</span>${conPdfBtn}`;
     } else if (r.con_state === "legacy") {
       conInner = `<span class="sr-con-pill sr-con-legacy" title="기존(종이) 근로계약 체결 확인됨">${esc(r.con_label)}</span>${conPdfBtn}`;
+      mConInner = `<span class="sr-con-pill sr-con-legacy">✓기존계약</span>`;
     } else if (r.con_state === "wait") {
       conInner = isRet
         ? `<span class="sr-con-pill sr-con-wait-static">📤 ${esc(r.con_label)}</span>`
         : `<button type="button" class="sr-act-pill sr-con-wait-btn" data-cell-act="resend_contract" title="클릭하여 근로계약서 서명 링크 카톡 재발송">📤 ${esc(r.con_label)}</button>`;
+      mConInner = isRet
+        ? `<span class="sr-con-pill sr-con-wait-static">📤서명대기</span>`
+        : `<button type="button" class="sr-act-pill sr-con-wait-btn" data-cell-act="resend_contract">📤서명대기</button>`;
     } else if (!isRet) {
       conInner = `<button type="button" class="sr-act-pill sr-con-miss-btn" data-cell-act="issue_contract" title="클릭하여 전자 근로계약서 바로 발급·발송">⚠️ 미계약</button>`;
+      mConInner = `<button type="button" class="sr-act-pill sr-con-miss-btn" data-cell-act="issue_contract">⚠️미계약</button>`;
     }
     const conHtml = `<span class="sr-cell-inline">${conInner}</span>`;
 
@@ -532,30 +731,47 @@ export default function (component) {
       ? `<a class="sr-pdf-link" href="${esc(r.health_pdf)}" target="_blank" rel="noopener noreferrer" data-ext-link="1" title="보건증 원본 새 창 열기">원본 ↗</a>`
       : "";
     let hlthInner = `<span class="sr-hlth-miss-ret">-</span>`;
+    let mHlthInner = "";
+    const shortHDate = shortDate(r.health_label);
+    const dMatch = String(r.health_label || "").match(/[(]D-[0-9]+[)]/);
+    const warnShort = dMatch ? `보건증 ${dMatch[0].slice(1, -1)}` : `보건증 ${shortHDate}`;
+
     if (isRet) {
       if (r.health_state !== "miss") {
         hlthInner = `<span class="sr-hlth sr-hlth-ok">${esc(r.health_label)}</span>${hlthPdfBtn}`;
+        mHlthInner = `<span class="sr-hlth sr-hlth-ok">보건증 ${esc(shortHDate)}</span>${hlthPdfBtn}`;
       }
     } else if (r.health_req_pending) {
       hlthInner = `<button type="button" class="sr-act-pill sr-hlth-req-btn" data-cell-act="open_docs" title="${esc(r.health_req_title || "클릭하여 서류함 열기")}">📤 ${esc(r.health_req_label)}</button>${hlthPdfBtn}`;
+      mHlthInner = `<button type="button" class="sr-act-pill sr-hlth-req-btn" data-cell-act="open_docs">📤보건증대기</button>${hlthPdfBtn}`;
     } else if (r.health_state === "exp") {
       hlthInner = `<button type="button" class="sr-act-pill sr-hlth-exp-btn" data-cell-act="open_docs" title="클릭하여 보건증 갱신 링크 발송 또는 직접 등록">🚨 ${esc(r.health_label)}</button>${hlthPdfBtn}`;
+      mHlthInner = `<button type="button" class="sr-act-pill sr-hlth-exp-btn" data-cell-act="open_docs">🚨보건증만료</button>${hlthPdfBtn}`;
     } else if (r.health_state === "warn") {
       hlthInner = `<button type="button" class="sr-act-pill sr-hlth-warn-btn" data-cell-act="open_docs" title="클릭하여 보건증 갱신 링크 발송 또는 직접 등록">⚠️ ${esc(r.health_label)}</button>${hlthPdfBtn}`;
+      mHlthInner = `<button type="button" class="sr-act-pill sr-hlth-warn-btn" data-cell-act="open_docs">⚠️${esc(warnShort)}</button>${hlthPdfBtn}`;
     } else if (r.health_state === "miss") {
       hlthInner = `<button type="button" class="sr-act-pill sr-hlth-miss-btn" data-cell-act="open_docs" title="클릭하여 보건증 제출 링크 발송 또는 직접 등록">⚠️ 미등록</button>`;
+      mHlthInner = `<button type="button" class="sr-act-pill sr-hlth-miss-btn" data-cell-act="open_docs">⚠️보건증미등록</button>`;
     } else {
       hlthInner = `<span class="sr-hlth sr-hlth-ok">${esc(r.health_label)}</span>${hlthPdfBtn}`;
+      mHlthInner = `<span class="sr-hlth sr-hlth-ok">보건증 ${esc(shortHDate)}</span>${hlthPdfBtn}`;
     }
     const hlthHtml = `<span class="sr-cell-inline">${hlthInner}</span>`;
 
-    const dateTxt = showRetireCol && r.retire_date
-      ? `${esc(r.join_date)} → ${esc(r.retire_date)}`
-      : esc(r.join_date || "-");
+    const sJoin = shortDate(r.join_date);
+    const sRet = shortDate(r.retire_date);
+    const dateSpan = showRetireCol && r.retire_date
+      ? `${sJoin}→${sRet}`
+      : (sJoin || "-");
+    const metaParts = [dateSpan];
+    if (r.memo) metaParts.push(r.memo);
+    const metaTxt = metaParts.join(" · ");
+    const metaTip = [r.join_date ? `입사: ${r.join_date}` : "", r.retire_date ? `퇴사: ${r.retire_date}` : "", r.memo || ""].filter(Boolean).join(" / ");
 
     bodyHtml += `
-      <tr class="${rowCls}" data-sheet-row="${r.sheet_row}" data-kind="${esc(kind)}">
-        <td>
+      <tr class="${rowCls}" data-row-item="1" data-sheet-row="${r.sheet_row}" data-kind="${esc(kind)}">
+        <td class="sticky-col">
           <div class="sr-name-cell">
             <span class="sr-nm">${esc(r.name)}</span>
             ${actBadge}${retBadge}
@@ -566,20 +782,72 @@ export default function (component) {
         <td>${acctHtml}</td>
         <td>${conHtml}</td>
         <td>${hlthHtml}</td>
-        <td style="font-variant-numeric:tabular-nums;color:#475569;">${dateTxt}</td>
-        <td class="sr-memo" title="${esc(r.memo || "")}">${esc(r.memo || "")}</td>
+        <td class="sr-meta-cell" title="${esc(metaTip)}">${esc(metaTxt)}</td>
         <td class="c">
           <button type="button" class="sr-manage-btn" data-manage-row="${r.sheet_row}">관리</button>
         </td>
       </tr>
     `;
+
+    /* ---- 모바일 2줄 컴팩트 카드 ---- */
+    const mTelHtml = r.phone
+      ? `<a class="sr-m-tel" href="tel:${esc(pDigits)}" data-ext-link="1">📞 ${esc(r.phone)}</a>`
+      : `<span class="sr-muted">연락처 미등록</span>`;
+    const mAcctLbl = sBank ? `🏦 ${sBank} 계좌복사` : "🏦 계좌복사";
+    const mAcctHtml = acctFull
+      ? `<button type="button" class="sr-copy-btn sr-m-acct-btn" data-copy="${esc(acctFull)}" data-default-lbl="${esc(mAcctLbl)}" title="${esc(acctFull)}">${esc(mAcctLbl)}</button>`
+      : `<span class="sr-muted">계좌 미등록</span>`;
+    const mPayHtml = isReg
+      ? `<span class="sr-pay-net">${esc(r.net_fmt)}</span>`
+      : `<span class="sr-pay">${esc(r.wage_fmt)}</span>`;
+
+    const mExtraParts = [];
+    if (showRetireCol && r.retire_date) {
+      mExtraParts.push(`${sJoin}→${sRet}`);
+    }
+    if (r.memo) {
+      mExtraParts.push(r.memo);
+    }
+    const mMemoHtml = mExtraParts.length > 0
+      ? `<div class="sr-m-memo">${esc(mExtraParts.join(" · "))}</div>`
+      : "";
+
+    mobileHtml += `
+      <div class="sr-m-card ${rowCls}" data-row-item="1" data-sheet-row="${r.sheet_row}" data-kind="${esc(kind)}">
+        <div class="sr-m-row1">
+          <div class="sr-m-who">
+            <span class="sr-nm">${esc(r.name)}</span>
+            ${actBadge}${retBadge}
+            <span class="sr-m-dot">·</span>
+            ${mPayHtml}
+          </div>
+          <div class="sr-m-badges">
+            ${mConInner}
+            ${mHlthInner}
+          </div>
+        </div>
+        <div class="sr-m-row2">
+          <div class="sr-m-sub">
+            ${mTelHtml}
+            ${mAcctHtml}
+          </div>
+          <span class="sr-m-chev">관리 ›</span>
+        </div>
+        ${mMemoHtml}
+      </div>
+    `;
   });
 
   root.innerHTML = `
-    <table class="sr-tbl">
-      <thead><tr>${headCols}</tr></thead>
-      <tbody>${bodyHtml}</tbody>
-    </table>
+    <div class="sr-desktop-wrap">
+      <table class="sr-tbl">
+        <thead><tr>${headCols}</tr></thead>
+        <tbody>${bodyHtml}</tbody>
+      </table>
+    </div>
+    <div class="sr-mobile-list">
+      ${mobileHtml}
+    </div>
   `;
 
   if (!BOUND.has(root)) {
@@ -617,12 +885,13 @@ export default function (component) {
         e.preventDefault();
         e.stopPropagation();
         const txt = copyBtn.getAttribute("data-copy") || "";
+        const defLbl = copyBtn.getAttribute("data-default-lbl") || "복사";
         if (txt) {
           copyText(txt).then(() => {
-            copyBtn.textContent = "복사됨";
+            copyBtn.textContent = "✓ 복사됨";
             copyBtn.classList.add("copied");
             setTimeout(() => {
-              copyBtn.textContent = "복사";
+              copyBtn.textContent = defLbl;
               copyBtn.classList.remove("copied");
             }, 1300);
           }).catch(() => {});
@@ -634,10 +903,10 @@ export default function (component) {
       if (cellActBtn) {
         e.preventDefault();
         e.stopPropagation();
-        const trAct = cellActBtn.closest("tr[data-sheet-row]");
-        if (!trAct) return;
-        const sheetRowAct = parseInt(trAct.getAttribute("data-sheet-row") || "0", 10);
-        const rowKindAct = trAct.getAttribute("data-kind") || "";
+        const rowActEl = cellActBtn.closest("[data-row-item]");
+        if (!rowActEl) return;
+        const sheetRowAct = parseInt(rowActEl.getAttribute("data-sheet-row") || "0", 10);
+        const rowKindAct = rowActEl.getAttribute("data-kind") || "";
         const actType = cellActBtn.getAttribute("data-cell-act") || "manage";
         if (sheetRowAct > 0) {
           setTriggerValue("clicked", {
@@ -650,10 +919,10 @@ export default function (component) {
         return;
       }
 
-      const tr = e.target.closest("tr[data-sheet-row]");
-      if (!tr) return;
-      const sheetRow = parseInt(tr.getAttribute("data-sheet-row") || "0", 10);
-      const rowKind = tr.getAttribute("data-kind") || "";
+      const rowEl = e.target.closest("[data-row-item]");
+      if (!rowEl) return;
+      const sheetRow = parseInt(rowEl.getAttribute("data-sheet-row") || "0", 10);
+      const rowKind = rowEl.getAttribute("data-kind") || "";
       if (sheetRow > 0) {
         setTriggerValue("clicked", {
           kind: rowKind,
@@ -671,7 +940,7 @@ export default function (component) {
 @st.cache_resource
 def _get_roster_component():
     return st.components.v2.component(
-        "bdgrill_staff_roster_table_v3",
+        "bdgrill_staff_roster_table_v4",
         html=_ROSTER_HTML,
         css=_ROSTER_CSS,
         js=_ROSTER_JS,
@@ -2694,20 +2963,61 @@ if st.session_state.get("staff_saved_banner"):
 
 
 # ==============================================================================
-# 상단 심플 컨트롤 바 (통합 검색 · 상태 필터 · 신규 등록 · 계약서 · 미계약 정리 · 보건증 요청)
+# 상단 심플 컨트롤 바 (모바일에서는 2열 버튼 그리드로 자동 압축)
 # ==============================================================================
-with st.container(border=True):
+st.markdown(
+    """
+    <style>
+    @media (max-width: 768px) {
+        .st-key-page_top_hdr_staff div[data-testid="stHorizontalBlock"] {
+            flex-wrap: nowrap !important;
+            gap: 0.35rem !important;
+        }
+        .st-key-page_top_hdr_staff div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(1) {
+            flex: 1 1 auto !important;
+            min-width: 0 !important;
+            width: auto !important;
+        }
+        .st-key-page_top_hdr_staff div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(2) {
+            flex: 0 1 112px !important;
+            min-width: 96px !important;
+            width: auto !important;
+        }
+        .st-key-page_top_hdr_staff div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(3) {
+            flex: 0 0 auto !important;
+            min-width: 88px !important;
+            width: auto !important;
+        }
+        .st-key-staff_top_toolbar div[data-testid="stHorizontalBlock"] {
+            flex-wrap: wrap !important;
+            gap: 0.4rem !important;
+        }
+        .st-key-staff_top_toolbar div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(n+3) {
+            min-width: calc(50% - 0.25rem) !important;
+            flex: 1 1 calc(50% - 0.25rem) !important;
+            width: calc(50% - 0.25rem) !important;
+        }
+        .sec-banner-sub {
+            display: none !important;
+        }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+with st.container(border=True, key="staff_top_toolbar"):
     has_mcon = bool(missing_contract_targets)
     has_hlth = bool(health_alert_targets)
     if has_mcon and has_hlth:
-        tb_cols = st.columns([1.45, 0.95, 0.85, 0.92, 0.80, 0.85], vertical_alignment="center")
+        tb_cols = st.columns([1.45, 0.95, 0.85, 0.90, 0.80, 0.85], vertical_alignment="center")
         tb1, tb2, tb3, tb4, tb_mcon, tb_hlth = tb_cols
     elif has_mcon:
         tb_cols = st.columns([1.65, 1.05, 0.90, 1.00, 0.90], vertical_alignment="center")
         tb1, tb2, tb3, tb4, tb_mcon = tb_cols
         tb_hlth = None
     elif has_hlth:
-        tb_cols = st.columns([1.65, 1.05, 0.88, 1.02, 0.95], vertical_alignment="center")
+        tb_cols = st.columns([1.65, 1.05, 0.88, 1.00, 0.95], vertical_alignment="center")
         tb1, tb2, tb3, tb4, tb_hlth = tb_cols
         tb_mcon = None
     else:
@@ -2718,7 +3028,7 @@ with st.container(border=True):
     with tb1:
         search_kw = st.text_input(
             "직원 검색",
-            placeholder="🔍 이름 · 실근무자 · 연락처 · 계좌번호 · 메모 검색",
+            placeholder="🔍 이름 · 실근무자 · 연락처 · 계좌 · 메모 검색",
             label_visibility="collapsed",
             key=f"staff_search_kw_{selected_store}",
         ).strip()
@@ -2735,11 +3045,11 @@ with st.container(border=True):
             or "재직자"
         )
     with tb3:
-        if st.button("➕ 신규 직원 등록", type="primary", width="stretch", key=f"btn_top_new_staff_{selected_store}") and not _dialog_opened:
+        if st.button("➕ 직원 등록", type="primary", width="stretch", key=f"btn_top_new_staff_{selected_store}") and not _dialog_opened:
             _dialog_opened = True
             _open_create_staff_dialog("파트타임")
     with tb4:
-        if st.button("💬 신규 계약서 발송", width="stretch", key=f"btn_top_new_con_{selected_store}") and not _dialog_opened:
+        if st.button("💬 계약서 발송", width="stretch", key=f"btn_top_new_con_{selected_store}") and not _dialog_opened:
             _dialog_opened = True
             _open_issue_contract_dialog()
     if tb_mcon is not None:
@@ -2749,7 +3059,7 @@ with st.container(border=True):
                 _open_uncontracted_staff_dialog(missing_contract_targets)
     if tb_hlth is not None:
         with tb_hlth:
-            if st.button(f"🏥 보건증 요청 ({len(health_alert_targets)})", width="stretch", key=f"btn_hlth_kakao_{selected_store}") and not _dialog_opened:
+            if st.button(f"🏥 보건증 ({len(health_alert_targets)})", width="stretch", key=f"btn_hlth_kakao_{selected_store}") and not _dialog_opened:
                 _dialog_opened = True
                 _open_health_notify_dialog(health_alert_targets)
 
@@ -2830,7 +3140,13 @@ def _serialize_roster_rows(df_view: pd.DataFrame, is_reg: bool) -> list[dict]:
             "memo": str(r.get("메모", "")).strip(),
         }
         if is_reg:
-            rec["cpay_fmt"] = f"{clean_int(r.get('계약급여', 0)):,}원"
+            cpay_val = clean_int(r.get("계약급여", 0))
+            rec["cpay_fmt"] = f"{cpay_val:,}원"
+            rec["cpay_short"] = (
+                f"세전 {cpay_val // 10000:,}만"
+                if (cpay_val >= 10000 and cpay_val % 10000 == 0)
+                else (f"세전 {cpay_val:,}원" if cpay_val > 0 else "")
+            )
             rec["tax_fmt"] = f"-{clean_int(r.get('제세금', 0)):,}원"
             rec["net_fmt"] = f"{clean_int(r.get('계산급여', 0)):,}원"
         else:
