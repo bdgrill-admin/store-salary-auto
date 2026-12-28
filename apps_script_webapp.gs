@@ -25,6 +25,11 @@ function doPost(e) {
       if (!authPdf.ok) return jsonResponse_(authPdf);
       return jsonResponse_(handleUploadPdf_(data));
     }
+    if (action === "upload_doc") {
+      var authDoc = verifyWebhookSecret_(data);
+      if (!authDoc.ok) return jsonResponse_(authDoc);
+      return jsonResponse_(handleUploadDoc_(data));
+    }
     if (action === "send_email") {
       var authMail = verifyWebhookSecret_(data);
       if (!authMail.ok) return jsonResponse_(authMail);
@@ -134,7 +139,7 @@ function parseRequestPayload_(e) {
 }
 
 // ============================================================================
-// 1. 구글 드라이브 PDF 업로드 (계약서)
+// 1. 구글 드라이브 PDF 업로드 (계약서 및 직원 증빙서류 폴더 자동 분류)
 // ============================================================================
 function handleUploadPdf_(data) {
   var folderId = String(data.folderId || "").trim();
@@ -147,6 +152,32 @@ function handleUploadPdf_(data) {
   var blob = Utilities.newBlob(bytes, "application/pdf", filename);
   var folder = DriveApp.getFolderById(folderId);
   var file = folder.createFile(blob);
+  return { ok: true, url: file.getUrl(), fileId: file.getId() };
+}
+
+function getOrCreateSubFolder_(parentFolder, subName) {
+  var clean = String(subName || "").trim();
+  if (!clean) return parentFolder;
+  var iter = parentFolder.getFoldersByName(clean);
+  if (iter.hasNext()) return iter.next();
+  return parentFolder.createFolder(clean);
+}
+
+function handleUploadDoc_(data) {
+  var folderId = String(data.folderId || "").trim();
+  var filename = String(data.filename || "staff_doc.pdf").trim();
+  var mimeType = String(data.mimeType || "application/pdf").trim();
+  var subFolderName = String(data.subFolderName || "").trim();
+  var base64Data = String(data.base64Data || "");
+  if (!folderId || !base64Data) {
+    return { ok: false, error: "folderId 또는 base64Data가 비어 있습니다." };
+  }
+  var rootFolder = DriveApp.getFolderById(folderId);
+  var hubFolder = getOrCreateSubFolder_(rootFolder, "직원서류함");
+  var targetFolder = subFolderName ? getOrCreateSubFolder_(hubFolder, subFolderName.replace(/^직원서류함_/, "")) : hubFolder;
+  var bytes = Utilities.base64Decode(base64Data);
+  var blob = Utilities.newBlob(bytes, mimeType, filename);
+  var file = targetFolder.createFile(blob);
   return { ok: true, url: file.getUrl(), fileId: file.getId() };
 }
 

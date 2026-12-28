@@ -24,10 +24,12 @@ from urllib.parse import urlencode
 import streamlit as st
 
 from bot_hub_utils import AGENT_BOT_ID, enqueue_bot_command
+from staff_doc_utils import build_brand_docs_query, build_brand_docs_url
 from store_registry import get_cached_spreadsheet
 
 BRAND_CONTRACT_URL = "https://bdgrill.kr/contract"
 BRAND_SCHEDULE_URL = "https://bdgrill.kr/schedule"
+BRAND_DOCS_URL = "https://bdgrill.kr/docs"
 
 # 솔라피 콘솔(카카오 알림톡 템플릿 검수 신청용) 표준 본문 및 버튼 규격
 STAFF_ALIMTALK_TEMPLATE_SPECS: list[dict[str, str]] = [
@@ -104,14 +106,14 @@ STAFF_ALIMTALK_TEMPLATE_SPECS: list[dict[str, str]] = [
     },
     {
         "key": "solapi_tpl_staff_health",
-        "title": "분당그릴 보건증 갱신 안내",
-        "button_name": "",
-        "button_url": "",
+        "title": "분당그릴 보건증 · 인사서류 온라인 제출 안내",
+        "button_name": "보건증 · 서류 사진 제출하기",
+        "button_url": "https://bdgrill.kr/docs?#{docs_query}",
         "body": (
-            "[#{store_name}] 보건증 유효기간 갱신 안내\n\n"
-            "#{emp_name}님, 식품위생법에 따른 보건증(건강진단결과서) 갱신 시기가 도래하여 안내해 드립니다.\n\n"
-            "• 현재 만료일: #{expiry_date} (#{dday_label})\n\n"
-            "만료 전 인근 보건소 또는 지정 병원에서 재검진 후 갱신된 보건증을 매니저에게 제출해 주세요."
+            "[#{store_name}] 보건증 · 인사서류 제출 안내\n\n"
+            "#{emp_name}님, 식품위생법 및 인사·세무 관리를 위해 아래 서류 확인 및 제출을 부탁드립니다.\n\n"
+            "• 안내 항목: #{expiry_date} (#{dday_label})\n\n"
+            "아래 버튼을 누르면 별도 로그인 없이 스마트폰 카메라로 촬영하여 바로 제출하실 수 있습니다."
         ),
     },
 ]
@@ -514,7 +516,7 @@ def enqueue_schedule_confirmed_notify(
 
 
 # ==============================================================================
-# 4. 보건증 만료 임박 · 경과 직원 본인 직통 안내
+# 4. 보건증 미등록 · 만료 임박 · 경과 및 채용서류 온라인 제출 직통 안내
 # ==============================================================================
 def enqueue_health_cert_notify(
     *,
@@ -522,37 +524,106 @@ def enqueue_health_cert_notify(
     store_name: str,
     emp_name: str,
     to_phone: str,
-    expiry_date: str,
-    days_left: int,
+    expiry_date: str = "",
+    days_left: int | None = None,
     app_cfg: dict | None = None,
 ) -> tuple[bool, str]:
     s_title = str((app_cfg or {}).get("store_title") or store_name or "분당그릴").strip()
-    if days_left < 0:
-        dday_label = f"유효기간 {abs(days_left)}일 경과 · 즉시 갱신 필요"
-    elif days_left == 0:
-        dday_label = "오늘 만료 · 즉시 갱신 필요"
+    docs_query = build_brand_docs_query(
+        db_id=db_id,
+        store_name=store_name,
+        emp_name=emp_name,
+        doc_focus="보건증",
+    )
+    docs_url = f"{BRAND_DOCS_URL}?{docs_query}" if docs_query else BRAND_DOCS_URL
+
+    clean_exp = str(expiry_date or "").strip()
+    if not clean_exp or days_left is None:
+        exp_disp = "보건증 미등록"
+        dday_label = "신규 제출 필요"
+        intro_line = f"{emp_name}님, 식품위생법에 따른 보건증(건강진단결과서) 확인이 필요하여 안내해 드립니다."
     else:
-        dday_label = f"만료 D-{days_left}"
+        exp_disp = f"만료일 {clean_exp}"
+        if days_left < 0:
+            dday_label = f"유효기간 {abs(days_left)}일 경과 · 즉시 갱신 필요"
+        elif days_left == 0:
+            dday_label = "오늘 만료 · 즉시 갱신 필요"
+        else:
+            dday_label = f"만료 D-{days_left}"
+        intro_line = f"{emp_name}님, 식품위생법에 따른 보건증(건강진단결과서) 갱신 시기가 도래하여 안내해 드립니다."
 
     sms_text = (
-        f"[{s_title}] 보건증 유효기간 갱신 안내\n\n"
-        f"{emp_name}님, 식품위생법에 따른 보건증(건강진단결과서) 갱신 시기가 도래하여 안내해 드립니다.\n"
-        f"• 현재 만료일: {expiry_date} ({dday_label})\n\n"
-        f"만료 전 인근 보건소 또는 지정 병원에서 재검진 후 갱신된 보건증을 매니저에게 제출해 주세요."
+        f"[{s_title}] 보건증 온라인 제출 안내\n\n"
+        f"{intro_line}\n"
+        f"• 현재 상태: {exp_disp} ({dday_label})\n\n"
+        f"검진(재발급) 후 아래 링크에서 스마트폰으로 사진만 찍어 올리면 명부에 자동 등록됩니다.\n"
+        f"▶ 보건증 바로 제출하기:\n{docs_url}"
     )
     variables = {
         "#{store_name}": s_title,
         "#{emp_name}": emp_name,
-        "#{expiry_date}": expiry_date,
+        "#{expiry_date}": exp_disp,
         "#{dday_label}": dday_label,
+        "#{docs_query}": docs_query,
     }
     return enqueue_staff_notify(
         db_id=db_id,
         store_name=s_title,
-        notify_type="보건증갱신안내",
+        notify_type="보건증제출안내",
         emp_name=emp_name,
         to_phone=to_phone,
-        subject=f"[{s_title}] 보건증 갱신 안내",
+        subject=f"[{s_title}] 보건증 제출 안내",
+        sms_text=sms_text,
+        tpl_setting_key="solapi_tpl_staff_health",
+        variables=variables,
+        app_cfg=app_cfg,
+    )
+
+
+def enqueue_docs_request_notify(
+    *,
+    db_id: str,
+    store_name: str,
+    emp_name: str,
+    to_phone: str,
+    needed_docs: list[str] | None = None,
+    app_cfg: dict | None = None,
+) -> tuple[bool, str]:
+    """보건증 · 통장사본 · 신분증 · 가족관계증명서 등 필요한 인사/급여 서류 제출 링크를 발송합니다."""
+    s_title = str((app_cfg or {}).get("store_title") or store_name or "분당그릴").strip()
+    docs_list = [str(d).strip() for d in (needed_docs or ["보건증", "통장사본", "신분증사본"]) if str(d).strip()]
+    focus = "보건증" if docs_list == ["보건증"] else ""
+    docs_query = build_brand_docs_query(
+        db_id=db_id,
+        store_name=store_name,
+        emp_name=emp_name,
+        doc_focus=focus,
+    )
+    docs_url = f"{BRAND_DOCS_URL}?{docs_query}" if docs_query else BRAND_DOCS_URL
+    joined_docs = ", ".join(docs_list)
+
+    sms_text = (
+        f"[{s_title}] 인사 · 급여 서류 온라인 제출 안내\n\n"
+        f"안녕하세요, {emp_name}님.\n"
+        f"급여 이체 및 매장 위생·세무 관리를 위해 아래 서류 제출을 부탁드립니다.\n"
+        f"• 요청 서류: {joined_docs}\n\n"
+        f"아래 링크를 누르면 별도 로그인 없이 휴대폰 카메라 촬영으로 15초 만에 제출하실 수 있습니다.\n"
+        f"▶ 서류 바로 제출하기:\n{docs_url}"
+    )
+    variables = {
+        "#{store_name}": s_title,
+        "#{emp_name}": emp_name,
+        "#{expiry_date}": joined_docs,
+        "#{dday_label}": "모바일 사진 제출 요청",
+        "#{docs_query}": docs_query,
+    }
+    return enqueue_staff_notify(
+        db_id=db_id,
+        store_name=s_title,
+        notify_type="인사서류제출요청",
+        emp_name=emp_name,
+        to_phone=to_phone,
+        subject=f"[{s_title}] 서류 제출 안내",
         sms_text=sms_text,
         tpl_setting_key="solapi_tpl_staff_health",
         variables=variables,

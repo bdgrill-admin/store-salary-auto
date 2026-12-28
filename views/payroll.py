@@ -28,6 +28,7 @@ from email.mime.text import MIMEText
 from email.mime.base import MIMEBase
 from email import encoders
 
+from contract_utils import create_new_contract
 from store_registry import (
     load_all_stores,
     load_store_settings,
@@ -41,12 +42,22 @@ from store_registry import (
     send_telegram_target,
 )
 from staff_alimtalk_utils import (
+    enqueue_contract_request_notify,
+    enqueue_docs_request_notify,
     enqueue_payslip_notify,
     is_valid_staff_phone,
     load_staff_phone_map,
+    normalize_staff_phone,
     resolve_staff_phone,
 )
+from staff_doc_utils import validate_korean_rrn
 from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
+
+PAYROLL_BANK_OPTIONS = [
+    "KB국민", "신한은행", "우리은행", "하나은행", "NH농협", "IBK기업은행",
+    "카카오뱅크", "토스뱅크", "케이뱅크", "새마을금고", "신협", "우체국",
+    "SC제일은행", "부산은행", "대구은행(iM뱅크)", "광주은행", "전북은행", "경남은행", "수협은행",
+]
 
 STORES = load_all_stores()
 SENDER_APP_PASSWORD = get_secret("SENDER_APP_PASSWORD", "")
@@ -319,15 +330,39 @@ def fetch_and_calculate_salary(
     target_tabs = [t for t in ["통합근태DB", "파트타임", "정규직"] if t in titles]
     if reg_change_tab:
         target_tabs.append(reg_change_tab)
+    has_contract_tab = "근로계약서" in titles
 
     values_map = {}
-    if target_tabs:
-        res = db_ss.values_batch_get([f"'{t}'!A:Z" for t in target_tabs])
-        for tab_name, vr in zip(target_tabs, res.get("valueRanges", [])):
+    batch_ranges = [f"'{t}'!A:Z" for t in target_tabs]
+    batch_keys = list(target_tabs)
+    if has_contract_tab:
+        batch_ranges.append("'근로계약서'!A:AI")
+        batch_keys.append("근로계약서")
+    if batch_ranges:
+        res = db_ss.values_batch_get(batch_ranges)
+        for tab_name, vr in zip(batch_keys, res.get("valueRanges", [])):
             values_map[tab_name] = vr.get("values", [])
+
+    contract_status_map: dict[str, str] = {}
+    con_rows = values_map.get("근로계약서", [])
+    if len(con_rows) >= 2:
+        c_hdr = [str(c).strip() for c in con_rows[0]]
+        c_nm_i = c_hdr.index("직원명") if "직원명" in c_hdr else -1
+        c_st_i = c_hdr.index("상태") if "상태" in c_hdr else -1
+        if c_nm_i >= 0 and c_st_i >= 0:
+            for cr in con_rows[1:]:
+                cnm = cr[c_nm_i].strip() if len(cr) > c_nm_i else ""
+                cst = cr[c_st_i].strip() if len(cr) > c_st_i else ""
+                if not cnm:
+                    continue
+                if cst == "서명완료":
+                    contract_status_map[cnm] = "done"
+                elif cnm not in contract_status_map:
+                    contract_status_map[cnm] = "wait"
 
     warnings = []
     attendance_map = {}
+    last_att_date_by_emp: dict[str, datetime.date] = {}
     period_all_mins = {}
     period_pending_cnt = 0
     ongoing_all_mins = {}
@@ -369,6 +404,11 @@ def fetch_and_calculate_salary(
             hm_val = str(r[hm_i]).strip()
             mins = parse_hhmm_to_minutes(hm_val)
             is_checked = str(r[app_i]).strip().upper() == "TRUE" if len(r) > app_i else False
+
+            if mins > 0:
+                prev_last = last_att_date_by_emp.get(emp_name)
+                if prev_last is None or d_obj > prev_last:
+                    last_att_date_by_emp[emp_name] = d_obj
 
             if ongoing_start and ongoing_end and (ongoing_start <= d_obj <= ongoing_end) and mins > 0:
                 ongoing_all_mins[emp_name] = ongoing_all_mins.get(emp_name, 0) + mins
@@ -428,9 +468,10 @@ def fetch_and_calculate_salary(
             return []
         headers = [c.strip() for c in all_rows[0]]
         records = []
-        for r in all_rows[1:]:
+        for row_num, r in enumerate(all_rows[1:], start=2):
             row_dict = {headers[j]: (r[j].strip() if j < len(r) else "") for j in range(len(headers)) if headers[j]}
             if row_dict.get(req_col):
+                row_dict["_sheet_row"] = row_num
                 records.append(row_dict)
         return records
 
@@ -473,7 +514,13 @@ def fetch_and_calculate_salary(
             if is_active_rec or (not prev_active):
                 dedup_part_records[prev_idx] = item_pair
 
-    for lookup_name, rec, _ in dedup_part_records:
+    roster_meta_map: dict[tuple[str, str], dict] = {}
+    part_period_changes: list[dict] = []
+    inactive_45d_part: list[dict] = []
+    proxy_account_list: list[dict] = []
+    ref_inactive_dt = max(end_date, kst_today())
+
+    for lookup_name, rec, is_active_rec in dedup_part_records:
         report_name = str(rec.get("이름", "")).strip()
         act_val = str(rec.get("실근무자", "")).strip()
         memo_val = str(rec.get("메모", "")).strip()
@@ -484,6 +531,39 @@ def fetch_and_calculate_salary(
             "report_name": report_name,
             "wage": wage,
         }
+        roster_meta_map[("파트타임", report_name)] = {
+            "sheet_row": int(rec.get("_sheet_row", 0) or 0),
+            "name": report_name,
+            "actual": act_val,
+            "lookup_name": lookup_name,
+            "status": str(rec.get("상태", "재직")).strip(),
+            "join_date": str(rec.get("입사일자", "")).strip(),
+            "retire_date": str(rec.get("퇴사일자", "")).strip(),
+            "phone": str(rec.get("연락처", "")).strip(),
+            "wage": wage,
+        }
+
+        p_join_dt = parse_sheet_date(rec.get("입사일자", ""))
+        p_ret_dt = parse_sheet_date(rec.get("퇴사일자", ""))
+        if p_join_dt and start_date <= p_join_dt <= end_date:
+            part_period_changes.append({"type": "신규입사", "name": report_name, "actual": act_val, "date": p_join_dt.strftime("%Y-%m-%d")})
+        if p_ret_dt and start_date <= p_ret_dt <= end_date:
+            part_period_changes.append({"type": "퇴사정산", "name": report_name, "actual": act_val, "date": p_ret_dt.strftime("%Y-%m-%d")})
+
+        # 최근 45일 이상 출근 기록이 없는 재직 파트타임 자동 감지 (입사 30일 이상 경과자 대상)
+        if is_active_rec:
+            joined_long_enough = (p_join_dt is None) or ((ref_inactive_dt - p_join_dt).days >= 30)
+            last_d = last_att_date_by_emp.get(lookup_name) or last_att_date_by_emp.get(report_name)
+            days_since_att = (ref_inactive_dt - last_d).days if last_d else 999
+            if joined_long_enough and days_since_att >= 45 and period_all_mins.get(lookup_name, 0) == 0 and ongoing_all_mins.get(lookup_name, 0) == 0:
+                inactive_45d_part.append({
+                    "sheet_row": int(rec.get("_sheet_row", 0) or 0),
+                    "name": report_name,
+                    "actual": act_val,
+                    "join_date": str(rec.get("입사일자", "")).strip(),
+                    "last_att": last_d.strftime("%Y-%m-%d") if last_d else "기록없음",
+                    "days_idle": days_since_att if last_d else None,
+                })
 
         # 선택 기간 실시간 합계 (미승인 포함)
         p_all_m = period_all_mins.get(lookup_name, 0)
@@ -510,6 +590,15 @@ def fetch_and_calculate_salary(
         att = attendance_map.get(lookup_name, {"total_min": 0, "total_hhmm": "00:00", "work_dates": ""})
         if att["total_min"] == 0:
             continue
+
+        if act_val and act_val != report_name:
+            proxy_account_list.append({
+                "gubun": "파트타임",
+                "holder": report_name,
+                "worker": act_val,
+                "bank": str(rec.get("은행명", "")).strip(),
+                "account": str(rec.get("계좌번호", "")).strip(),
+            })
 
         gross_pay = int(round(wage * (att["total_min"] / 60.0)))
         rate_float = high_tax_rate if gross_pay >= high_tax_threshold else base_tax_rate
@@ -572,11 +661,17 @@ def fetch_and_calculate_salary(
     ins_records = parse_tab_records("정규직")
     reg_calc_pay_map = {}
     ins_base_rows = []
+    reg_prorate_candidates: list[dict] = []
+    total_period_days_calc = max(1, (end_date - start_date).days + 1)
+
     for rec in ins_records:
         name = str(rec.get("이름", "")).strip()
         if not name:
             continue
+        act_reg = str(rec.get("실근무자", "")).strip()
         status = str(rec.get("상태", "재직")).strip()
+        join_raw = str(rec.get("입사일자", "")).strip()
+        join_dt = parse_sheet_date(join_raw) if join_raw else None
         retire_raw = str(rec.get("퇴사일자", "")).strip()
         retire_dt = parse_sheet_date(retire_raw) if retire_raw else None
         if status == "퇴사":
@@ -595,6 +690,49 @@ def fetch_and_calculate_salary(
         calc_pay = max(0, contract_pay - tax_val) if contract_pay > 0 else old_net
         reg_calc_pay_map[name] = calc_pay
         ins_base_rows.append((name, rec, contract_pay, tax_val, calc_pay))
+
+        roster_meta_map[("정규직", name)] = {
+            "sheet_row": int(rec.get("_sheet_row", 0) or 0),
+            "name": name,
+            "actual": act_reg,
+            "lookup_name": act_reg or name,
+            "status": status,
+            "join_date": join_raw,
+            "retire_date": retire_raw,
+            "phone": str(rec.get("연락처", "")).strip(),
+            "contract_pay": contract_pay,
+            "tax_val": tax_val,
+        }
+        if act_reg and act_reg != name:
+            proxy_account_list.append({
+                "gubun": "정규직",
+                "holder": name,
+                "worker": act_reg,
+                "bank": str(rec.get("은행명", "")).strip(),
+                "account": str(rec.get("계좌번호", "")).strip(),
+            })
+
+        is_mid_join = bool(join_dt and start_date < join_dt <= end_date)
+        is_mid_retire = bool(retire_dt and start_date <= retire_dt < end_date)
+        if is_mid_join or is_mid_retire:
+            eff_s = max(start_date, join_dt) if (join_dt and join_dt > start_date) else start_date
+            eff_e = min(end_date, retire_dt) if (retire_dt and retire_dt < end_date) else end_date
+            w_days = max(1, (eff_e - eff_s).days + 1) if eff_e >= eff_s else 1
+            est_prorated = int(round((calc_pay / total_period_days_calc) * w_days, -1)) if calc_pay > 0 else 0
+            tags = []
+            if is_mid_join:
+                tags.append(f"{join_dt.strftime('%m/%d')} 중도입사")
+            if is_mid_retire:
+                tags.append(f"{retire_dt.strftime('%m/%d')} 중도퇴사")
+            reg_prorate_candidates.append({
+                "name": name,
+                "reason": " · ".join(tags),
+                "work_days": w_days,
+                "total_days": total_period_days_calc,
+                "calc_pay": calc_pay,
+                "prorated_pay": est_prorated,
+                "diff_var": est_prorated - calc_pay,
+            })
 
     # 해당 정산 기간(start_date ~ end_date)의 정규직 특근/휴무 변동 내역 필터링 및 자동 금액 산정
     # 1일 특근/차감 기준액 = 계산급여(세후) × 12 ÷ 365 (원 미만 절사), 시간단위 = 1일 기준액 ÷ 8시간 × 시간
@@ -703,6 +841,12 @@ def fetch_and_calculate_salary(
         "ongoing_approved_net": ongoing_approved_net,
         "ongoing_pending_cnt": ongoing_pending_cnt,
         "df_att_details": df_att_details,
+        "contract_status_map": contract_status_map,
+        "roster_meta_map": roster_meta_map,
+        "reg_prorate_candidates": reg_prorate_candidates,
+        "part_period_changes": part_period_changes,
+        "inactive_45d_part": inactive_45d_part,
+        "proxy_account_list": proxy_account_list,
     }
     return pd.DataFrame(ins_list), pd.DataFrame(part_list), warnings, df_reg_changes, realtime_info
 
@@ -1052,6 +1196,7 @@ def load_gsheet_history(hist_id: str, sales_id: str = ""):
 # =========================================================================
 def build_bulk_transfer_excel(prefix_name: str, df_ins: pd.DataFrame, df_part: pd.DataFrame, end_date: datetime.date):
     rows = []
+    skipped_missing_acct = []
     memo = f"{prefix_name}{end_date.month}월급여"
 
     for df_tmp, pay_col in [(df_ins, "입금급여"), (df_part, "최종급여")]:
@@ -1062,9 +1207,13 @@ def build_bulk_transfer_excel(prefix_name: str, df_ins: pd.DataFrame, df_part: p
             amount = clean_int(r.get(pay_col, 0))
             if not name or amount <= 0:
                 continue
+            bank_nm = str(r.get("은행명", "")).strip()
             acct = re.sub(r"[^0-9]", "", str(r.get("계좌번호", "")))
+            if not bank_nm or len(acct) < 7:
+                skipped_missing_acct.append(name)
+                continue
             rows.append({
-                "입금은행": str(r.get("은행명", "")).strip(),
+                "입금은행": bank_nm,
                 "입금계좌번호": acct,
                 "이체금액": amount,
                 "받는분통장표기": memo,
@@ -1075,7 +1224,135 @@ def build_bulk_transfer_excel(prefix_name: str, df_ins: pd.DataFrame, df_part: p
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
         df_transfer.to_excel(writer, sheet_name="대량이체", index=False)
-    return buf.getvalue()
+    return buf.getvalue(), skipped_missing_acct
+
+
+def _save_staff_quick_fix_from_payroll(
+    *,
+    db_id: str,
+    gubun: str,
+    sheet_row: int,
+    orig_name: str,
+    new_name: str,
+    actual_name: str,
+    rrn: str,
+    bank: str,
+    account: str,
+    pay_val: int,
+    tax_val: int,
+    phone: str,
+    join_date_default: str,
+) -> str:
+    """급여정산 화면을 벗어나지 않고 직원 명부(파트타임·정규직)의 누락 정보를 즉시 보완·저장합니다."""
+    ss = get_cached_spreadsheet(db_id)
+    ws = ss.worksheet(gubun)
+    all_rows = ws.get_all_values()
+    default_cols = (
+        ["입사일자", "퇴사일자", "이름", "실근무자", "주민번호", "은행명", "계좌번호", "계약급여", "제세금", "계산급여", "상태", "메모", "이메일", "텔레그램ID", "보건증만료일", "연락처"]
+        if gubun == "정규직"
+        else ["입사일자", "퇴사일자", "이름", "실근무자", "주민번호", "은행명", "계좌번호", "시급", "상태", "메모", "이메일", "텔레그램ID", "보건증만료일", "연락처"]
+    )
+    headers = [str(c).strip() for c in all_rows[0]] if all_rows else list(default_cols)
+    if not all_rows:
+        ws.update(range_name="A1", values=[headers], value_input_option="RAW")
+    else:
+        missing_h = [c for c in default_cols if c not in headers]
+        if missing_h:
+            headers = headers + missing_h
+            if ws.col_count < len(headers):
+                ws.add_cols(len(headers) - ws.col_count)
+            ws.update(range_name="A1", values=[headers], value_input_option="RAW")
+
+    fmt_rrn = format_ssn(rrn)
+    _, fmt_ph = normalize_staff_phone(phone) if str(phone or "").strip() else ("", "")
+
+    nm_idx = headers.index("이름")
+    target_r = int(sheet_row or 0)
+    cur_vals = all_rows[target_r - 1] if (2 <= target_r <= len(all_rows)) else []
+    if not (cur_vals and len(cur_vals) > nm_idx and cur_vals[nm_idx].strip() == orig_name.strip()):
+        target_r = 0
+        for idx, r in enumerate(all_rows[1:], start=2):
+            if len(r) > nm_idx and r[nm_idx].strip() == orig_name.strip():
+                target_r = idx
+                cur_vals = r
+                break
+
+    upd_map = {
+        "이름": new_name.strip(),
+        "실근무자": actual_name.strip(),
+        "주민번호": fmt_rrn,
+        "은행명": bank.strip(),
+        "계좌번호": account.strip(),
+        "연락처": fmt_ph,
+    }
+    if gubun == "정규직":
+        upd_map["계약급여"] = str(int(pay_val)) if int(pay_val) > 0 else ""
+        upd_map["제세금"] = str(int(tax_val))
+        upd_map["계산급여"] = str(max(0, int(pay_val) - int(tax_val))) if int(pay_val) > 0 else ""
+    else:
+        upd_map["시급"] = str(int(pay_val)) if int(pay_val) > 0 else ""
+
+    if target_r >= 2:
+        out_row = [
+            str(upd_map[h]) if h in upd_map else (cur_vals[i] if i < len(cur_vals) else "")
+            for i, h in enumerate(headers)
+        ]
+        ws.update(range_name=f"A{target_r}", values=[out_row], value_input_option="RAW")
+        action_lbl = "수정 반영"
+    else:
+        upd_map.setdefault("입사일자", join_date_default)
+        upd_map.setdefault("상태", "재직")
+        out_row = [str(upd_map.get(h, "")) for h in headers]
+        ws.append_row(out_row, value_input_option="RAW")
+        action_lbl = "신규 명부 등록"
+
+    bump_db_cache_version(db_id)
+    fetch_and_calculate_salary.clear()
+    load_staff_phone_map.clear()
+    return action_lbl
+
+
+def _batch_retire_idle_part_staff(db_id: str, targets: list[dict], retire_date_str: str) -> int:
+    """장기 미출근 파트타임 재직자를 원클릭으로 퇴사 상태 전환합니다."""
+    if not targets:
+        return 0
+    ss = get_cached_spreadsheet(db_id)
+    ws = ss.worksheet("파트타임")
+    all_rows = ws.get_all_values()
+    if len(all_rows) < 2:
+        return 0
+    headers = [str(c).strip() for c in all_rows[0]]
+    if "이름" not in headers or "상태" not in headers:
+        return 0
+    nm_i = headers.index("이름")
+    st_i = headers.index("상태")
+    ret_i = headers.index("퇴사일자") if "퇴사일자" in headers else -1
+    st_let = col_index_to_letter(st_i + 1)
+    ret_let = col_index_to_letter(ret_i + 1) if ret_i >= 0 else ""
+
+    updates = []
+    done_cnt = 0
+    for t in targets:
+        sr = int(t.get("sheet_row", 0) or 0)
+        exp_nm = str(t.get("name", "")).strip()
+        if 2 <= sr <= len(all_rows) and len(all_rows[sr - 1]) > nm_i and all_rows[sr - 1][nm_i].strip() == exp_nm:
+            row_idx = sr
+        else:
+            row_idx = next(
+                (i for i, r in enumerate(all_rows[1:], start=2) if len(r) > nm_i and r[nm_i].strip() == exp_nm),
+                0,
+            )
+        if row_idx >= 2:
+            updates.append({"range": f"{st_let}{row_idx}", "values": [["퇴사"]]})
+            if ret_let:
+                updates.append({"range": f"{ret_let}{row_idx}", "values": [[retire_date_str]]})
+            done_cnt += 1
+
+    if updates:
+        ws.batch_update(updates, value_input_option="RAW")
+        bump_db_cache_version(db_id)
+        fetch_and_calculate_salary.clear()
+    return done_cnt
 
 
 def build_tax_accountant_text(df_ins: pd.DataFrame, df_part: pd.DataFrame):
@@ -1540,6 +1817,91 @@ with tab_calc:
 
         if st.session_state.get("payroll_edit_msg"):
             st.success(st.session_state.pop("payroll_edit_msg"))
+
+        _payroll_dlg_opened = False
+        reg_prorate_candidates = realtime_info.get("reg_prorate_candidates", [])
+        part_period_changes = realtime_info.get("part_period_changes", [])
+        inactive_45d_part = realtime_info.get("inactive_45d_part", [])
+
+        @st.dialog("장기 미출근 재직 파트타임 퇴사 정리")
+        def _open_idle_retire_dialog(idle_items: list[dict]):
+            st.caption("최근 45일 이상 출근 기록이 없고 이번/진행월 근무도 0시간인 재직자입니다. 과거 급여 기록은 그대로 보존되며 명부 상태만 '퇴사'로 정리됩니다.")
+            ret_dt_in = st.date_input("일괄 적용할 퇴사일자", value=end_dt, key=f"dlg_idle_dt_{period_key}")
+            sel_map: dict[int, bool] = {}
+            for i_idx, it in enumerate(idle_items):
+                act_s = f" (실근무: {it['actual']})" if (it.get("actual") and it["actual"] != it["name"]) else ""
+                last_s = f"마지막 출근 {it['last_att']} ({it['days_idle']}일 경과)" if it.get("days_idle") else "출근기록 없음"
+                sel_map[i_idx] = st.checkbox(
+                    f"{it['name']}{act_s} — 입사 {it.get('join_date') or '-'} · {last_s}",
+                    value=True,
+                    key=f"dlg_idle_chk_{period_key}_{i_idx}",
+                )
+            b1, b2 = st.columns(2)
+            with b1:
+                if st.button("선택 인원 퇴사 처리", type="primary", width="stretch", key=f"dlg_idle_ok_{period_key}"):
+                    chosen = [it for i_idx, it in enumerate(idle_items) if sel_map.get(i_idx)]
+                    cnt = _batch_retire_idle_part_staff(store_cfg["db_id"], chosen, ret_dt_in.strftime("%Y-%m-%d"))
+                    st.session_state["payroll_edit_msg"] = f"🧹 장기 미출근 파트타임 {cnt}명을 퇴사 상태로 정리했습니다."
+                    st.rerun()
+            with b2:
+                if st.button("닫기", width="stretch", key=f"dlg_idle_cl_{period_key}"):
+                    st.rerun()
+
+        # ---- [2순위 연동] 정산기간 내 중도 입·퇴사(일할 계산 대상) & 장기 미출근자 자동 감지 바 ----
+        if reg_prorate_candidates or part_period_changes or inactive_45d_part:
+            with st.container(border=True):
+                if reg_prorate_candidates:
+                    st.markdown("📌 **이번 정산기간 중도 입·퇴사 정규직 (일할 계산 원클릭 적용)**")
+                    for cand in reg_prorate_candidates:
+                        pc_l, pc_r = st.columns([2.4, 1.3], vertical_alignment="center")
+                        with pc_l:
+                            st.markdown(
+                                f"- **{cand['name']}** ({cand['reason']}) — 기간 내 **{cand['work_days']}일 / {cand['total_days']}일** "
+                                f"➔ 일할 계산액 **{cand['prorated_pay']:,}원** (변동 `{cand['diff_var']:+,}원`)"
+                            )
+                        with pc_r:
+                            if st.button(
+                                f"⚡ {cand['name']} 일할({cand['prorated_pay']:,}원) 즉시 반영",
+                                type="primary",
+                                width="stretch",
+                                key=f"btn_auto_prorate_{period_key}_{cand['name']}",
+                            ):
+                                upd_ins_auto = st.session_state.get(ins_live_key, st.session_state[ins_state_key]).copy()
+                                upd_ins_auto["변동급여사유"] = upd_ins_auto["변동급여사유"].fillna("").astype(str)
+                                for idx_i, r_i in upd_ins_auto.iterrows():
+                                    if str(r_i.get("이름", "")).strip() == cand["name"]:
+                                        cal_p = max(0, clean_int(r_i.get("계약급여", 0)) - clean_int(r_i.get("제세금", 0)))
+                                        upd_ins_auto.at[idx_i, "계산급여"] = cal_p
+                                        upd_ins_auto.at[idx_i, "변동급여"] = int(cand["diff_var"])
+                                        upd_ins_auto.at[idx_i, "변동급여사유"] = f"일할계산({cand['work_days']}/{cand['total_days']}일·{cand['reason']})"
+                                        upd_ins_auto.at[idx_i, "입금급여"] = max(0, cal_p + int(cand["diff_var"]))
+                                st.session_state[ins_state_key] = upd_ins_auto
+                                st.session_state[ins_live_key] = upd_ins_auto.copy()
+                                st.session_state[ins_ver_key] += 1
+                                st.session_state["payroll_edit_msg"] = f"✅ [{cand['name']}] 님 일할 계산 금액({cand['prorated_pay']:,}원)을 정규직 표에 반영했습니다."
+                                st.rerun()
+
+                if part_period_changes or inactive_45d_part:
+                    mv_c1, mv_c2 = st.columns([2.7, 1.1], vertical_alignment="center")
+                    with mv_c1:
+                        info_bits = []
+                        if part_period_changes:
+                            chg_txts = [f"{x['type']} **{x['name']}**({x['date'][5:]})" for x in part_period_changes]
+                            info_bits.append("파트타임 기간 내 입·퇴사: " + ", ".join(chg_txts))
+                        if inactive_45d_part:
+                            idle_nms = ", ".join(x["name"] for x in inactive_45d_part[:5])
+                            more_s = f" 외 {len(inactive_45d_part) - 5}명" if len(inactive_45d_part) > 5 else ""
+                            info_bits.append(f"45일 이상 미출근 재직 파트타임 **{len(inactive_45d_part)}명** ({idle_nms}{more_s})")
+                        st.caption("📋 " + " &nbsp;|&nbsp; ".join(info_bits))
+                    with mv_c2:
+                        if inactive_45d_part:
+                            if st.button(
+                                f"🧹 미출근 {len(inactive_45d_part)}명 퇴사 정리",
+                                width="stretch",
+                                key=f"btn_open_idle_ret_{period_key}",
+                            ) and not _payroll_dlg_opened:
+                                _payroll_dlg_opened = True
+                                _open_idle_retire_dialog(inactive_45d_part)
 
         render_section_banner(
             "1. 정규직 직원 급여 내역",
@@ -2075,7 +2437,7 @@ with tab_calc:
                     all_disp = all_disp.rename(columns={"표시이름": "직원명", "일환산급여": "일 환산급여(세전)"})
                     st.dataframe(
                         all_disp,
-                        use_container_width=True,
+                        width="stretch",
                         hide_index=True,
                         row_height=29,
                         column_config={
@@ -2143,7 +2505,7 @@ with tab_calc:
                     ]]
                     st.dataframe(
                         emp_disp,
-                        use_container_width=True,
+                        width="stretch",
                         hide_index=True,
                         row_height=29,
                         column_config={
@@ -2177,6 +2539,221 @@ with tab_calc:
             subtitle=f"정규직 입금급여(A) {sum_reg:,}원 + 파트타임 실지급(B) {sum_part:,}원 = 총 {total_payout:,}원",
             accent="emerald",
         )
+
+        # ---- [1순위 + 3순위 연동] 급여 지급 전 필수정보 누락 · 주민번호 오류 · 대리계좌 사전 검증 게이트 ----
+        contract_status_map = realtime_info.get("contract_status_map", {})
+        roster_meta_map = realtime_info.get("roster_meta_map", {})
+        proxy_account_list = realtime_info.get("proxy_account_list", [])
+        staff_pmap_gate = load_staff_phone_map(store_cfg["db_id"])
+
+        gate_issues: list[dict] = []
+        for g_kind, df_chk, net_col, base_pay_col in [
+            ("정규직", df_ins_edited, "입금급여", "계약급여"),
+            ("파트타임", df_part_edited, "최종급여", "시급"),
+        ]:
+            if df_chk is None or df_chk.empty:
+                continue
+            for _, gr in df_chk.iterrows():
+                g_nm = str(gr.get("이름", "")).strip()
+                if not g_nm:
+                    continue
+                net_amt = clean_int(gr.get(net_col, 0))
+                base_amt = clean_int(gr.get(base_pay_col, 0))
+                has_hours = (g_kind == "파트타임" and parse_hhmm_to_minutes(gr.get("총시간", "00:00")) > 0)
+                if net_amt <= 0 and not has_hours:
+                    continue
+
+                rmeta = roster_meta_map.get((g_kind, g_nm), {})
+                act_nm = str(rmeta.get("actual", "")).strip()
+                problems = []
+
+                if base_amt <= 0:
+                    problems.append(f"{base_pay_col} 미입력")
+                bank_s = str(gr.get("은행명", "")).strip()
+                acct_s = str(gr.get("계좌번호", "")).strip()
+                acct_digits = re.sub(r"\D", "", acct_s)
+                if not bank_s or len(acct_digits) < 7:
+                    problems.append("계좌누락/자릿수오류")
+
+                rrn_s = str(gr.get("주민번호", "")).strip()
+                rrn_ok, rrn_err = validate_korean_rrn(rrn_s)
+                if not rrn_ok:
+                    problems.append(rrn_err)
+
+                con_st = contract_status_map.get(g_nm) or (contract_status_map.get(act_nm) if act_nm else "") or ""
+                if con_st != "done":
+                    problems.append("계약서서명대기" if con_st == "wait" else "미계약")
+
+                if problems:
+                    ph_resolved = resolve_staff_phone(act_nm or g_nm, str(gr.get("연락처", "")), staff_pmap_gate) or resolve_staff_phone(g_nm, "", staff_pmap_gate)
+                    gate_issues.append({
+                        "gubun": g_kind,
+                        "name": g_nm,
+                        "actual": act_nm,
+                        "sheet_row": int(rmeta.get("sheet_row", 0) or 0),
+                        "rrn": rrn_s,
+                        "bank": bank_s,
+                        "account": acct_s,
+                        "base_pay": base_amt,
+                        "tax_val": clean_int(gr.get("제세금", 0)) if g_kind == "정규직" else 0,
+                        "phone": ph_resolved,
+                        "con_st": con_st,
+                        "problems": problems,
+                    })
+
+        @st.dialog("급여 정산 필수정보 즉시 보완 · 카톡 요청", width="large")
+        def _open_payroll_quick_fix_dialog(issue: dict):
+            g_kind = issue["gubun"]
+            orig_nm = issue["name"]
+            is_reg_q = g_kind == "정규직"
+            st.warning(f"**[{g_kind}] {orig_nm}** — 확인 필요 항목: **{', '.join(issue['problems'])}**")
+            st.caption("이 팝업에서 바로 저장하면 직원관리 명부와 이번 급여정산 표(세무사 양식·대량이체 엑셀)에 동시 반영됩니다.")
+
+            cur_b = issue["bank"]
+            b_opts = PAYROLL_BANK_OPTIONS if (not cur_b or cur_b in PAYROLL_BANK_OPTIONS) else [cur_b] + PAYROLL_BANK_OPTIONS
+            b_idx = b_opts.index(cur_b) if cur_b in b_opts else 0
+
+            with st.form(f"dlg_pay_qfix_form_{g_kind}_{orig_nm}", border=False):
+                qc1, qc2, qc3 = st.columns([1.15, 1.05, 1.15])
+                q_name = qc1.text_input("이름 (통장 예금주명 · 세무신고명)*", value=orig_nm)
+                q_actual = qc2.text_input("실근무자 (본인 계좌면 빈칸)", value=issue["actual"] or (orig_nm if issue["sheet_row"] == 0 else ""))
+                q_phone = qc3.text_input("휴대폰 번호 (카톡 발송용)", value=issue["phone"], placeholder="010-1234-5678")
+
+                qc4, qc5, qc6 = st.columns([1.15, 0.95, 1.3])
+                q_rrn = qc4.text_input("주민등록번호 (13자리)", value=issue["rrn"], placeholder="000101-3123456")
+                q_bank = qc5.selectbox("입금 은행명", options=b_opts, index=b_idx)
+                q_acct = qc6.text_input("계좌번호", value=issue["account"], placeholder="숫자 또는 하이픈 포함")
+
+                if is_reg_q:
+                    qp1, qp2 = st.columns(2)
+                    q_pay = qp1.number_input("계약 월급여 (세전, 원)", min_value=0, value=int(issue["base_pay"] or 3500000), step=50000)
+                    q_tax = qp2.number_input("월 제세금 (원)", min_value=0, value=int(issue["tax_val"] or 242320), step=1000)
+                else:
+                    q_pay = st.number_input("시급 (원)", min_value=0, value=int(issue["base_pay"] or 12000), step=100)
+                    q_tax = 0
+
+                sb1, sb2 = st.columns([2.2, 1.0])
+                q_save = sb1.form_submit_button("💾 명부 및 급여표에 즉시 저장", type="primary", width="stretch")
+                q_close = sb2.form_submit_button("닫기", width="stretch")
+
+            if q_close:
+                st.rerun()
+
+            if q_save:
+                if not q_name.strip():
+                    st.error("이름(예금주명)을 입력해 주세요.")
+                    return
+                if q_rrn.strip():
+                    ok_r, err_r = validate_korean_rrn(q_rrn)
+                    if not ok_r:
+                        st.error(f"주민등록번호 확인: {err_r}")
+                        return
+                act_lbl = _save_staff_quick_fix_from_payroll(
+                    db_id=store_cfg["db_id"],
+                    gubun=g_kind,
+                    sheet_row=issue["sheet_row"],
+                    orig_name=orig_nm,
+                    new_name=q_name.strip(),
+                    actual_name="" if q_actual.strip() == q_name.strip() else q_actual.strip(),
+                    rrn=q_rrn.strip(),
+                    bank=q_bank,
+                    account=q_acct.strip(),
+                    pay_val=int(q_pay),
+                    tax_val=int(q_tax),
+                    phone=q_phone.strip(),
+                    join_date_default=start_dt.strftime("%Y-%m-%d"),
+                )
+                for k_cl in (ins_state_key, part_state_key, ins_live_key, part_live_key, raw_sig_key):
+                    st.session_state.pop(k_cl, None)
+                st.session_state["payroll_edit_msg"] = f"✅ [{g_kind}] **{q_name.strip()}** 님의 정보를 {act_lbl}하고 급여표를 갱신했습니다!"
+                st.rerun()
+
+            st.divider()
+            st.caption("직원이 직접 입력·촬영하게 하려면 아래 버튼으로 본인 휴대폰에 바로 카톡(문자) 요청을 보낼 수 있습니다.")
+            ka1, ka2 = st.columns(2)
+            target_worker_nm = issue["actual"] or orig_nm
+            with ka1:
+                if st.button("💬 근로계약서(주민번호·계좌 입력) 카톡 발송", width="stretch", key=f"qfix_con_{g_kind}_{orig_nm}"):
+                    ph_use = q_phone.strip() or issue["phone"]
+                    if not is_valid_staff_phone(ph_use):
+                        st.error("위 휴대폰 번호 칸에 010 번호를 먼저 입력해 주세요.")
+                    else:
+                        p_type = "월급" if is_reg_q else "시급"
+                        p_amt = int(q_pay) if int(q_pay) > 0 else (3000000 if is_reg_q else 12000)
+                        _, fmt_p = normalize_staff_phone(ph_use)
+                        new_cid = create_new_contract(
+                            st.secrets,
+                            {
+                                "계약유형": "기간의 정함이 없는 경우",
+                                "직원명": target_worker_nm,
+                                "근로개시일": start_dt.strftime("%Y-%m-%d"),
+                                "임금구분": p_type,
+                                "금액": p_amt,
+                                "연락처": fmt_p,
+                                "사회보험": "고용보험, 산재보험, 국민연금, 건강보험" if is_reg_q else "고용보험, 산재보험",
+                                "비밀유지서약": "Y" if is_reg_q else "N",
+                                "연소근로자여부": "N",
+                            },
+                            db_id=store_cfg["db_id"],
+                        )
+                        bump_db_cache_version(store_cfg["db_id"])
+                        fetch_and_calculate_salary.clear()
+                        ok_c, msg_c = enqueue_contract_request_notify(
+                            db_id=store_cfg["db_id"],
+                            store_name=selected_store,
+                            emp_name=target_worker_nm,
+                            to_phone=fmt_p,
+                            contract_id=new_cid,
+                            pay_type=p_type,
+                            pay_amt=p_amt,
+                            start_date=start_dt.strftime("%Y-%m-%d"),
+                            app_cfg=app_cfg,
+                        )
+                        st.session_state["payroll_edit_msg"] = f"💬 [{target_worker_nm}] 님에게 전자 근로계약서 서명 링크를 발송했습니다! ({msg_c if ok_c else '발송오류: ' + msg_c})"
+                        st.rerun()
+            with ka2:
+                if st.button("📎 통장사본 · 신분증 사진제출 카톡 발송", width="stretch", key=f"qfix_doc_{g_kind}_{orig_nm}"):
+                    ph_use = q_phone.strip() or issue["phone"]
+                    if not is_valid_staff_phone(ph_use):
+                        st.error("위 휴대폰 번호 칸에 010 번호를 먼저 입력해 주세요.")
+                    else:
+                        ok_d, msg_d = enqueue_docs_request_notify(
+                            db_id=store_cfg["db_id"],
+                            store_name=selected_store,
+                            emp_name=target_worker_nm,
+                            to_phone=ph_use,
+                            needed_docs=["통장사본", "신분증사본"],
+                            app_cfg=app_cfg,
+                        )
+                        st.session_state["payroll_edit_msg"] = f"📎 [{target_worker_nm}] 님에게 통장·신분증 모바일 제출 링크(bdgrill.kr/docs)를 발송했습니다! ({msg_d})"
+                        st.rerun()
+
+        if gate_issues or proxy_account_list:
+            with st.container(border=True):
+                if gate_issues:
+                    st.markdown(
+                        f"🚨 **이체 · 세무사 발송 전 보완 필요 인원: {len(gate_issues)}명** "
+                        f"<span style='font-size:0.8rem; color:#64748B;'>— 버튼을 클릭하면 페이지 이동 없이 즉시 입력하거나 직원에게 카톡으로 요청할 수 있습니다.</span>",
+                        unsafe_allow_html=True,
+                    )
+                    g_cols = st.columns(min(3, len(gate_issues)))
+                    for g_i, iss in enumerate(gate_issues):
+                        with g_cols[g_i % len(g_cols)]:
+                            short_probs = " · ".join(iss["problems"][:2]) + (f" 외 {len(iss['problems']) - 2}" if len(iss["problems"]) > 2 else "")
+                            if st.button(
+                                f"✎ [{iss['gubun'][:2]}] {iss['name']}: {short_probs}",
+                                width="stretch",
+                                key=f"btn_gate_fix_{period_key}_{iss['gubun']}_{iss['name']}_{g_i}",
+                            ) and not _payroll_dlg_opened:
+                                _payroll_dlg_opened = True
+                                _open_payroll_quick_fix_dialog(iss)
+                if proxy_account_list:
+                    px_txts = [
+                        f"**{px['holder']}**(예금주·세무신고) ← 실근무 **{px['worker']}**"
+                        for px in proxy_account_list
+                    ]
+                    st.caption("💳 **예금주 ≠ 실근무자(타인·가족 계좌) 사전 확인:** " + " &nbsp;/&nbsp; ".join(px_txts))
+
         generated_txt = build_tax_accountant_text(df_ins_edited, df_part_edited)
 
         now_kst_dt = datetime.datetime.now(KST)
@@ -2184,7 +2761,7 @@ with tab_calc:
         txt_filename = f"{selected_store}_급여내역_{today_str}.txt"
         default_subject = f"[{selected_store}] {end_dt.year}년 {end_dt.month}월분 인건비 급여 내역"
         bank_prefix = app_cfg.get("bank_transfer_prefix", selected_store).strip() or selected_store
-        bulk_excel_bytes = build_bulk_transfer_excel(bank_prefix, df_ins_edited, df_part_edited, end_dt)
+        bulk_excel_bytes, bulk_skipped_names = build_bulk_transfer_excel(bank_prefix, df_ins_edited, df_part_edited, end_dt)
         bulk_filename = f"{selected_store}_{end_dt.strftime('%Y%m')}_은행대량이체.xlsx"
         default_tax_mail = app_cfg.get("tax_accountant_email", "") or store_cfg.get("tax_email", "")
         default_auto_slip = app_cfg.get("auto_send_payslip", "TRUE").upper() == "TRUE"
@@ -2240,6 +2817,8 @@ with tab_calc:
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     width="stretch",
                 )
+                if bulk_skipped_names:
+                    st.caption(f"⚠️ 계좌 미입력으로 이체파일 제외됨: **{', '.join(bulk_skipped_names)}**")
 
                 st.divider()
                 st.markdown("**일괄 정산 확정 (Apps Script 메일 연동)**")
@@ -2338,7 +2917,8 @@ with tab_calc:
                         if st.button("닫기", width="stretch", key=f"dlg_ps_close_{period_key}"):
                             st.rerun()
 
-                if st.button("💬 직원 명세서만 카톡 선택 발송", width="stretch", key=f"btn_only_ps_kakao_{period_key}"):
+                if st.button("💬 직원 명세서만 카톡 선택 발송", width="stretch", key=f"btn_only_ps_kakao_{period_key}") and not _payroll_dlg_opened:
+                    _payroll_dlg_opened = True
                     _open_payslip_kakao_dialog()
 
         if confirm_clicked:
@@ -2919,7 +3499,7 @@ with tab_trend:
 
         st.dataframe(
             styler_monthly,
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
             column_config={
                 "총매출": st.column_config.NumberColumn("총 매출", format="%,d"),
@@ -2999,7 +3579,7 @@ with tab_trend:
 
             st.dataframe(
                 styler_yoy,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
                 column_config={
                     "작년매출": st.column_config.NumberColumn("작년 매출", format="%,d"),
@@ -3076,7 +3656,7 @@ with tab_trend:
                 df_emp_summary = pd.DataFrame(summary_list).sort_values(["구분", "누적실수령액"], ascending=[True, False])
                 st.dataframe(
                     df_emp_summary,
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                     column_config={
                         "최신시급": st.column_config.NumberColumn("최신시급", format="%,d"),

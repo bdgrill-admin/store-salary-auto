@@ -27,6 +27,11 @@ from contract_utils import (
     load_runtime_settings,
     extract_birth_and_age_from_rrn,
 )
+from staff_doc_utils import (
+    build_brand_docs_url,
+    calc_health_expiry_from_exam,
+    save_and_upload_staff_document,
+)
 
 BANK_OPTIONS = [
     "KB국민",
@@ -142,6 +147,17 @@ if "sign_done_data" in st.session_state and st.session_state["sign_done_data"] i
             "📲 입력하신 휴대폰 번호로 **체결 완료 안내 알림톡(문자)**이 자동 발송되었습니다."
             + (f"\n\n📧 이메일({done['email']})로도 PDF 사본이 함께 발송되었습니다." if done.get("email") else "")
         )
+        if done.get("uploaded_docs"):
+            st.success("📎 함께 첨부하신 서류(" + ", ".join(done["uploaded_docs"]) + ")도 매장 보안 드라이브에 자동 보관되었습니다!")
+        if done.get("health_deferred"):
+            docs_later_url = build_brand_docs_url(
+                db_id=target_db_id,
+                store_name=store_name,
+                emp_name=done.get("emp_name", ""),
+                doc_focus="보건증",
+            )
+            st.warning("🏥 보건증 검진 완료 후 아래 전용 링크에서 사진만 찍어 올려주시면 명부에 자동 등록됩니다.")
+            st.link_button("📎 보건증 · 추가 서류 모바일 제출하기", docs_later_url, width="stretch")
         if done.get("drive_link"):
             st.link_button(
                 "📄 체결된 근로계약서 PDF 원본 열기 / 저장",
@@ -186,6 +202,16 @@ if contract.get("상태") == "서명완료":
             type="primary",
             width="stretch",
         )
+    revisit_docs_url = build_brand_docs_url(
+        db_id=target_db_id,
+        store_name=store_name,
+        emp_name=str(contract.get("직원명", "")).strip(),
+    )
+    st.link_button(
+        "📎 보건증 · 통장사본 · 신분증 추가 제출하기",
+        revisit_docs_url,
+        width="stretch",
+    )
     st.stop()
 
 runtime_cfg = load_runtime_settings(st.secrets, db_id=target_db_id, store_name=store_name)
@@ -303,7 +329,7 @@ if is_minor:
         &nbsp;&nbsp;- 회사명: {store_title} &nbsp;|&nbsp; 대표자: {spaced_owner} &nbsp;|&nbsp; 전화: {store_phone}<br>
         &nbsp;&nbsp;- 회사주소: {store_address}</p>
         <p><b>본인(친권자/후견인)은 연소근로자 {emp_name} 가 위 사업장에서 근로를 하는 것에 대하여 동의합니다.</b><br>
-        <span style="font-size:13px; color:#1E40AF;">※ 첨부 필수서류: 가족관계증명서 1부 (매장 별도 제출)</span></p>
+        <span style="font-size:13px; color:#1E40AF;">※ 첨부 필수서류: 가족관계증명서 1부 (아래 서류 첨부란에 바로 사진/PDF 업로드 가능)</span></p>
     </div>
     """, unsafe_allow_html=True)
 
@@ -345,19 +371,71 @@ sign_method = st.radio(
     horizontal=True,
 )
 
+health_possession = st.radio(
+    "🏥 보건증(건강진단결과서) 현재 보유 여부",
+    [
+        "✅ 검진 완료 (보건증 보유 · 아래에 검진일 입력 및 사진 첨부)",
+        "⏳ 검진 전 / 발급 대기 중 (추후 전용 링크로 사진 제출 · 명부 미등록 유지)",
+    ],
+    index=0,
+)
+has_health_now = health_possession.startswith("✅")
+
+ALLOWED_DOC_EXT = ["jpg", "jpeg", "png", "webp", "pdf"]
+
 with st.form("contract_sign_submit_form"):
     col1, col2 = st.columns(2)
     with col1:
         rrn = st.text_input("주민등록번호 (급여·세무신고용)", value=pre_rrn, placeholder="앞 6자리 - 뒤 7자리 입력")
         bank = st.selectbox("입금 은행명", BANK_OPTIONS, index=bank_idx)
         account = st.text_input("계좌번호 (숫자만 또는 하이픈 포함)", value=pre_account, placeholder="예: 123456-01-123456")
-        health_date = st.date_input("보건증 제출(예정)일", value=kst_today())
+        if has_health_now:
+            health_date = st.date_input(
+                "보건증 '검진일(판정일)' (유효기간 1년 자동 계산)",
+                value=kst_today(),
+                max_value=kst_today(),
+            )
+            st.caption(f"💡 자동 계산 유효만료일: **`{calc_health_expiry_from_exam(health_date)}`**")
+        else:
+            health_date = None
+            st.info("⏳ 보건증 발급 후 휴대폰 링크(bdgrill.kr/docs)로 사진만 찍어 올려주시면 됩니다.")
 
     with col2:
         phone = st.text_input("연락처 (휴대폰 · 계약서 교부 알림톡 수신용)*", value=pre_phone, placeholder="예: 010-1234-5678")
         email = st.text_input("이메일 주소 (선택 · 입력 시 PDF 추가 발송)", value=pre_email, placeholder="예: hong@naver.com")
         addr = st.text_input("거주지 주소*", value=pre_addr, placeholder="예: 경기도 성남시 분당구 ...")
         cctv_agree = st.radio("위 16조 개인영상정보(CCTV) 수집 및 이용에 동의하십니까?", ["동의함", "동의하지 않음"], horizontal=True)
+
+    st.divider()
+    st.markdown("#### 📎 채용 · 위생 서류 사진 첨부 (스마트폰 카메라 촬영 가능)")
+    st.caption("지금 바로 촬영해 올리시면 매장 보안 드라이브에 자동 정리되어 별도로 카톡이나 종이로 안 내셔도 됩니다. (추후 제출도 가능)")
+    dc1, dc2 = st.columns(2)
+    with dc1:
+        up_health_doc = st.file_uploader(
+            "🏥 보건증(건강진단결과서) 사진 또는 PDF" + (" (권장)" if has_health_now else " (발급 후 제출 가능)"),
+            type=ALLOWED_DOC_EXT,
+            key="con_up_health_doc",
+        )
+        up_bank_doc = st.file_uploader(
+            "🏦 통장사본 / 모바일 계좌개설확인서 캡처 (선택)",
+            type=ALLOWED_DOC_EXT,
+            key="con_up_bank_doc",
+        )
+    with dc2:
+        up_id_doc = st.file_uploader(
+            "🪪 신분증(주민등록증·운전면허증) 앞면 사본 (선택)",
+            type=ALLOWED_DOC_EXT,
+            key="con_up_id_doc",
+        )
+        up_family_doc = (
+            st.file_uploader(
+                "👨‍👩‍👧 가족관계증명서 사진 또는 PDF (만 18세 미만 필수 비치 서류)",
+                type=ALLOWED_DOC_EXT,
+                key="con_up_family_doc",
+            )
+            if is_minor
+            else None
+        )
 
     # 연소근로자(만 18세 미만) 친권자(후견인) 인적사항 및 서명 입력란
     g_name = ""
@@ -414,7 +492,7 @@ with st.form("contract_sign_submit_form"):
     submitted = st.form_submit_button(
         "✅ 계약 내용 확인 및 전자서명 최종 제출",
         type="primary",
-        use_container_width=True,
+        width="stretch",
     )
 
 if submitted:
@@ -448,6 +526,11 @@ if submitted:
                 sign_img = Image.open(uploaded_sign_file).convert("RGBA")
                 guardian_img = Image.open(g_sign_file).convert("RGBA") if is_minor else None
 
+            health_submit_val = (
+                health_date.strftime("%Y-%m-%d")
+                if (has_health_now and health_date is not None)
+                else "추후제출"
+            )
             emp_inputs = {
                 "주민번호": rrn.strip(),
                 "은행명": bank,
@@ -456,7 +539,7 @@ if submitted:
                 "연락처": phone.strip(),
                 "이메일": email.strip(),
                 "CCTV동의": cctv_agree,
-                "보건증제출일": health_date.strftime("%Y-%m-%d"),
+                "보건증제출일": health_submit_val,
                 "친권자성명": g_name.strip() if is_minor else "",
                 "친권자생년월일": g_birth.strip() if is_minor else "",
                 "친권자주소": g_addr.strip() if is_minor else "",
@@ -473,14 +556,55 @@ if submitted:
                 folder_id=target_folder_id,
                 store_name=store_name,
             )
+
+            uploaded_doc_labels: list[str] = []
+            doc_gubun = "정규직" if latest_check.get("임금구분") == "월급" else "파트타임"
+            attach_queue: list[tuple[str, object, str, str]] = []
+            if up_health_doc is not None:
+                ex_iso = (
+                    health_date.strftime("%Y-%m-%d")
+                    if (has_health_now and health_date is not None)
+                    else kst_today().strftime("%Y-%m-%d")
+                )
+                attach_queue.append(("보건증", up_health_doc, ex_iso, calc_health_expiry_from_exam(ex_iso)))
+            if up_bank_doc is not None:
+                attach_queue.append(("통장사본", up_bank_doc, "", ""))
+            if up_id_doc is not None:
+                attach_queue.append(("신분증사본", up_id_doc, "", ""))
+            if up_family_doc is not None:
+                attach_queue.append(("가족관계증명서", up_family_doc, "", ""))
+
+            for d_type, f_up, ex_iso, exp_iso in attach_queue:
+                try:
+                    save_and_upload_staff_document(
+                        db_id=target_db_id,
+                        store_name=store_name,
+                        folder_id=target_folder_id,
+                        emp_name=emp_name,
+                        gubun=doc_gubun,
+                        doc_type=d_type,
+                        raw_bytes=f_up.getvalue(),
+                        orig_filename=f_up.name,
+                        exam_date=ex_iso,
+                        expiry_date=exp_iso,
+                        source_label="근로계약서동시제출",
+                        send_telegram=True,
+                    )
+                    uploaded_doc_labels.append(d_type)
+                except Exception as doc_err:
+                    print(f"[contract_sign] attach upload failed ({d_type}): {doc_err}")
+
             st.session_state["sign_done_data"] = {
                 "cid": cid,
                 "store": store_name,
+                "emp_name": emp_name,
                 "pdf_bytes": pdf_bytes,
                 "filename": filename,
                 "drive_link": drive_link,
                 "email": email.strip(),
                 "email_ok": email_ok,
                 "email_msg": email_msg,
+                "uploaded_docs": uploaded_doc_labels,
+                "health_deferred": (not has_health_now and "보건증" not in uploaded_doc_labels),
             }
             st.rerun()

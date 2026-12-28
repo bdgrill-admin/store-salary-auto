@@ -37,6 +37,11 @@ elif "schedule" in st.query_params:
     pg = st.navigation([
         st.Page("views/schedule_submit.py", title="▪\u00A0\u00A0주간스케줄신청", default=True),
     ])
+elif "staff_docs" in st.query_params:
+    # [직원 전용] 보건증 · 통장사본 · 신분증 모바일 제출 링크(bdgrill.kr/docs)로 접속한 경우
+    pg = st.navigation([
+        st.Page("views/staff_docs_upload.py", title="▪\u00A0\u00A0서류·보건증제출", default=True),
+    ])
 elif "waiting" in st.query_params:
     # [손님 전용] 매장 입구 QR 코드(?waiting=매장명)로 접속한 경우
     # -> 매장 내부 메뉴는 원천 차단하고 모바일 웨이팅 접수·실시간 대기표 화면만 단독 실행

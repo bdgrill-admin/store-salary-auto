@@ -22,11 +22,20 @@ from staff_alimtalk_utils import (
     build_brand_contract_url,
     enqueue_contract_completed_notify,
     enqueue_contract_request_notify,
+    enqueue_docs_request_notify,
     enqueue_health_cert_notify,
     is_valid_staff_phone,
     load_staff_phone_map,
     normalize_staff_phone,
     resolve_staff_phone,
+)
+from staff_doc_utils import (
+    build_brand_docs_url,
+    calc_health_expiry_from_exam,
+    load_staff_docs_map,
+    load_staff_payroll_insights,
+    save_and_upload_staff_document,
+    summarize_latest_docs_for_staff,
 )
 from store_registry import (
     bump_db_cache_version,
@@ -118,6 +127,27 @@ table.sr-tbl tbody tr:last-child {
 }
 table.sr-tbl tbody tr:hover {
   background: #F1F5F9;
+}
+table.sr-tbl tbody tr.hlth-miss {
+  background: #FEFCE8;
+  box-shadow: inset 4px 0 0 #F59E0B;
+}
+table.sr-tbl tbody tr.hlth-miss:hover {
+  background: #FEF9C3;
+}
+table.sr-tbl tbody tr.hlth-warn {
+  background: #FFF7ED;
+  box-shadow: inset 4px 0 0 #EA580C;
+}
+table.sr-tbl tbody tr.hlth-warn:hover {
+  background: #FFEDD5;
+}
+table.sr-tbl tbody tr.hlth-exp {
+  background: #FFF1F2;
+  box-shadow: inset 4px 0 0 #E11D48;
+}
+table.sr-tbl tbody tr.hlth-exp:hover {
+  background: #FFE4E6;
 }
 table.sr-tbl tbody tr.retired {
   background: #FAFAFA;
@@ -247,8 +277,29 @@ tr.retired .sr-nm {
   font-weight: 800;
 }
 .sr-hlth-miss {
+  display: inline-block;
+  color: #92400E;
+  background: #FEF3C7;
+  border: 1px solid #F59E0B;
+  font-size: 0.76rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.sr-hlth-miss-ret {
   color: #94A3B8;
   font-size: 0.77rem;
+}
+.sr-doc-tag {
+  display: inline-block;
+  font-size: 0.71rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
+  margin-right: 3px;
 }
 .sr-memo {
   max-width: 190px;
@@ -313,6 +364,7 @@ export default function (component) {
   headCols += `
     <th>입금계좌</th>
     <th>보건증 만료일</th>
+    <th>제출서류</th>
     <th>입사일${showRetireCol ? " / 퇴사일" : ""}</th>
     <th>메모</th>
     <th class="c">관리</th>
@@ -321,6 +373,16 @@ export default function (component) {
   let bodyHtml = "";
   rows.forEach((r) => {
     const isRet = r.status === "퇴사";
+    let rowCls = "";
+    if (isRet) {
+      rowCls = "retired";
+    } else if (r.health_state === "exp") {
+      rowCls = "hlth-exp";
+    } else if (r.health_state === "warn") {
+      rowCls = "hlth-warn";
+    } else if (r.health_state === "miss") {
+      rowCls = "hlth-miss";
+    }
     const actBadge = r.actual ? `<span class="sr-sub-tag">실근무:${esc(r.actual)}</span>` : "";
     let conBadge = "";
     if (r.contract_st === "done") {
@@ -350,21 +412,28 @@ export default function (component) {
       ? `<span class="sr-acct-wrap"><span>${esc(acctFull)}</span><button type="button" class="sr-copy-btn" data-copy="${esc(acctFull)}" title="계좌 복사">복사</button></span>`
       : `<span class="sr-muted">-</span>`;
 
-    let hlthHtml = `<span class="sr-hlth-miss">미등록</span>`;
+    let hlthHtml = isRet
+      ? `<span class="sr-hlth-miss-ret">미등록</span>`
+      : `<span class="sr-hlth-miss">⚠️ 보건증 미등록</span>`;
     if (r.health_state === "exp") {
-      hlthHtml = `<span class="sr-hlth sr-hlth-exp">${esc(r.health_label)}</span>`;
+      hlthHtml = `<span class="sr-hlth sr-hlth-exp">🚨 ${esc(r.health_label)}</span>`;
     } else if (r.health_state === "warn") {
-      hlthHtml = `<span class="sr-hlth sr-hlth-warn">${esc(r.health_label)}</span>`;
+      hlthHtml = `<span class="sr-hlth sr-hlth-warn">⚠️ ${esc(r.health_label)}</span>`;
     } else if (r.health_state === "ok") {
       hlthHtml = `<span class="sr-hlth sr-hlth-ok">${esc(r.health_label)}</span>`;
     }
+
+    const docTags = Array.isArray(r.doc_tags) ? r.doc_tags : [];
+    const docsHtml = docTags.length > 0
+      ? docTags.map((t) => `<span class="sr-doc-tag">${esc(t)}</span>`).join("")
+      : `<span class="sr-muted">-</span>`;
 
     const dateTxt = showRetireCol && r.retire_date
       ? `${esc(r.join_date)} → ${esc(r.retire_date)}`
       : esc(r.join_date || "-");
 
     bodyHtml += `
-      <tr class="${isRet ? "retired" : ""}" data-sheet-row="${r.sheet_row}" data-kind="${esc(kind)}">
+      <tr class="${rowCls}" data-sheet-row="${r.sheet_row}" data-kind="${esc(kind)}">
         <td>
           <div class="sr-name-cell">
             <span class="sr-nm">${esc(r.name)}</span>
@@ -375,6 +444,7 @@ export default function (component) {
         ${payCells}
         <td>${acctHtml}</td>
         <td>${hlthHtml}</td>
+        <td>${docsHtml}</td>
         <td style="font-variant-numeric:tabular-nums;color:#475569;">${dateTxt}</td>
         <td class="sr-memo" title="${esc(r.memo || "")}">${esc(r.memo || "")}</td>
         <td class="c">
@@ -812,6 +882,8 @@ def _clear_all_staff_caches():
     load_staff_sheets.clear()
     load_staff_phone_map.clear()
     load_contracts_cached.clear()
+    load_staff_docs_map.clear()
+    load_staff_payroll_insights.clear()
 
 
 # ==============================================================================
@@ -855,6 +927,7 @@ if not render_auth_gate(
 
 df_part, df_reg = load_staff_sheets(db_id, cache_ver=get_db_cache_version(db_id))
 staff_phone_map = load_staff_phone_map(db_id)
+staff_docs_map = load_staff_docs_map(db_id, cache_ver=get_db_cache_version(db_id))
 try:
     all_contracts = load_contracts_cached(db_id, cache_ver=get_db_cache_version(db_id))
 except Exception:
@@ -883,19 +956,24 @@ for _df_ref in (df_part, df_reg):
 
 
 # ==============================================================================
-# 모달 팝업 A: 보건증 갱신 카카오 알림톡 발송
+# 모달 팝업 A: 보건증 미등록 · 만료임박 직원 온라인 제출 링크 카톡 발송
 # ==============================================================================
-@st.dialog("보건증 갱신 카카오 알림톡 발송")
+@st.dialog("보건증 온라인 제출 링크 카톡 발송")
 def _open_health_notify_dialog(targets: list[dict]):
-    st.caption("만료 임박·경과 직원 본인 휴대폰으로 보건증 갱신 안내 알림톡(문자 자동대체)을 즉시 발송합니다.")
+    st.caption("선택한 직원 휴대폰으로 로그인 없이 보건증 사진을 바로 촬영·제출할 수 있는 전용 링크(bdgrill.kr/docs) 알림톡(문자 자동대체)을 발송합니다.")
     phone_inputs: dict[int, str] = {}
     checked_map: dict[int, bool] = {}
     for idx, t in enumerate(targets):
-        d_lbl = f"{abs(t['days_left'])}일 경과" if t["days_left"] < 0 else f"D-{t['days_left']}"
-        c_chk, c_ph = st.columns([1.45, 1.25], vertical_alignment="center")
+        if t["days_left"] is None:
+            d_lbl = "미등록 · 신규제출"
+        elif t["days_left"] < 0:
+            d_lbl = f"만료 {t['expiry']} · {abs(t['days_left'])}일 경과"
+        else:
+            d_lbl = f"만료 {t['expiry']} · D-{t['days_left']}"
+        c_chk, c_ph = st.columns([1.55, 1.2], vertical_alignment="center")
         with c_chk:
             checked_map[idx] = st.checkbox(
-                f"[{t['gubun']}] {t['name']} (만료 {t['expiry']} · {d_lbl})",
+                f"[{t['gubun']}] {t['name']} ({d_lbl})",
                 value=bool(t["phone"]),
                 key=f"dlg_hlth_chk_{idx}",
             )
@@ -909,7 +987,7 @@ def _open_health_notify_dialog(targets: list[dict]):
             )
     b1, b2 = st.columns(2)
     with b1:
-        if st.button("선택 직원 카톡 발송", type="primary", width="stretch", key="dlg_hlth_send"):
+        if st.button("선택 직원 제출링크 발송", type="primary", width="stretch", key="dlg_hlth_send"):
             ok_cnt, fail_notes = 0, []
             for idx, t in enumerate(targets):
                 if not checked_map.get(idx):
@@ -924,7 +1002,7 @@ def _open_health_notify_dialog(targets: list[dict]):
                     emp_name=t["name"],
                     to_phone=ph_val,
                     expiry_date=t["expiry"],
-                    days_left=int(t["days_left"]),
+                    days_left=t["days_left"],
                     app_cfg=app_cfg,
                 )
                 if ok:
@@ -932,7 +1010,7 @@ def _open_health_notify_dialog(targets: list[dict]):
                 else:
                     fail_notes.append(f"{t['name']}({msg})")
             note_tail = f" / 미발송: {', '.join(fail_notes)}" if fail_notes else ""
-            st.session_state["staff_saved_banner"] = f"🏥 보건증 갱신 안내 {ok_cnt}명 발송 요청 완료!{note_tail}"
+            st.session_state["staff_saved_banner"] = f"🏥 보건증 모바일 제출 링크 {ok_cnt}명 발송 요청 완료!{note_tail}"
             st.rerun()
     with b2:
         if st.button("닫기", width="stretch", key="dlg_hlth_close"):
@@ -1162,6 +1240,150 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
         + f" &nbsp;·&nbsp; 상태: **{cur_status}** &nbsp;·&nbsp; {con_lbl}"
     )
 
+    # ---- [4순위 연동] 최근 3개월 근무·급여 및 누적 정산 요약 한 줄 표시 ----
+    try:
+        _pay_day_cfg = int(float(app_cfg.get("payroll_start_day", "5") or 5))
+    except Exception:
+        _pay_day_cfg = 5
+    pay_insights = load_staff_payroll_insights(
+        db_id=db_id,
+        hist_id=str(store_cfg.get("hist_id", "") or ""),
+        payroll_start_day=_pay_day_cfg,
+        cache_ver=get_db_cache_version(db_id),
+    )
+    emp_pay_stat = pay_insights.get(old_name) or (pay_insights.get(act_name) if act_name else None)
+    emp_att_stat = pay_insights.get(act_name) if (act_name and act_name in pay_insights) else pay_insights.get(old_name)
+    stat_parts = []
+    if emp_pay_stat and emp_pay_stat.get("months_cnt", 0) > 0:
+        stat_parts.append(f"누적 정산 **{emp_pay_stat['months_cnt']}개월** (총 실지급 **{emp_pay_stat['total_net']:,}원**)")
+        r3_txts = [
+            f"`{x['ym']}` {x['hhmm'] + ' · ' if x.get('hhmm') else ''}{x['net']:,}원"
+            for x in emp_pay_stat.get("recent_3", [])
+        ]
+        if r3_txts:
+            stat_parts.append("최근 정산: " + " / ".join(r3_txts))
+    if emp_att_stat and emp_att_stat.get("ongoing_shifts", 0) > 0:
+        stat_parts.append(
+            f"진행월({emp_att_stat.get('ongoing_period', '')}) 출근 **{emp_att_stat['ongoing_shifts']}회** (**{emp_att_stat.get('ongoing_hhmm', '00:00')}**)"
+        )
+    if stat_parts:
+        st.caption("📊 " + " &nbsp;|&nbsp; ".join(stat_parts))
+
+    # ---- 제출된 온라인 서류(구글 드라이브) 바로보기 스트립 ----
+    latest_emp_docs = summarize_latest_docs_for_staff(staff_docs_map, old_name, act_name)
+    if latest_emp_docs:
+        doc_cols = st.columns(min(4, max(1, len(latest_emp_docs))))
+        for d_idx, (d_tp, d_rec) in enumerate(latest_emp_docs.items()):
+            with doc_cols[d_idx % len(doc_cols)]:
+                d_sub = f" ({d_rec['만료일']})" if (d_tp == "보건증" and d_rec.get("만료일")) else ""
+                st.link_button(
+                    f"📄 {d_tp} 원본{d_sub}",
+                    d_rec["드라이브링크"],
+                    width="stretch",
+                )
+
+    # ---- 서브모드 4: 보건증 · 인사서류 제출 링크 카톡 발송 및 관리자 직접 업로드 ----
+    if sub_mode == "docs":
+        st.divider()
+        worker_target_nm = act_name or old_name
+        personal_docs_url = build_brand_docs_url(
+            db_id=db_id,
+            store_name=selected_store,
+            emp_name=worker_target_nm,
+        )
+        st.markdown("#### 📎 보건증 · 인사서류 온라인 제출 요청 / 직접 등록")
+        st.caption("직원 휴대폰으로 전용 링크(로그인 불필요 · 카메라 촬영 제출)를 카톡 발송하거나, 매장에서 받은 사진/PDF를 직접 업로드할 수 있습니다.")
+        st.code(personal_docs_url, language="text")
+
+        req_c1, req_c2 = st.columns([1.4, 1.1])
+        with req_c1:
+            default_req = ["보건증"] if not str(row_data.get("보건증만료일", "")).strip() else ["보건증", "통장사본", "신분증사본"]
+            req_types = st.multiselect(
+                "요청할 서류 선택",
+                options=["보건증", "통장사본", "신분증사본", "가족관계증명서"],
+                default=default_req,
+                key=f"m_doc_req_tps_{kind}_{sheet_r}",
+            )
+        with req_c2:
+            req_ph = st.text_input(
+                "수신 휴대폰 번호",
+                value=str(row_data.get("연락처", "")),
+                placeholder="010-1234-5678",
+                key=f"m_doc_req_ph_{kind}_{sheet_r}",
+            )
+
+        if st.button("💬 선택한 서류 제출 링크 카톡(문자) 발송", type="primary", width="stretch", key=f"m_doc_send_btn_{kind}_{sheet_r}"):
+            if not is_valid_staff_phone(req_ph):
+                st.error("유효한 휴대폰 번호(010-XXXX-XXXX)를 입력해 주세요.")
+            elif not req_types:
+                st.error("요청할 서류를 최소 1개 이상 선택해 주세요.")
+            else:
+                if req_types == ["보건증"]:
+                    exp_s = str(row_data.get("보건증만료일", "")).strip()
+                    d_left_v = None
+                    if exp_s:
+                        try:
+                            d_left_v = (datetime.date.fromisoformat(exp_s[:10]) - kst_today()).days
+                        except Exception:
+                            d_left_v = None
+                    ok_d, msg_d = enqueue_health_cert_notify(
+                        db_id=db_id, store_name=selected_store, emp_name=worker_target_nm,
+                        to_phone=req_ph, expiry_date=exp_s, days_left=d_left_v, app_cfg=app_cfg,
+                    )
+                else:
+                    ok_d, msg_d = enqueue_docs_request_notify(
+                        db_id=db_id, store_name=selected_store, emp_name=worker_target_nm,
+                        to_phone=req_ph, needed_docs=req_types, app_cfg=app_cfg,
+                    )
+                if ok_d:
+                    st.session_state.pop(sub_key, None)
+                    st.session_state["staff_saved_banner"] = f"💬 [{worker_target_nm}] 님에게 {', '.join(req_types)} 모바일 제출 링크를 발송 요청했습니다! ({msg_d})"
+                    st.rerun()
+                else:
+                    st.error(f"발송 실패: {msg_d}")
+
+        with st.expander("매장 PC/태블릿에서 서류 파일 직접 업로드하기"):
+            up_c1, up_c2 = st.columns(2)
+            adm_dtype = up_c1.selectbox("서류 종류", ["보건증", "통장사본", "신분증사본", "가족관계증명서", "기타서류"], key=f"m_adm_dtp_{kind}_{sheet_r}")
+            adm_exam = up_c2.date_input("검진일 (보건증인 경우)", value=kst_today(), max_value=kst_today(), disabled=(adm_dtype != "보건증"), key=f"m_adm_ex_{kind}_{sheet_r}")
+            adm_file = st.file_uploader("사진(JPG/PNG) 또는 PDF 선택", type=["jpg", "jpeg", "png", "webp", "pdf"], key=f"m_adm_f_{kind}_{sheet_r}")
+            if st.button("드라이브 저장 및 명부 반영", width="stretch", key=f"m_adm_up_go_{kind}_{sheet_r}"):
+                if adm_file is None:
+                    st.error("업로드할 파일을 선택해 주세요.")
+                else:
+                    ex_s = adm_exam.strftime("%Y-%m-%d") if adm_dtype == "보건증" else ""
+                    exp_s = calc_health_expiry_from_exam(adm_exam) if adm_dtype == "보건증" else ""
+                    res_up = save_and_upload_staff_document(
+                        db_id=db_id,
+                        store_name=selected_store,
+                        folder_id=str(store_cfg.get("folder_id") or ""),
+                        emp_name=old_name,
+                        gubun=kind,
+                        doc_type=adm_dtype,
+                        raw_bytes=adm_file.getvalue(),
+                        orig_filename=adm_file.name,
+                        exam_date=ex_s,
+                        expiry_date=exp_s,
+                        source_label="관리자직접등록",
+                        send_telegram=False,
+                    )
+                    st.session_state.pop(sub_key, None)
+                    st.session_state["staff_saved_banner"] = (
+                        f"📎 [{old_name}] 님의 **{adm_dtype}** 서류를 구글 드라이브에 보관했습니다!"
+                        + (f" (보건증 만료일 `{res_up['expiry_date']}` 자동 반영)" if res_up.get("expiry_date") else "")
+                    )
+                    _clear_all_staff_caches()
+                    st.rerun()
+
+        st.button(
+            "← 정보 수정으로 돌아가기",
+            width="stretch",
+            key=f"m_doc_back_{kind}_{sheet_r}",
+            on_click=_set_staff_dlg_submode,
+            args=(sub_key, "edit"),
+        )
+        return
+
     # ---- 서브모드 2: 퇴사 처리 / 재입사 복귀 ----
     if sub_mode == "retire":
         st.divider()
@@ -1381,14 +1603,23 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
 
     # 하단 인사 보조 액션 (평소 메인 화면에는 노출되지 않고 해당 직원 팝업 내부에서만 안전하게 접근)
     st.divider()
-    sa1, sa2, sa3 = st.columns([1.35, 1.15, 0.9])
+    sa1, sa2, sa3, sa4 = st.columns([1.25, 1.2, 1.05, 0.85])
     with sa1:
-        if st.button("💬 근로계약서 발급 · 카톡 발송", disabled=(cur_status == "퇴사"), width="stretch", key=f"m_go_con_{kind}_{sheet_r}"):
+        if st.button("💬 계약서 카톡 발송", disabled=(cur_status == "퇴사"), width="stretch", key=f"m_go_con_{kind}_{sheet_r}"):
             st.session_state.pop(sub_key, None)
             st.session_state["_pending_open_contract"] = {"kind": kind, "row": row_data}
             st.rerun()
     with sa2:
-        ret_btn_lbl = "🔄 재입사(재직) 복귀..." if cur_status == "퇴사" else "🚪 퇴사 처리..."
+        st.button(
+            "📎 보건증·서류 요청/등록",
+            disabled=(cur_status == "퇴사"),
+            width="stretch",
+            key=f"m_go_docs_{kind}_{sheet_r}",
+            on_click=_set_staff_dlg_submode,
+            args=(sub_key, "docs"),
+        )
+    with sa3:
+        ret_btn_lbl = "🔄 재입사 복귀..." if cur_status == "퇴사" else "🚪 퇴사 처리..."
         st.button(
             ret_btn_lbl,
             width="stretch",
@@ -1396,9 +1627,9 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
             on_click=_set_staff_dlg_submode,
             args=(sub_key, "retire"),
         )
-    with sa3:
+    with sa4:
         st.button(
-            "🗑️ 오입력 삭제...",
+            "🗑️ 행 삭제...",
             width="stretch",
             key=f"m_go_del_{kind}_{sheet_r}",
             on_click=_set_staff_dlg_submode,
@@ -1659,16 +1890,14 @@ if isinstance(_pending_con, dict) and not _dialog_opened:
 
 
 # ==============================================================================
-# 상단 보건증 만료 경보 & 작업 완료 배너
+# 보건증 대상자 집계 (상단 큰 노란 박스 제거 → 리스트 행 색상 강조 + 컨트롤 바 원클릭 발송)
 # ==============================================================================
 today_dt = kst_today()
 try:
     alert_threshold_days = max(1, int(float(app_cfg.get("health_alert_days", "30") or 30)))
 except Exception:
     alert_threshold_days = 30
-health_alerts = []
-health_alert_targets = []
-health_missing = []
+health_alert_targets: list[dict] = []
 
 for gubun_label, df_chk in [("파트타임", df_part), ("정규직", df_reg)]:
     if df_chk.empty:
@@ -1680,56 +1909,51 @@ for gubun_label, df_chk in [("파트타임", df_part), ("정규직", df_reg)]:
         exp_str = str(r.get("보건증만료일", "")).strip()
         if not nm or st_val == "퇴사":
             continue
-        disp_nm = f"{act_nm} (예금주: {nm})" if (act_nm and act_nm != nm) else nm
         real_worker_nm = act_nm or nm
         emp_ph = str(r.get("연락처", "")).strip()
         if not exp_str:
-            health_missing.append(f"❔ **[{gubun_label}] {disp_nm}** 님: 보건증 만료일 **미등록**")
+            health_alert_targets.append({
+                "gubun": gubun_label,
+                "name": real_worker_nm,
+                "expiry": "",
+                "days_left": None,
+                "phone": emp_ph,
+            })
             continue
         try:
             exp_dt = datetime.date.fromisoformat(exp_str[:10])
             d_left = (exp_dt - today_dt).days
-            if d_left < 0:
-                health_alerts.append(f"🚨 **[{gubun_label}] {disp_nm}** 님: 보건증 유효기간 **{abs(d_left)}일 경과** (만료일: `{exp_str}`)")
-                health_alert_targets.append({"gubun": gubun_label, "name": real_worker_nm, "expiry": exp_str[:10], "days_left": d_left, "phone": emp_ph})
-            elif d_left <= alert_threshold_days:
-                health_alerts.append(f"⚠️ **[{gubun_label}] {disp_nm}** 님: 보건증 만료 **D-{d_left}** (만료일: `{exp_str}`)")
-                health_alert_targets.append({"gubun": gubun_label, "name": real_worker_nm, "expiry": exp_str[:10], "days_left": d_left, "phone": emp_ph})
+            if d_left <= alert_threshold_days:
+                health_alert_targets.append({
+                    "gubun": gubun_label,
+                    "name": real_worker_nm,
+                    "expiry": exp_str[:10],
+                    "days_left": d_left,
+                    "phone": emp_ph,
+                })
         except Exception:
-            health_missing.append(f"❔ **[{gubun_label}] {disp_nm}** 님: 보건증 만료일 형식 확인 필요 (`{exp_str}`)")
-
-if health_alerts or health_missing:
-    with st.container(border=True):
-        al_c1, al_c2 = st.columns([3.0, 1.2], vertical_alignment="center")
-        with al_c1:
-            if health_alerts:
-                st.error(f"🏥 **보건증 갱신/만료 확인이 필요한 재직 직원이 {len(health_alerts)}명 있습니다!**")
-                for ha in health_alerts:
-                    st.markdown(f"- {ha}")
-            if health_missing:
-                st.warning(f"보건증 만료일 **미등록 · 형식 확인 필요** 재직 직원: **{len(health_missing)}명**")
-                for hm in health_missing:
-                    st.markdown(f"- {hm}")
-        with al_c2:
-            if health_alert_targets:
-                if st.button("💬 본인 카톡으로 갱신 안내 발송", type="primary", width="stretch", key=f"btn_hlth_kakao_{selected_store}") and not _dialog_opened:
-                    _dialog_opened = True
-                    _open_health_notify_dialog(health_alert_targets)
-            if health_alerts and st.button("📲 텔레그램으로 갱신 명단 전송", width="stretch"):
-                clean_lines = [re.sub(r"[*`]", "", x) for x in health_alerts]
-                msg = f"🏥 [{store_title} 보건증 갱신 알림]\n\n" + "\n".join(clean_lines)
-                dispatch_telegram_alert(app_cfg, "tg_target_health", msg, default_target="모두")
-                st.toast("설정된 수신 대상에게 보건증 갱신 알림을 전송했습니다!")
+            health_alert_targets.append({
+                "gubun": gubun_label,
+                "name": real_worker_nm,
+                "expiry": exp_str,
+                "days_left": None,
+                "phone": emp_ph,
+            })
 
 if st.session_state.get("staff_saved_banner"):
     st.success(st.session_state.pop("staff_saved_banner"))
 
 
 # ==============================================================================
-# 상단 심플 컨트롤 바 (통합 검색 · 상태 필터 · 신규 등록 · 신규 계약서 발송)
+# 상단 심플 컨트롤 바 (통합 검색 · 상태 필터 · 신규 등록 · 계약서 · 보건증 제출요청)
 # ==============================================================================
 with st.container(border=True):
-    tb1, tb2, tb3, tb4 = st.columns([1.85, 1.15, 0.95, 1.10], vertical_alignment="center")
+    if health_alert_targets:
+        tb1, tb2, tb3, tb4, tb5 = st.columns([1.65, 1.05, 0.88, 1.02, 0.95], vertical_alignment="center")
+    else:
+        tb1, tb2, tb3, tb4 = st.columns([1.85, 1.15, 0.95, 1.10], vertical_alignment="center")
+        tb5 = None
+
     with tb1:
         search_kw = st.text_input(
             "직원 검색",
@@ -1754,9 +1978,14 @@ with st.container(border=True):
             _dialog_opened = True
             _open_create_staff_dialog("파트타임")
     with tb4:
-        if st.button("💬 신규 계약서 카톡 발송", width="stretch", key=f"btn_top_new_con_{selected_store}") and not _dialog_opened:
+        if st.button("💬 신규 계약서 발송", width="stretch", key=f"btn_top_new_con_{selected_store}") and not _dialog_opened:
             _dialog_opened = True
             _open_issue_contract_dialog()
+    if tb5 is not None:
+        with tb5:
+            if st.button(f"🏥 보건증 요청 ({len(health_alert_targets)})", width="stretch", key=f"btn_hlth_kakao_{selected_store}") and not _dialog_opened:
+                _dialog_opened = True
+                _open_health_notify_dialog(health_alert_targets)
 
 
 def _filter_staff_df(df_in: pd.DataFrame) -> pd.DataFrame:
@@ -1794,12 +2023,21 @@ def _format_health_badge_info(raw_exp: str) -> tuple[str, str]:
 
 
 def _serialize_roster_rows(df_view: pd.DataFrame, is_reg: bool) -> list[dict]:
+    short_doc_lbl = {
+        "보건증": "보건증",
+        "통장사본": "통장",
+        "신분증사본": "신분증",
+        "가족관계증명서": "가족",
+        "기타서류": "기타",
+    }
     items = []
     for _, r in df_view.iterrows():
         nm = str(r.get("이름", "")).strip()
         act = str(r.get("실근무자", "")).strip()
         h_state, h_lbl = _format_health_badge_info(str(r.get("보건증만료일", "")))
         con_st = contract_status_by_name.get(nm) or contract_status_by_name.get(act) or ""
+        emp_docs = summarize_latest_docs_for_staff(staff_docs_map, nm, act)
+        doc_tags = [short_doc_lbl.get(k, k) for k in ("보건증", "통장사본", "신분증사본", "가족관계증명서", "기타서류") if k in emp_docs]
         rec = {
             "sheet_row": int(r["_sheet_row"]),
             "name": nm,
@@ -1810,6 +2048,7 @@ def _serialize_roster_rows(df_view: pd.DataFrame, is_reg: bool) -> list[dict]:
             "account": str(r.get("계좌번호", "")).strip(),
             "health_state": h_state,
             "health_label": h_lbl,
+            "doc_tags": doc_tags,
             "join_date": str(r.get("입사일자", "")).strip(),
             "retire_date": str(r.get("퇴사일자", "")).strip(),
             "memo": str(r.get("메모", "")).strip(),
@@ -1834,7 +2073,7 @@ active_part_total = int((df_part["상태"] != "퇴사").sum()) if not df_part.em
 render_section_banner(
     "1. 파트타임 직원 명부",
     badge=f"재직 {active_part_total}명 · 표시 {len(df_part_view)}명",
-    subtitle="직원 줄(또는 우측 [관리])을 클릭하면 수정 · 계약서 발송 · 퇴사 처리 팝업이 바로 열립니다",
+    subtitle="노란 줄: 보건증 미등록 · 주황/빨간 줄: 만료 임박/경과 · 직원 줄을 클릭하면 수정 · 서류 · 계약서 팝업이 열립니다",
     accent="blue",
 )
 
@@ -1867,7 +2106,7 @@ active_reg_total = int((df_reg["상태"] != "퇴사").sum()) if not df_reg.empty
 render_section_banner(
     "2. 정규직 직원 명부",
     badge=f"재직 {active_reg_total}명 · 표시 {len(df_reg_view)}명",
-    subtitle="직원 줄(또는 우측 [관리])을 클릭하면 수정 · 계약서 발송 · 퇴사 처리 팝업이 바로 열립니다",
+    subtitle="노란 줄: 보건증 미등록 · 주황/빨간 줄: 만료 임박/경과 · 직원 줄을 클릭하면 수정 · 서류 · 계약서 팝업이 열립니다",
     accent="indigo",
 )
 

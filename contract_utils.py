@@ -788,12 +788,17 @@ def _sync_employee_sheet(ss, merged: dict, emp_inputs: dict):
         fmt_phone = str(raw_phone or "").strip()
     s_date = merged.get("근로개시일", "")
 
-    h_sub_str = emp_inputs.get("보건증제출일", "")
+    h_sub_str = str(emp_inputs.get("보건증제출일", "") or "").strip()
     calc_expiry = ""
-    if h_sub_str:
+    # '추후제출'·빈칸이 아닌 실제 검진(판정)일 YYYY-MM-DD가 입력된 경우에만 유효만료일(+1년)을 산출합니다.
+    if h_sub_str and h_sub_str != "추후제출":
         try:
             h_dt = datetime.date.fromisoformat(h_sub_str[:10])
-            calc_expiry = (h_dt + datetime.timedelta(days=365)).strftime("%Y-%m-%d")
+            try:
+                exp_dt = h_dt.replace(year=h_dt.year + 1)
+            except ValueError:
+                exp_dt = h_dt + datetime.timedelta(days=365)
+            calc_expiry = exp_dt.strftime("%Y-%m-%d")
         except Exception:
             pass
 
