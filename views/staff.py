@@ -2962,11 +2962,40 @@ if st.session_state.get("staff_saved_banner"):
 
 
 # ==============================================================================
-# 상단 심플 컨트롤 바 (모바일에서는 2열 버튼 그리드로 자동 압축)
+# 상단 심플 컨트롤 바 (전 해상도 잘림 방지 · 모바일 2열 버튼 그리드 자동 압축)
 # ==============================================================================
 st.markdown(
     """
     <style>
+    .st-key-staff_top_toolbar div[data-testid="stHorizontalBlock"] {
+        gap: 0.45rem !important;
+        flex-wrap: wrap !important;
+    }
+    .st-key-staff_top_toolbar div[data-testid="stButtonGroup"] {
+        width: 100% !important;
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        overflow: visible !important;
+    }
+    .st-key-staff_top_toolbar div[data-testid="stButtonGroup"] button {
+        flex: 1 1 0 !important;
+        min-width: 0 !important;
+        padding-left: 0.45rem !important;
+        padding-right: 0.45rem !important;
+        justify-content: center !important;
+        white-space: nowrap !important;
+    }
+    @media (min-width: 769px) {
+        .st-key-staff_top_toolbar div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(1) {
+            min-width: 210px !important;
+        }
+        .st-key-staff_top_toolbar div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(2) {
+            min-width: 184px !important;
+        }
+        .st-key-staff_top_toolbar div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(n+3) {
+            min-width: 124px !important;
+        }
+    }
     @media (max-width: 768px) {
         .st-key-page_top_hdr_staff div[data-testid="stHorizontalBlock"] {
             flex-wrap: nowrap !important;
@@ -2991,6 +3020,12 @@ st.markdown(
             flex-wrap: wrap !important;
             gap: 0.4rem !important;
         }
+        .st-key-staff_top_toolbar div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(1),
+        .st-key-staff_top_toolbar div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(2) {
+            min-width: 100% !important;
+            flex: 1 1 100% !important;
+            width: 100% !important;
+        }
         .st-key-staff_top_toolbar div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(n+3) {
             min-width: calc(50% - 0.25rem) !important;
             flex: 1 1 calc(50% - 0.25rem) !important;
@@ -3009,18 +3044,18 @@ with st.container(border=True, key="staff_top_toolbar"):
     has_mcon = bool(missing_contract_targets)
     has_hlth = bool(health_alert_targets)
     if has_mcon and has_hlth:
-        tb_cols = st.columns([1.45, 0.95, 0.85, 0.90, 0.80, 0.85], vertical_alignment="center")
+        tb_cols = st.columns([1.50, 1.22, 0.76, 0.84, 0.76, 0.78], vertical_alignment="center")
         tb1, tb2, tb3, tb4, tb_mcon, tb_hlth = tb_cols
     elif has_mcon:
-        tb_cols = st.columns([1.65, 1.05, 0.90, 1.00, 0.90], vertical_alignment="center")
+        tb_cols = st.columns([1.65, 1.22, 0.84, 0.92, 0.84], vertical_alignment="center")
         tb1, tb2, tb3, tb4, tb_mcon = tb_cols
         tb_hlth = None
     elif has_hlth:
-        tb_cols = st.columns([1.65, 1.05, 0.88, 1.00, 0.95], vertical_alignment="center")
+        tb_cols = st.columns([1.65, 1.22, 0.84, 0.92, 0.86], vertical_alignment="center")
         tb1, tb2, tb3, tb4, tb_hlth = tb_cols
         tb_mcon = None
     else:
-        tb_cols = st.columns([1.85, 1.15, 0.95, 1.10], vertical_alignment="center")
+        tb_cols = st.columns([1.85, 1.25, 0.90, 1.00], vertical_alignment="center")
         tb1, tb2, tb3, tb4 = tb_cols
         tb_mcon, tb_hlth = None, None
 

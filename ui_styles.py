@@ -715,6 +715,10 @@ def apply_base_theme(max_width: int = 1360):
             gap: 0.75rem !important;
         }}
 
+        div[data-testid="stButtonGroup"] button {{
+            white-space: nowrap !important;
+        }}
+
         /* ===== 반응형 브레이크포인트 1: 반화면 / 태블릿 / 소형 POS (1100px 이하) ===== */
         @media (max-width: 1100px) {{
             .block-container,
