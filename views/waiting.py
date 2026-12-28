@@ -93,12 +93,54 @@ st.markdown(
             animation: boardPixelShift 240s ease-in-out infinite;
             will-change: transform;
         }
+        /* 하단 웨이팅 통합 작업대 외곽 프레임 (상단 다크 POS 전광판과 1:1 대비되는 단일 화이트+버건디 보드) */
+        .st-key-wait_board_shell {
+            background: #FFFFFF !important;
+            border: 1.5px solid #CBD5E1 !important;
+            border-top: 4px solid #A32920 !important;
+            border-radius: 13px !important;
+            padding: 0.68rem 0.95rem 0.82rem 0.95rem !important;
+            margin: 0 !important;
+            box-shadow: 0 3px 12px rgba(15, 23, 42, 0.05) !important;
+        }
+        .st-key-wait_board_shell > div[data-testid="stVerticalBlock"] {
+            gap: 0.45rem !important;
+        }
         div[class*="st-key-wait_top_hdr"] {
-            margin-bottom: 0.35rem !important;
+            background: transparent !important;
+            border: none !important;
+            border-bottom: 1.5px solid #EEF2F6 !important;
+            border-radius: 0 !important;
+            padding: 0 0 0.52rem 0 !important;
+            margin: 0 !important;
+            box-shadow: none !important;
         }
         div[class*="st-key-wait_top_hdr"] div[data-testid="stHorizontalBlock"] {
             align-items: center !important;
             gap: 0.42rem !important;
+        }
+        .wait-ws-brand {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            white-space: nowrap;
+        }
+        .wait-ws-eyebrow {
+            display: inline-block;
+            background: #A32920;
+            color: #FFFFFF;
+            font-size: 0.69rem;
+            font-weight: 900;
+            letter-spacing: 0.07em;
+            padding: 2px 7px;
+            border-radius: 4px;
+            line-height: 1.3;
+        }
+        .wait-ws-title {
+            font-size: 1.16rem;
+            font-weight: 900;
+            color: #0F172A;
+            letter-spacing: -0.02em;
         }
         @media (min-width: 600px) {
             div[class*="st-key-wait_top_hdr"] div[data-testid="stHorizontalBlock"] {
@@ -187,22 +229,24 @@ st.markdown(
             font-weight: 800 !important;
         }
 
-        /* ===== 1. 상단: 실시간 계좌입금 · 지역화폐 내역 (간결형 상시 보드) ===== */
+        /* ===== 1. 상단: 다크 POS 실시간 계좌입금 · 지역화폐 전광판 (웨이팅 보드와 명도·형태 완전 분리) ===== */
         @keyframes payLivePulse {
             0%, 100% { opacity: 1; transform: scale(1); }
-            50% { opacity: 0.35; transform: scale(0.82); }
+            50% { opacity: 0.32; transform: scale(0.82); }
         }
         .st-key-pay_inline_panel {
-            background: #FFFFFF !important;
-            border: 1.5px solid #CBD5E1 !important;
-            border-radius: 11px !important;
-            padding: 0.62rem 0.9rem 0.72rem 0.9rem !important;
-            margin: 0.1rem 0 0.55rem 0 !important;
-            box-shadow: 0 1px 6px rgba(15, 23, 42, 0.04) !important;
+            background: linear-gradient(135deg, #0F172A 0%, #17253B 100%) !important;
+            border: 1.5px solid #1E293B !important;
+            border-left: 5px solid #10B981 !important;
+            border-radius: 12px !important;
+            padding: 0.56rem 0.95rem !important;
+            margin: 0.05rem 0 0.78rem 0 !important;
+            box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16) !important;
+            color: #F8FAFC !important;
         }
         .st-key-pay_inline_panel div[data-testid="stHorizontalBlock"] {
             align-items: center !important;
-            gap: 0.42rem !important;
+            gap: 0.45rem !important;
         }
         .st-key-pay_inline_panel div[data-testid="column"],
         .st-key-pay_inline_panel div[data-testid="stColumn"] {
@@ -217,30 +261,58 @@ st.markdown(
             margin-top: 0 !important;
             margin-bottom: 0 !important;
         }
+        /* 다크 전광판 내부 기간 선택 탭 */
+        .st-key-pay_inline_panel [data-testid="stButtonGroup"] {
+            gap: 2px !important;
+        }
         .st-key-pay_inline_panel [data-testid="stButtonGroup"] button {
-            min-height: 32px !important;
-            height: 32px !important;
+            min-height: 30px !important;
+            height: 30px !important;
             padding: 0 0.48rem !important;
-            font-size: 0.79rem !important;
+            font-size: 0.77rem !important;
             font-weight: 700 !important;
+            background: rgba(255, 255, 255, 0.07) !important;
+            color: #CBD5E1 !important;
+            border: 1px solid rgba(255, 255, 255, 0.16) !important;
             white-space: nowrap !important;
         }
-        .st-key-pay_inline_panel .stButton > button {
-            min-height: 32px !important;
-            height: 32px !important;
-            padding: 0 0.58rem !important;
-            font-size: 0.81rem !important;
-            font-weight: 800 !important;
-            border-radius: 8px !important;
-            white-space: nowrap !important;
+        .st-key-pay_inline_panel [data-testid="stButtonGroup"] button p,
+        .st-key-pay_inline_panel [data-testid="stButtonGroup"] button span {
+            color: #CBD5E1 !important;
         }
-        .st-key-pay_inline_panel .stButton > button[kind="primary"] {
-            background-color: #059669 !important;
-            border: 1.5px solid #047857 !important;
+        .st-key-pay_inline_panel [data-testid="stButtonGroup"] button:hover {
+            background: rgba(255, 255, 255, 0.15) !important;
             color: #FFFFFF !important;
         }
-        .st-key-pay_inline_panel .stButton > button[kind="primary"]:hover {
-            background-color: #047857 !important;
+        .st-key-pay_inline_panel [data-testid="stButtonGroup"] button[data-testid*="Active"],
+        .st-key-pay_inline_panel [data-testid="stButtonGroup"] button[kind*="Active"],
+        .st-key-pay_inline_panel [data-testid="stButtonGroup"] button[aria-pressed="true"],
+        .st-key-pay_inline_panel [data-testid="stButtonGroup"] button[aria-checked="true"] {
+            background: #FDE047 !important;
+            color: #0F172A !important;
+            border: 1px solid #FACC15 !important;
+            font-weight: 900 !important;
+        }
+        .st-key-pay_inline_panel [data-testid="stButtonGroup"] button[data-testid*="Active"] p,
+        .st-key-pay_inline_panel [data-testid="stButtonGroup"] button[data-testid*="Active"] span,
+        .st-key-pay_inline_panel [data-testid="stButtonGroup"] button[kind*="Active"] p,
+        .st-key-pay_inline_panel [data-testid="stButtonGroup"] button[kind*="Active"] span,
+        .st-key-pay_inline_panel [data-testid="stButtonGroup"] button[aria-pressed="true"] p,
+        .st-key-pay_inline_panel [data-testid="stButtonGroup"] button[aria-pressed="true"] span {
+            color: #0F172A !important;
+            font-weight: 900 !important;
+        }
+        .st-key-pay_inline_panel [data-baseweb="input"],
+        .st-key-pay_inline_panel [data-baseweb="base-input"] {
+            background-color: #1E293B !important;
+            border-color: #334155 !important;
+        }
+        .st-key-pay_inline_panel input {
+            color: #F8FAFC !important;
+        }
+        .st-key-pay_inline_panel [data-testid="stCaptionContainer"],
+        .st-key-pay_inline_panel [data-testid="stCaptionContainer"] p {
+            color: #94A3B8 !important;
         }
         .pay-live-dot {
             display: inline-block;
@@ -248,49 +320,91 @@ st.markdown(
             height: 8px;
             border-radius: 999px;
             background: #10B981;
-            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.24);
             animation: payLivePulse 1.8s ease-in-out infinite;
             flex-shrink: 0;
+        }
+        .pay-pos-tag {
+            display: inline-block;
+            background: rgba(16, 185, 129, 0.18);
+            color: #6EE7B7;
+            border: 1px solid rgba(16, 185, 129, 0.36);
+            font-size: 0.68rem;
+            font-weight: 900;
+            letter-spacing: 0.06em;
+            padding: 1px 6px;
+            border-radius: 4px;
+            line-height: 1.25;
         }
         .pay-bar-head {
             display: flex;
             align-items: center;
             flex-wrap: wrap;
-            gap: 4px 5px;
-            min-height: 32px;
-            line-height: 1.2;
+            gap: 6px 8px;
+            min-height: 30px;
+            line-height: 1.25;
         }
         .pay-bar-title {
-            font-size: 0.88rem;
+            font-size: 0.92rem;
             font-weight: 800;
-            color: #0F172A;
+            color: #F8FAFC;
             letter-spacing: -0.02em;
             white-space: nowrap;
-            margin-right: 1px;
         }
-        .pay-pill {
+        .pay-total-led {
             display: inline-flex;
-            align-items: center;
-            gap: 2px;
-            font-size: 0.74rem;
-            font-weight: 800;
-            padding: 2px 6px;
-            border-radius: 999px;
+            align-items: baseline;
+            gap: 4px;
+            background: rgba(250, 204, 21, 0.13);
+            border: 1px solid rgba(250, 204, 21, 0.34);
+            color: #FDE047;
+            font-size: 0.88rem;
+            font-weight: 900;
+            padding: 2px 9px;
+            border-radius: 5px;
+            font-variant-numeric: tabular-nums;
             white-space: nowrap;
         }
-        .pay-pill-net { background: #F1F5F9; color: #0F172A; border: 1px solid #CBD5E1; }
-        .pay-pill-bank { background: #EFF6FF; color: #1D4ED8; border: 1px solid #93C5FD; }
-        .pay-pill-chak { background: #ECFDF5; color: #047857; border: 1px solid #6EE7B7; }
-        .pay-pill-alert { background: #FEF2F2; color: #DC2626; border: 1px solid #FCA5A5; }
-        .pay-pill-ok { background: #F8FAFC; color: #64748B; border: 1px solid #E2E8F0; font-weight: 700; }
+        .pay-stat-sep {
+            color: #475569;
+            font-size: 0.78rem;
+        }
+        .pay-stat-item {
+            font-size: 0.79rem;
+            font-weight: 600;
+            color: #CBD5E1;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+        .pay-stat-bank {
+            color: #7DD3FC;
+            font-weight: 800;
+        }
+        .pay-stat-chak {
+            color: #6EE7B7;
+            font-weight: 800;
+        }
+        .pay-stat-cancel {
+            color: #FDA4AF;
+            font-weight: 800;
+            margin-left: 3px;
+        }
+        .pay-idle-note {
+            font-size: 0.76rem;
+            font-weight: 600;
+            color: #94A3B8;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
 
-        /* 입금 내역 컴팩트 테이블 (Streamlit 기본 table 마진·이중 테두리 완전 제거) */
+        /* 다크 POS 전광판 입금 내역 테이블 (내역이 있을 때만 펼쳐짐) */
         .pay-tbl-wrap {
-            max-height: 205px;
+            max-height: 198px;
             overflow-y: auto;
-            border: 1px solid #CBD5E1 !important;
+            background: #090F1D !important;
+            border: 1px solid #263449 !important;
             border-radius: 8px !important;
-            margin-top: 0.38rem !important;
+            margin-top: 0.46rem !important;
             margin-bottom: 0 !important;
         }
         .st-key-pay_inline_panel [data-testid="stMarkdownContainer"] table.pay-tbl,
@@ -300,76 +414,99 @@ st.markdown(
             border: none !important;
             border-collapse: collapse !important;
             font-size: 0.86rem !important;
+            color: #E2E8F0 !important;
         }
         .st-key-pay_inline_panel [data-testid="stMarkdownContainer"] table.pay-tbl th,
         .pay-tbl th {
             position: sticky;
             top: 0;
-            background: #F8FAFC !important;
-            color: #475569 !important;
-            font-size: 0.76rem !important;
+            background: #111C2E !important;
+            color: #94A3B8 !important;
+            font-size: 0.74rem !important;
             font-weight: 800 !important;
             text-align: left;
-            padding: 6px 11px !important;
+            padding: 6px 12px !important;
             border-top: none !important;
             border-left: none !important;
             border-right: none !important;
-            border-bottom: 1px solid #E2E8F0 !important;
+            border-bottom: 1px solid #263449 !important;
             z-index: 1;
         }
         .st-key-pay_inline_panel [data-testid="stMarkdownContainer"] table.pay-tbl td,
         .pay-tbl td {
-            padding: 6px 11px !important;
+            padding: 6px 12px !important;
             border-top: none !important;
             border-left: none !important;
             border-right: none !important;
-            border-bottom: 1px solid #E2E8F0 !important;
+            border-bottom: 1px solid #1B273A !important;
             vertical-align: middle;
             white-space: nowrap;
+            color: #E2E8F0 !important;
         }
         .st-key-pay_inline_panel [data-testid="stMarkdownContainer"] table.pay-tbl tbody tr:last-child td,
         .pay-tbl tbody tr:last-child td {
             border-bottom: none !important;
         }
-        .pay-row-bank { background: #F8FBFF; }
-        .pay-row-chak { background: #F4FDF9; }
-        .pay-row-cancel { background: #FEF2F2; }
-        .pay-row-new td { font-weight: 800; }
+        .pay-row-bank { background: transparent; }
+        .pay-row-chak { background: rgba(16, 185, 129, 0.04); }
+        .pay-row-cancel { background: rgba(244, 63, 94, 0.12); }
+        .pay-row-latest {
+            background: rgba(250, 204, 21, 0.10) !important;
+            box-shadow: inset 3px 0 0 #FACC15;
+        }
+        .pay-new-chip {
+            display: inline-block;
+            background: #FACC15;
+            color: #0F172A;
+            font-size: 0.66rem;
+            font-weight: 900;
+            padding: 1px 5px;
+            border-radius: 3px;
+            margin-right: 5px;
+            vertical-align: middle;
+        }
         .pay-tag {
             display: inline-block;
-            font-size: 0.74rem;
+            font-size: 0.73rem;
             font-weight: 800;
             padding: 1px 7px;
-            border-radius: 999px;
+            border-radius: 4px;
         }
-        .pay-tag-bank { background: #DBEAFE; color: #1D4ED8; }
-        .pay-tag-chak { background: #D1FAE5; color: #047857; }
-        .pay-tag-cancel { background: #FEE2E2; color: #B91C1C; }
-        .pay-empty-slim {
-            background: #F8FAFC;
-            border: 1px dashed #CBD5E1;
-            border-radius: 7px;
-            padding: 0.46rem 0.75rem;
-            margin-top: 0.32rem;
-            color: #64748B;
-            font-size: 0.82rem;
+        .pay-tag-bank {
+            background: rgba(56, 189, 248, 0.16);
+            color: #7DD3FC;
+            border: 1px solid rgba(56, 189, 248, 0.30);
+        }
+        .pay-tag-chak {
+            background: rgba(16, 185, 129, 0.18);
+            color: #6EE7B7;
+            border: 1px solid rgba(16, 185, 129, 0.32);
+        }
+        .pay-tag-cancel {
+            background: rgba(244, 63, 94, 0.20);
+            color: #FDA4AF;
+            border: 1px solid rgba(244, 63, 94, 0.36);
+        }
+        .pay-empty-period {
+            color: #94A3B8;
+            font-size: 0.79rem;
             font-weight: 600;
-            text-align: center;
+            padding: 0.32rem 0.1rem 0.05rem 0.1rem;
         }
 
-        /* ===== 2. 하단: 실시간 웨이팅 리스트 (간결한 1줄형) ===== */
+        /* ===== 2. 하단: 밝은 실시간 웨이팅 작업대 (버건디 포인트 + 사각 티켓 카운터) ===== */
         .wait-sec-bar {
             display: flex;
             align-items: center;
             justify-content: space-between;
             flex-wrap: wrap;
             gap: 8px;
-            background: #F8FAFC;
-            border: 1px solid #CBD5E1;
-            border-left: 4px solid #0F172A;
+            background: #FAF8F4;
+            border: 1px solid #DFD7C8;
+            border-left: 4px solid #A32920;
             border-radius: 9px;
             padding: 0.46rem 0.85rem;
-            margin: 0.15rem 0 0.45rem 0;
+            margin: 0.05rem 0 0.48rem 0;
         }
         .wait-sec-left {
             display: flex;
@@ -378,20 +515,20 @@ st.markdown(
             gap: 7px;
         }
         .wait-sec-title {
-            font-size: 0.95rem;
+            font-size: 0.9rem;
             font-weight: 800;
-            color: #0F172A;
+            color: #3F3A34;
             margin-right: 2px;
         }
         .wait-cnt-pill {
             font-size: 0.84rem;
             font-weight: 800;
             padding: 3px 10px;
-            border-radius: 999px;
+            border-radius: 6px;
             white-space: nowrap;
         }
-        .wait-cnt-active { background: #DBEAFE; color: #1E3A8A; border: 1px solid #93C5FD; }
-        .wait-cnt-called { background: #D1FAE5; color: #065F46; border: 1px solid #6EE7B7; }
+        .wait-cnt-active { background: #FFFFFF; color: #1E3A8A; border: 1.5px solid #93C5FD; }
+        .wait-cnt-called { background: #FFFFFF; color: #065F46; border: 1.5px solid #6EE7B7; }
         .wait-cnt-ppl {
             display: inline-block;
             background: #0F172A;
@@ -592,15 +729,22 @@ st.markdown(
             font-weight: 900;
         }
         .wait-empty-slim {
-            background: #FFFFFF;
-            border: 1px dashed #CBD5E1;
+            background: #FAF8F4;
+            border: 1px solid #E5DEC9;
             border-radius: 9px;
-            padding: 0.65rem 0.85rem;
-            color: #64748B;
-            font-size: 0.85rem;
-            font-weight: 600;
+            padding: 0.82rem 1rem;
+            color: #3F3A34;
+            font-size: 0.87rem;
+            font-weight: 700;
             text-align: center;
-            margin-bottom: 0.45rem;
+            margin-bottom: 0.2rem;
+        }
+        .wait-empty-sub {
+            display: block;
+            font-size: 0.78rem;
+            font-weight: 500;
+            color: #7A7369;
+            margin-top: 3px;
         }
     </style>
     """,
@@ -955,62 +1099,7 @@ def _open_waiting_perk_dialog(target_store: str, target_db_id: str, cur_cfg: dic
             st.rerun()
 
 
-with st.container(key="wait_top_hdr"):
-    if len(store_names) <= 1:
-        selected_store = store_names[0]
-        hc1, hc3, hc_perk, hc4, hc5 = st.columns([1.65, 0.92, 1.02, 0.80, 0.68], vertical_alignment="center")
-        hc2 = None
-    else:
-        hc1, hc2, hc3, hc_perk, hc4, hc5 = st.columns([1.55, 0.75, 0.88, 0.96, 0.76, 0.65], vertical_alignment="center")
-    with hc1:
-        st.markdown('<div class="app-title" style="white-space:nowrap;">▪&nbsp;&nbsp;입금 · 웨이팅 보드</div>', unsafe_allow_html=True)
-    if hc2 is not None:
-        with hc2:
-            selected_store = st.selectbox(
-                "매장 선택",
-                options=store_names,
-                label_visibility="collapsed",
-                key="wait_store_sel",
-            )
-    with hc3:
-        toggle_lbl = "🟢 접수중" if _is_open_now else "🔴 마감됨"
-        if st.button(toggle_lbl, width="stretch", key="wait_toggle_open"):
-            target_db = STORES[selected_store]["db_id"]
-            new_val = "FALSE" if _is_open_now else "TRUE"
-            update_store_setting_keys(target_db, {"waiting_open": new_val}, store_name=selected_store)
-            st.toast(
-                "웨이팅 접수를 열었습니다." if new_val == "TRUE" else "웨이팅 접수를 마감했습니다.",
-                icon=":material/check_circle:",
-            )
-            st.rerun()
-    with hc_perk:
-        perk_is_on = _cur_perk_mode != "OFF" and bool(_cur_perk_short)
-        perk_btn_lbl = f"🎁 {_cur_perk_short}" if perk_is_on else "🎁 서비스 OFF"
-        with st.container(key="wait_perk_btn_on" if perk_is_on else "wait_perk_btn_off"):
-            if st.button(perk_btn_lbl, width="stretch", key="wait_perk_popup_btn"):
-                _open_waiting_perk_dialog(selected_store, STORES[selected_store]["db_id"], _pre_cfg)
-    with hc4:
-        snd_on = bool(st.session_state.get("wait_sound_on", True))
-        snd_lbl = "🔔 벨 ON" if snd_on else "🔕 벨 OFF"
-        if st.button(snd_lbl, width="stretch", key="wait_sound_toggle"):
-            st.session_state["wait_sound_on"] = not snd_on
-            if not snd_on:
-                st.session_state["_wait_test_chime"] = f"toggle_{kst_now().timestamp()}"
-            st.rerun()
-    with hc5:
-        if st.button("갱신", icon=":material/refresh:", width="stretch", key="wait_refresh_btn"):
-            load_waiting_today.clear()
-            load_payment_log_only.clear()
-            load_store_settings.clear()
-            st.rerun()
-
-# 첫 터치 시 안드로이드 오디오 잠금 자동 해제용 투명 리스너 마운트
-_CHIME_COMPONENT(data={"mode": "listener"}, key="wait_chime_listener")
-
-_manual_chime_tok = st.session_state.pop("_wait_test_chime", None)
-if _manual_chime_tok:
-    _play_tablet_chime(_manual_chime_tok)
-
+selected_store = st.session_state["wait_store_sel"]
 store_cfg = STORES[selected_store]
 db_id = store_cfg["db_id"]
 app_cfg = load_store_settings(db_id, selected_store)
@@ -1021,13 +1110,20 @@ waiting_sms_enabled = str(app_cfg.get("waiting_sms_enabled", "TRUE")).strip().up
 show_pay_board = str(app_cfg.get("show_payment_board", "TRUE")).strip().upper() == "TRUE"
 qr_url = get_waiting_qr_url(selected_store, app_cfg)
 
+# 첫 터치 시 안드로이드 오디오 잠금 자동 해제용 투명 리스너 마운트
+_CHIME_COMPONENT(data={"mode": "listener"}, key="wait_chime_listener")
+
+_manual_chime_tok = st.session_state.pop("_wait_test_chime", None)
+if _manual_chime_tok:
+    _play_tablet_chime(_manual_chime_tok)
+
 flash_msg = st.session_state.pop("wait_flash_msg", None)
 if flash_msg:
     st.toast(flash_msg, icon=":material/check_circle:")
 
 
 # ==============================================================================
-# [상단 1] 실시간 계좌입금 · 지역화폐 내역 (간결형 상시 노출 · 20초 자동갱신)
+# [상단 1] 다크 POS 실시간 계좌입금 · 지역화폐 전광판 (0건일 때 1줄 슬림 바 · 20초 자동갱신)
 # ==============================================================================
 @st.fragment(run_every="20s")
 def render_inline_payment_board():
@@ -1117,9 +1213,10 @@ def render_inline_payment_board():
     chak_net = chak_sum - cancel_sum
     net_sum = bank_sum + chak_sum - cancel_sum
 
-    cancel_txt = f" (취소 {cancel_cnt})" if cancel_cnt > 0 else ""
+    cancel_html = f'<span class="pay-stat-cancel">(취소 {cancel_cnt})</span>' if cancel_cnt > 0 else ""
+    idle_tail = f"· 수신 대기중 ({now_hm_s})" if view_pay_df.empty else f"· {now_hm_s}"
 
-    with st.container(border=True, key="pay_inline_panel"):
+    with st.container(key="pay_inline_panel"):
         c_head, c_scope = st.columns([3.45, 1.55], vertical_alignment="center")
 
         with c_head:
@@ -1127,11 +1224,14 @@ def render_inline_payment_board():
                 f"""
                 <div class="pay-bar-head" title="20초 자동갱신 · {now_hm_s}">
                     <span class="pay-live-dot"></span>
-                    <span class="pay-bar-title">실시간 입금·지역화폐</span>
-                    <span class="pay-pill pay-pill-bank">🏦 입금 {bank_cnt}건·{bank_sum:,}원</span>
-                    <span class="pay-pill pay-pill-chak">🎫 지역화폐 {chak_cnt}건·{chak_net:,}원{cancel_txt}</span>
-                    <span class="pay-pill pay-pill-net">합계 {net_sum:,}원</span>
-                    <span class="pay-pill pay-pill-ok">{now_hm_s}</span>
+                    <span class="pay-pos-tag">POS</span>
+                    <span class="pay-bar-title">입금 · 지역화폐</span>
+                    <span class="pay-total-led">합계 {net_sum:,}원</span>
+                    <span class="pay-stat-sep">|</span>
+                    <span class="pay-stat-item">계좌 <span class="pay-stat-bank">{bank_cnt}건·{bank_sum:,}원</span></span>
+                    <span class="pay-stat-sep">·</span>
+                    <span class="pay-stat-item">지역화폐 <span class="pay-stat-chak">{chak_cnt}건·{chak_net:,}원</span>{cancel_html}</span>
+                    <span class="pay-idle-note">{idle_tail}</span>
                 </div>
                 """
             )
@@ -1153,13 +1253,10 @@ def render_inline_payment_board():
             with dc3:
                 st.caption(f"선택 기간: {s_filter_dt.strftime('%Y-%m-%d')} ~ {e_filter_dt.strftime('%Y-%m-%d')}")
 
+        # 오늘 내역이 0건일 때는 점선 빈 박스를 아예 그리지 않고 1줄 다크 전광판 바로 깔끔하게 유지
         if view_pay_df.empty:
-            empty_lbl = (
-                "오늘 수신된 계좌입금 · 지역화폐 내역이 아직 없습니다. (결제 수신 시 20초 내 자동 표시)"
-                if scope_val == "오늘"
-                else f"선택한 기간({scope_val})에 기록된 계좌입금 · 지역화폐 내역이 없습니다."
-            )
-            _md_html(f'<div class="pay-empty-slim">{html.escape(empty_lbl)}</div>')
+            if scope_val != "오늘":
+                _md_html(f'<div class="pay-empty-period">선택한 기간({html.escape(scope_val)})에 기록된 입금 · 지역화폐 내역이 없습니다.</div>')
             return
 
         show_date_part = scope_val not in ("오늘", "어제")
@@ -1180,25 +1277,30 @@ def render_inline_payment_board():
             if not payer_raw or payer_raw.lower() == "nan":
                 payer_raw = "지역화폐 QR" if "지역화폐" in gubun else "-"
 
+            is_latest_today = (idx == 0 and scope_val == "오늘")
+            new_chip_html = '<span class="pay-new-chip">최신</span>' if is_latest_today else ""
+
             if gubun == "지역화폐(취소)":
                 row_cls = "pay-row-cancel"
-                tag_html = '<span class="pay-tag pay-tag-cancel">⚠️ 지역화폐(취소)</span>'
-                amt_html = f'<span style="color:#B91C1C;font-weight:900;">-{abs(amt_v):,}원</span>'
+                tag_html = '<span class="pay-tag pay-tag-cancel">결제취소</span>'
+                amt_html = f'<span style="color:#FDA4AF;font-weight:900;">-{abs(amt_v):,}원</span>'
             elif gubun == "지역화폐":
-                row_cls = "pay-row-chak"
-                tag_html = '<span class="pay-tag pay-tag-chak">🎫 지역화폐</span>'
-                amt_html = f'<span style="color:#065F46;font-weight:900;">{amt_v:,}원</span>'
+                row_cls = "pay-row-latest" if is_latest_today else "pay-row-chak"
+                tag_html = '<span class="pay-tag pay-tag-chak">지역화폐</span>'
+                amt_color = "#FDE047" if is_latest_today else "#6EE7B7"
+                amt_html = f'<span style="color:{amt_color};font-weight:900;">{amt_v:,}원</span>'
             else:
-                row_cls = "pay-row-bank"
-                tag_html = '<span class="pay-tag pay-tag-bank">🏦 계좌입금</span>'
-                amt_html = f'<span style="color:#1E3A8A;font-weight:900;">{amt_v:,}원</span>'
+                row_cls = "pay-row-latest" if is_latest_today else "pay-row-bank"
+                tag_html = '<span class="pay-tag pay-tag-bank">계좌입금</span>'
+                amt_color = "#FDE047" if is_latest_today else "#F8FAFC"
+                amt_html = f'<span style="color:{amt_color};font-weight:900;">{amt_v:,}원</span>'
 
             tr_list.append(
                 f'<tr class="{row_cls}">'
-                f'<td style="color:#475569;font-variant-numeric:tabular-nums;">{html.escape(dt_txt)}</td>'
+                f'<td style="color:#94A3B8;font-variant-numeric:tabular-nums;">{new_chip_html}{html.escape(dt_txt)}</td>'
                 f'<td>{tag_html}</td>'
-                f'<td style="color:#0F172A;font-weight:700;">{html.escape(payer_raw)}</td>'
-                f'<td style="text-align:right;font-size:0.95rem;font-variant-numeric:tabular-nums;">{amt_html}</td>'
+                f'<td style="color:#F8FAFC;font-weight:700;">{html.escape(payer_raw)}</td>'
+                f'<td style="text-align:right;font-size:0.96rem;font-variant-numeric:tabular-nums;">{amt_html}</td>'
                 f'</tr>'
             )
 
@@ -1208,8 +1310,8 @@ def render_inline_payment_board():
                 <table class="pay-tbl">
                     <thead>
                         <tr>
-                            <th style="width:22%;">수신시각</th>
-                            <th style="width:24%;">구분</th>
+                            <th style="width:24%;">수신시각</th>
+                            <th style="width:22%;">결제수단</th>
                             <th style="width:34%;">입금자 / 상세</th>
                             <th style="width:20%;text-align:right;">금액</th>
                         </tr>
@@ -1223,6 +1325,66 @@ def render_inline_payment_board():
 
 if show_pay_board:
     render_inline_payment_board()
+
+
+# ==============================================================================
+# [하단 2] 밝은 실시간 웨이팅 통합 작업대 (제어 헤더 + 실시간 리스트 + 수기 등록 단일 프레임)
+# ==============================================================================
+def _render_waiting_top_header():
+    with st.container(key="wait_top_hdr"):
+        if len(store_names) <= 1:
+            hc1, hc3, hc_perk, hc4, hc5 = st.columns([1.65, 0.92, 1.02, 0.80, 0.68], vertical_alignment="center")
+            hc2 = None
+        else:
+            hc1, hc2, hc3, hc_perk, hc4, hc5 = st.columns([1.55, 0.75, 0.88, 0.96, 0.76, 0.65], vertical_alignment="center")
+        with hc1:
+            _md_html(
+                """
+                <div class="wait-ws-brand">
+                    <span class="wait-ws-eyebrow">WAITING</span>
+                    <span class="wait-ws-title">실시간 웨이팅 보드</span>
+                </div>
+                """
+            )
+        if hc2 is not None:
+            with hc2:
+                st.selectbox(
+                    "매장 선택",
+                    options=store_names,
+                    label_visibility="collapsed",
+                    key="wait_store_sel",
+                )
+        with hc3:
+            toggle_lbl = "🟢 접수중" if _is_open_now else "🔴 마감됨"
+            if st.button(toggle_lbl, width="stretch", key="wait_toggle_open"):
+                target_db = STORES[selected_store]["db_id"]
+                new_val = "FALSE" if _is_open_now else "TRUE"
+                update_store_setting_keys(target_db, {"waiting_open": new_val}, store_name=selected_store)
+                st.toast(
+                    "웨이팅 접수를 열었습니다." if new_val == "TRUE" else "웨이팅 접수를 마감했습니다.",
+                    icon=":material/check_circle:",
+                )
+                st.rerun()
+        with hc_perk:
+            perk_is_on = _cur_perk_mode != "OFF" and bool(_cur_perk_short)
+            perk_btn_lbl = f"🎁 {_cur_perk_short}" if perk_is_on else "🎁 서비스 OFF"
+            with st.container(key="wait_perk_btn_on" if perk_is_on else "wait_perk_btn_off"):
+                if st.button(perk_btn_lbl, width="stretch", key="wait_perk_popup_btn"):
+                    _open_waiting_perk_dialog(selected_store, STORES[selected_store]["db_id"], _pre_cfg)
+        with hc4:
+            snd_on = bool(st.session_state.get("wait_sound_on", True))
+            snd_lbl = "🔔 벨 ON" if snd_on else "🔕 벨 OFF"
+            if st.button(snd_lbl, width="stretch", key="wait_sound_toggle"):
+                st.session_state["wait_sound_on"] = not snd_on
+                if not snd_on:
+                    st.session_state["_wait_test_chime"] = f"toggle_{kst_now().timestamp()}"
+                st.rerun()
+        with hc5:
+            if st.button("갱신", icon=":material/refresh:", width="stretch", key="wait_refresh_btn"):
+                load_waiting_today.clear()
+                load_payment_log_only.clear()
+                load_store_settings.clear()
+                st.rerun()
 
 
 # ==============================================================================
@@ -1280,7 +1442,7 @@ def render_live_waiting_board():
         f"""
         <div class="wait-sec-bar">
             <div class="wait-sec-left">
-                <span class="wait-sec-title">실시간 웨이팅 리스트</span>
+                <span class="wait-sec-title">대기 현황</span>
                 <span class="wait-cnt-pill wait-cnt-active">{wait_pill_html}</span>
                 <span class="wait-cnt-pill wait-cnt-called">{call_pill_html}</span>
                 <span class="wait-cnt-sub">· 완료 {len(seated_df)}팀 · 취소/노쇼 {len(closed_df)}팀</span>
@@ -1299,7 +1461,12 @@ def render_live_waiting_board():
 
     if active_list.empty:
         _md_html(
-            f'<div class="wait-empty-slim">현재 대기 중인 손님이 없습니다 · 입구 키오스크 및 QR({html.escape(qr_url)}) 접수 대기 중</div>'
+            f"""
+            <div class="wait-empty-slim">
+                현재 대기 중인 손님이 없습니다
+                <span class="wait-empty-sub">입구 태블릿 키오스크 및 모바일 QR({html.escape(qr_url)}) 접수 시 알림음과 함께 즉시 표시됩니다</span>
+            </div>
+            """
         )
     else:
         for _, row in active_list.iterrows():
@@ -1476,68 +1643,73 @@ def render_live_waiting_board():
             st.dataframe(disp, width="stretch", hide_index=True, row_height=30)
 
 
-render_live_waiting_board()
-
 # ==============================================================================
 # 현장 수기 대리 등록 (접이식)
 # ==============================================================================
-with st.expander("➕ 현장 수기 등록 (태블릿·QR 사용이 어려운 손님 대리 접수)", expanded=False):
-    with st.form("staff_manual_waiting_form", clear_on_submit=True):
-        mc1, mc2, mc3, mc4 = st.columns([1.2, 0.8, 1.4, 0.8])
-        with mc1:
-            m_name = st.text_input("성함", placeholder="예: 김철수", max_chars=20)
-        with mc2:
-            m_party = st.number_input("인원", min_value=1, max_value=30, value=2, step=1)
-        with mc3:
-            m_phone = st.text_input("휴대폰 번호 (선택·문자발송용)", placeholder="숫자만 입력 (예: 01012345678)", max_chars=20)
-        with mc4:
-            st.write("")
-            m_baby = st.checkbox("아기의자", value=False)
-        m_memo = st.text_input("메모 (선택)", placeholder="예: 매장 앞 대기중", max_chars=60)
-        m_sub = st.form_submit_button("현장 대기 추가", type="primary", width="stretch")
+def _render_manual_waiting_expander():
+    with st.expander("➕ 현장 수기 등록 (태블릿·QR 사용이 어려운 손님 대리 접수)", expanded=False):
+        with st.form("staff_manual_waiting_form", clear_on_submit=True):
+            mc1, mc2, mc3, mc4 = st.columns([1.2, 0.8, 1.4, 0.8])
+            with mc1:
+                m_name = st.text_input("성함", placeholder="예: 김철수", max_chars=20)
+            with mc2:
+                m_party = st.number_input("인원", min_value=1, max_value=30, value=2, step=1)
+            with mc3:
+                m_phone = st.text_input("휴대폰 번호 (선택·문자발송용)", placeholder="숫자만 입력 (예: 01012345678)", max_chars=20)
+            with mc4:
+                st.write("")
+                m_baby = st.checkbox("아기의자", value=False)
+            m_memo = st.text_input("메모 (선택)", placeholder="예: 매장 앞 대기중", max_chars=60)
+            m_sub = st.form_submit_button("현장 대기 추가", type="primary", width="stretch")
 
-    if m_sub:
-        if not m_name.strip():
-            st.error("성함을 입력해 주세요.")
-        else:
-            digits, _ = normalize_phone(m_phone)
-            if m_phone.strip() and not is_valid_mobile_digits(digits):
-                st.error("휴대폰 번호 형식이 올바르지 않습니다. (번호가 없으면 비워두고 등록 가능)")
+        if m_sub:
+            if not m_name.strip():
+                st.error("성함을 입력해 주세요.")
             else:
-                ticket, is_existing, ahead, total_act = register_waiting_entry(
-                    db_id=db_id,
-                    name=m_name.strip(),
-                    party_size=int(m_party),
-                    phone=m_phone.strip(),
-                    baby_chair=m_baby,
-                    memo=m_memo.strip(),
-                    source="수기",
-                    app_cfg=app_cfg,
-                )
-                if not is_existing and waiting_sms_enabled:
-                    t_url = get_waiting_ticket_url(
-                        selected_store,
-                        ticket["대기ID"],
-                        app_cfg,
-                        ticket=ticket,
-                        teams_ahead=ahead,
-                    )
-                    enqueue_waiting_sms(
+                digits, _ = normalize_phone(m_phone)
+                if m_phone.strip() and not is_valid_mobile_digits(digits):
+                    st.error("휴대폰 번호 형식이 올바르지 않습니다. (번호가 없으면 비워두고 등록 가능)")
+                else:
+                    ticket, is_existing, ahead, total_act = register_waiting_entry(
                         db_id=db_id,
-                        store_name=store_title,
-                        event_type="registered",
-                        ticket=ticket,
-                        teams_ahead=ahead,
-                        total_active=total_act,
-                        store_phone=store_phone,
-                        from_phone=from_phone,
-                        ticket_url=t_url,
-                        notify_ops_room=True,
+                        name=m_name.strip(),
+                        party_size=int(m_party),
+                        phone=m_phone.strip(),
+                        baby_chair=m_baby,
+                        memo=m_memo.strip(),
+                        source="수기",
                         app_cfg=app_cfg,
                     )
-                st.session_state["wait_flash_msg"] = (
-                    f"이미 대기 중인 번호입니다 (#{int(ticket['대기번호']):02d} {ticket['성함']})."
-                    if is_existing
-                    else f"#{int(ticket['대기번호']):02d} {ticket['성함']}님 ({m_party}명) 등록 완료!"
-                )
-                st.rerun()
+                    if not is_existing and waiting_sms_enabled:
+                        t_url = get_waiting_ticket_url(
+                            selected_store,
+                            ticket["대기ID"],
+                            app_cfg,
+                            ticket=ticket,
+                            teams_ahead=ahead,
+                        )
+                        enqueue_waiting_sms(
+                            db_id=db_id,
+                            store_name=store_title,
+                            event_type="registered",
+                            ticket=ticket,
+                            teams_ahead=ahead,
+                            total_active=total_act,
+                            store_phone=store_phone,
+                            from_phone=from_phone,
+                            ticket_url=t_url,
+                            notify_ops_room=True,
+                            app_cfg=app_cfg,
+                        )
+                    st.session_state["wait_flash_msg"] = (
+                        f"이미 대기 중인 번호입니다 (#{int(ticket['대기번호']):02d} {ticket['성함']})."
+                        if is_existing
+                        else f"#{int(ticket['대기번호']):02d} {ticket['성함']}님 ({m_party}명) 등록 완료!"
+                    )
+                    st.rerun()
+
+
+with st.container(key="wait_board_shell"):
+    _render_waiting_top_header()
+    render_live_waiting_board()
+    _render_manual_waiting_expander()
