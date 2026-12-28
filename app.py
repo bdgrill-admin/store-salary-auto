@@ -31,6 +31,7 @@ def _sync_hot_reloaded_modules() -> None:
         "bot_hub_utils",
         "ui_styles",
         "waiting_utils",
+        "waiting_kiosk_component",
         "staff_doc_utils",
         "staff_alimtalk_utils",
         "contract_utils",

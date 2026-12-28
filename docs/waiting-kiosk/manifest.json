@@ -4,7 +4,7 @@
   "start_url": "/waiting-kiosk/",
   "scope": "/waiting-kiosk/",
   "display": "standalone",
-  "orientation": "landscape",
+  "orientation": "any",
   "background_color": "#FAF8F4",
   "theme_color": "#FAF8F4",
   "icons": [

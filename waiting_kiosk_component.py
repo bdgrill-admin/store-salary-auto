@@ -57,9 +57,10 @@ KIOSK_CSS = """
 }
 
 .bgk-shell {
+  --shell-offset: 10px;
   width: 100%;
-  height: calc(100vh - 10px);
-  height: calc(100dvh - 10px);
+  height: calc(100vh - var(--shell-offset));
+  height: calc(100dvh - var(--shell-offset));
   min-height: 445px;
   max-height: 860px;
   display: grid;
@@ -165,6 +166,7 @@ KIOSK_CSS = """
   font-weight: 800;
   letter-spacing: -0.01em;
   color: var(--ink);
+  white-space: nowrap;
 }
 .bgk-status-dot-wrap {
   display: inline-flex;
@@ -177,32 +179,45 @@ KIOSK_CSS = """
   border: 1px solid #E8C5C1;
   padding: 2px 8px;
   border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .bgk-status-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--seal);
+  flex-shrink: 0;
 }
 .bgk-count-hero {
   background: #FAF7F2;
   border: 1px solid #E2D9CB;
   padding: 6px 11px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
   flex-shrink: 0;
+}
+.bgk-count-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
 }
 .bgk-cell-label {
   font-size: 0.9rem;
   font-weight: 800;
   color: var(--ink);
+  white-space: nowrap;
 }
 .bgk-cell-sub {
   font-size: 0.72rem;
   font-weight: 600;
   color: var(--muted);
-  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .bgk-cell-val {
   font-family: var(--serif);
@@ -237,12 +252,14 @@ KIOSK_CSS = """
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   padding: 5px 10px;
   background: #F4EFE7;
   border-bottom: 1px solid var(--line);
   font-size: 0.74rem;
   font-weight: 800;
   color: var(--ink-soft);
+  white-space: nowrap;
   flex-shrink: 0;
 }
 .bgk-queue-list {
@@ -393,26 +410,31 @@ KIOSK_CSS = """
   font-size: 0.79rem;
   font-weight: 700;
   color: var(--ink-soft);
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   text-align: right;
+  white-space: nowrap;
 }
 
 .bgk-field-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
+  gap: 8px;
   margin-bottom: 8px;
 }
 .bgk-field-title-group {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  flex-shrink: 0;
 }
 .bgk-field-title {
   font-size: 0.95rem;
   font-weight: 800;
   color: var(--ink);
   letter-spacing: -0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .bgk-party-req {
   font-size: 0.72rem;
@@ -422,6 +444,7 @@ KIOSK_CSS = """
   border: 1px solid #E8C5C1;
   padding: 1px 7px;
   border-radius: 999px;
+  white-space: nowrap;
 }
 .bgk-party-ok {
   font-size: 0.72rem;
@@ -431,11 +454,16 @@ KIOSK_CSS = """
   border: 1px solid var(--line-strong);
   padding: 1px 7px;
   border-radius: 999px;
+  white-space: nowrap;
 }
 .bgk-field-hint {
   font-size: 0.82rem;
   color: var(--ink-soft);
   font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .bgk-field-hint b {
   color: var(--seal);
@@ -463,8 +491,13 @@ KIOSK_CSS = """
   color: var(--ink-soft);
   font-size: 0.96rem;
   font-weight: 600;
+  white-space: nowrap;
+  padding: 0 4px;
   cursor: pointer;
   transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
+}
+.bgk-p-btn[data-party="custom"] {
+  flex: 1.24;
 }
 .bgk-p-btn:active {
   background: var(--bg-warm);
@@ -879,6 +912,200 @@ KIOSK_CSS = """
   font-weight: 600;
   color: #C8BFB3;
 }
+
+/* ===== 태블릿 세로 거치 모드 (Portrait · 좁은 화면) 전용 레이아웃 ===== */
+@media (orientation: portrait), (max-width: 820px) {
+  .bgk-shell {
+    max-height: none;
+    min-height: 640px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .bgk-aside {
+    border-right: none;
+    border-bottom: 1.5px solid var(--line-strong);
+    padding: 10px 16px 10px 16px;
+    gap: 8px;
+  }
+  .bgk-logo-full {
+    height: 48px;
+  }
+  .bgk-qr-img {
+    width: 50px;
+    height: 50px;
+  }
+  .bgk-status-card {
+    flex: none;
+    display: grid;
+    grid-template-columns: 45% minmax(0, 1fr);
+    column-gap: 10px;
+    row-gap: 6px;
+    align-items: stretch;
+    padding: 9px 12px 8px 12px;
+  }
+  .bgk-ledger-head {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .bgk-count-hero {
+    grid-column: 1;
+    grid-row: 2;
+    padding: 7px 11px;
+  }
+  .bgk-wait-notice-box {
+    grid-column: 1;
+    grid-row: 3;
+    display: flex;
+    align-items: center;
+    padding: 6px 9px;
+  }
+  .bgk-wait-notice {
+    font-size: 0.72rem;
+    line-height: 1.38;
+  }
+  .bgk-queue-box {
+    grid-column: 2;
+    grid-row: 2 / span 2;
+    min-height: 136px;
+    height: 100%;
+  }
+  .bgk-q-row {
+    padding: 4px 9px;
+    font-size: 0.8rem;
+  }
+  .bgk-perk-bar {
+    grid-column: 1 / -1;
+  }
+  .bgk-card-foot {
+    grid-column: 1 / -1;
+    padding-top: 4px;
+    font-size: 0.74rem;
+  }
+
+  .bgk-main {
+    padding: 12px 18px 14px 18px;
+    gap: 6px;
+  }
+  .bgk-p-btn,
+  .bgk-stepper,
+  .bgk-chair-btn {
+    height: 50px;
+  }
+  .bgk-p-btn {
+    font-size: 1rem;
+  }
+  .bgk-phone-wrap {
+    margin-top: 10px;
+  }
+  .bgk-phone-display {
+    height: 62px;
+    gap: 16px;
+  }
+  .bgk-ph-pre {
+    font-size: 1.85rem;
+  }
+  .bgk-ph-seg {
+    font-size: 1.95rem;
+    min-width: 98px;
+  }
+  .bgk-keypad {
+    flex: 1 1 0px;
+    min-height: 184px;
+    max-height: 390px;
+    margin: 4px 0 10px 0;
+  }
+  .bgk-key {
+    font-size: 1.65rem;
+  }
+  .bgk-key-util {
+    font-size: 0.96rem;
+  }
+  .bgk-consent-txt {
+    font-size: 0.83rem;
+  }
+  .bgk-submit-btn {
+    height: 56px;
+    font-size: 1.12rem;
+  }
+}
+
+/* 고해상도 대형 세로 태블릿 (예: 800x1280 CSS px 이상) 여백·터치감 확장 */
+@media (orientation: portrait) and (min-height: 1080px) {
+  .bgk-aside {
+    padding: 14px 22px 14px 22px;
+    gap: 10px;
+  }
+  .bgk-logo-full {
+    height: 56px;
+  }
+  .bgk-qr-img {
+    width: 58px;
+    height: 58px;
+  }
+  .bgk-status-card {
+    padding: 12px 16px 10px 16px;
+    column-gap: 14px;
+    row-gap: 8px;
+  }
+  .bgk-queue-box {
+    min-height: 190px;
+  }
+  .bgk-wait-notice {
+    font-size: 0.79rem;
+    line-height: 1.45;
+  }
+  .bgk-main {
+    padding: 18px 24px 20px 24px;
+  }
+  .bgk-p-btn,
+  .bgk-stepper,
+  .bgk-chair-btn {
+    height: 58px;
+    font-size: 1.06rem;
+  }
+  .bgk-phone-display {
+    height: 72px;
+  }
+  .bgk-keypad {
+    max-height: 470px;
+  }
+  .bgk-key {
+    font-size: 1.85rem;
+  }
+  .bgk-submit-btn {
+    height: 64px;
+    font-size: 1.2rem;
+  }
+}
+
+/* 초소형 세로 뷰포트(일반 스마트폰 등 520px 이하) 안전 폴백 */
+@media (max-width: 520px) {
+  .bgk-status-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bgk-count-hero,
+  .bgk-wait-notice-box,
+  .bgk-queue-box {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  .bgk-queue-box {
+    min-height: 96px;
+  }
+  .bgk-brand-tagline-right {
+    display: none;
+  }
+  .bgk-phone-display {
+    gap: 8px;
+  }
+  .bgk-ph-pre {
+    font-size: 1.45rem;
+  }
+  .bgk-ph-seg {
+    font-size: 1.55rem;
+    min-width: 74px;
+  }
+}
 """
 
 KIOSK_JS = """
@@ -906,6 +1133,12 @@ export default function (component) {
   let st = INSTANCES.get(parentElement);
   if (!st) {
     try {
+      const isEmbeddedWrapper =
+        window.self !== window.top ||
+        String(window.location.search || "").includes("embed=true");
+      if (isEmbeddedWrapper) {
+        root.style.setProperty("--shell-offset", "50px");
+      }
       const docs = [window.parent && window.parent.document, window.top && window.top.document];
       docs.forEach((doc) => {
         if (!doc || !doc.querySelectorAll) return;
@@ -1233,11 +1466,11 @@ export default function (component) {
             <span class="bgk-status-dot-wrap"><span class="bgk-status-dot"></span>현장 접수 중</span>
           </div>
           <div class="bgk-count-hero">
-            <div>
-              <div class="bgk-cell-label">현재 대기 팀</div>
-              <div class="bgk-cell-sub">${countSubTxt}</div>
+            <div class="bgk-count-main">
+              <span class="bgk-cell-label">현재 대기 팀</span>
+              <span class="bgk-cell-val ${activeCnt === 0 ? "zero" : ""}">${activeCnt}<span class="bgk-cell-unit">팀</span></span>
             </div>
-            <div class="bgk-cell-val ${activeCnt === 0 ? "zero" : ""}">${activeCnt}<span class="bgk-cell-unit">팀</span></div>
+            <div class="bgk-cell-sub">${countSubTxt}</div>
           </div>
           <div class="bgk-queue-box">
             <div class="bgk-queue-head">
@@ -1424,12 +1657,14 @@ export default function (component) {
 }
 """
 
-_KIOSK_COMPONENT = st.components.v2.component(
-    "bdgrill_waiting_kiosk",
-    html=KIOSK_HTML,
-    css=KIOSK_CSS,
-    js=KIOSK_JS,
-)
+@st.cache_resource
+def _get_kiosk_component():
+    return st.components.v2.component(
+        "bdgrill_waiting_kiosk_v2",
+        html=KIOSK_HTML,
+        css=KIOSK_CSS,
+        js=KIOSK_JS,
+    )
 
 
 def mount_waiting_kiosk(
@@ -1450,8 +1685,9 @@ def mount_waiting_kiosk(
     receipt: dict | None = None,
     key: str = "waiting_kiosk_main",
 ):
-    """가로모드 입구 터치 키오스크 CCv2 컴포넌트를 마운트하고 결과 객체를 반환합니다."""
-    return _KIOSK_COMPONENT(
+    """가로·세로 겸용 입구 터치 키오스크 CCv2 컴포넌트를 마운트하고 결과 객체를 반환합니다."""
+    comp = _get_kiosk_component()
+    return comp(
         key=key,
         data={
             "store_title": store_title,
