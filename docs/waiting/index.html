@@ -637,6 +637,39 @@
         return Math.max(0, curMin - regMin);
       }
 
+      function extractTicketIsoDate(waitId) {
+        var m = String(waitId || "").match(/^W(\d{2})(\d{2})(\d{2})-/);
+        if (!m) return "";
+        return "20" + m[1] + "-" + m[2] + "-" + m[3];
+      }
+
+      function readCachedTicketState(waitId) {
+        if (!waitId) return null;
+        try {
+          var raw = localStorage.getItem("bdg_tk_st_" + waitId);
+          return raw ? JSON.parse(raw) : null;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function saveCachedTicketState() {
+        if (!state.waitId || !state.syncedOnce) return;
+        try {
+          localStorage.setItem(
+            "bdg_tk_st_" + state.waitId,
+            JSON.stringify({
+              found: state.found,
+              status: state.status,
+              teamsAhead: state.teamsAhead,
+              totalActive: state.totalActive,
+              callTime: state.callTime,
+              ts: Date.now()
+            })
+          );
+        } catch (_) {}
+      }
+
       function parseTicketToken(rawTok) {
         var str = String(rawTok || "").trim();
         var idx = str.indexOf("~");
@@ -927,6 +960,7 @@
               }
             }
             state.lastCheckHms = nowKstParts().hms;
+            saveCachedTicketState();
             renderStandaloneTicket();
           })
           .catch(function () {
@@ -978,7 +1012,7 @@
         }
       }
 
-      function bootStandaloneTicketMode(rawTok) {
+      function bootStandaloneTicketMode(rawTok, fromImmediateSwitch) {
         var parsed = parseTicketToken(rawTok);
         if (!parsed.waitId) return;
 
@@ -991,13 +1025,53 @@
         if (sn.p) state.partySize = parseInt(sn.p, 10) || 0;
         if (sn.b !== undefined) state.babyChair = Boolean(Number(sn.b));
         if (sn.t) state.regTime = String(sn.t);
-        if (sn.a !== undefined && sn.a !== null) {
-          state.teamsAhead = Math.max(0, parseInt(sn.a, 10) || 0);
-          state.totalActive = state.teamsAhead + 1;
-        }
         if (sn.k) state.perkShort = String(sn.k);
         if (sn.m) saveCachedMirrorId(String(sn.m));
         if (!state.mirrorId) state.mirrorId = readCachedMirrorId();
+
+        var todayIso = nowKstParts().date;
+        var ticketIso = extractTicketIsoDate(parsed.waitId);
+        var isPastDayTicket = Boolean(ticketIso && ticketIso !== todayIso);
+
+        if (isPastDayTicket) {
+          /* 지난 영업일 대기표(예: 전일 카톡 링크 재클릭): 스냅샷 숫자를 띄우지 않고 0.00초 즉시 만료 화면 표시 */
+          state.syncedOnce = true;
+          state.found = false;
+          state.teamsAhead = null;
+          state.totalActive = null;
+        } else {
+          var cachedSt = readCachedTicketState(parsed.waitId);
+          var isTerminalCached = cachedSt && (
+            cachedSt.found === false ||
+            cachedSt.status === "입장완료" ||
+            cachedSt.status === "취소" ||
+            cachedSt.status === "노쇼"
+          );
+          var isRecentCached = cachedSt && (Date.now() - Number(cachedSt.ts || 0) < 45000);
+
+          if (isTerminalCached) {
+            state.syncedOnce = true;
+            state.found = cachedSt.found !== false;
+            state.status = cachedSt.status || "취소";
+            state.teamsAhead = 0;
+          } else if (isRecentCached) {
+            state.status = cachedSt.status || "대기중";
+            state.teamsAhead = cachedSt.teamsAhead !== undefined ? cachedSt.teamsAhead : null;
+            state.totalActive = cachedSt.totalActive !== undefined ? cachedSt.totalActive : null;
+            if (cachedSt.callTime) state.callTime = cachedSt.callTime;
+          } else {
+            /* 방금 접수 직후(QR 전환 또는 접수 후 1분 이내)에만 URL 초기 대기팀 수 표시,
+               시간이 지난 뒤 카톡 링크를 다시 누른 경우에는 옛날 숫자 대신 '실시간 순서 확인 중...' 표시 */
+            var isFreshSnap = Boolean(fromImmediateSwitch) || Boolean(sn.t && elapsedMinFromHm(sn.t) <= 1);
+            if (isFreshSnap && sn.a !== undefined && sn.a !== null) {
+              state.teamsAhead = Math.max(0, parseInt(sn.a, 10) || 0);
+              state.totalActive = state.teamsAhead + 1;
+            } else {
+              state.teamsAhead = null;
+              state.totalActive = null;
+            }
+          }
+        }
 
         document.body.classList.remove("mode-qr");
         document.body.classList.add("mode-ticket");
@@ -1013,6 +1087,9 @@
         if (root) root.style.display = "block";
 
         renderStandaloneTicket();
+
+        /* 지난 영업일 만료 대기표는 불필요한 백그라운드 서버 동기화도 생략 */
+        if (isPastDayTicket) return;
 
         requestAnimationFrame(function () {
           if (state.mirrorId) {
@@ -1062,7 +1139,7 @@
             }
             window.history.replaceState(null, "", nextQuery);
           } catch (_) {}
-          bootStandaloneTicketMode(d.ticket_token);
+          bootStandaloneTicketMode(d.ticket_token, true);
           return;
         }
 
@@ -1094,6 +1171,7 @@
             state.totalActive = Number(d.total_active || 0);
           }
           state.lastCheckHms = d.server_time || nowKstParts().hms;
+          saveCachedTicketState();
           renderStandaloneTicket();
 
           /* 공개 캐시 시트 ID가 활성화되어 있고 취소 작업이 끝났으면 백그라운드 iframe을 즉시 해제해 리소스 0으로 전환 */
