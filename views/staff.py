@@ -22,12 +22,22 @@ from store_registry import (
     kst_today,
     dispatch_telegram_alert,
 )
+from staff_alimtalk_utils import (
+    build_brand_contract_url,
+    enqueue_contract_completed_notify,
+    enqueue_contract_request_notify,
+    enqueue_health_cert_notify,
+    is_valid_staff_phone,
+    load_staff_phone_map,
+    normalize_staff_phone,
+    resolve_staff_phone,
+)
 from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
 
 STORES = load_all_stores()
 
-PART_COLS = ["입사일자", "퇴사일자", "이름", "실근무자", "주민번호", "은행명", "계좌번호", "시급", "상태", "메모", "이메일", "텔레그램ID", "보건증만료일"]
-REG_COLS = ["입사일자", "퇴사일자", "이름", "실근무자", "주민번호", "은행명", "계좌번호", "계약급여", "제세금", "계산급여", "상태", "메모", "이메일", "텔레그램ID", "보건증만료일"]
+PART_COLS = ["입사일자", "퇴사일자", "이름", "실근무자", "주민번호", "은행명", "계좌번호", "시급", "상태", "메모", "이메일", "텔레그램ID", "보건증만료일", "연락처"]
+REG_COLS = ["입사일자", "퇴사일자", "이름", "실근무자", "주민번호", "은행명", "계좌번호", "계약급여", "제세금", "계산급여", "상태", "메모", "이메일", "텔레그램ID", "보건증만료일", "연락처"]
 
 BANK_OPTIONS = [
     "KB국민", "신한은행", "우리은행", "하나은행", "NH농협", "IBK기업은행",
@@ -162,6 +172,8 @@ def load_staff_sheets(db_id: str, cache_ver: int = 0):
             df["상태"] = df["상태"].apply(lambda x: x if str(x).strip() in ["재직", "퇴사"] else "재직")
         if "은행명" in df.columns:
             df["은행명"] = df["은행명"].apply(normalize_bank_name)
+        if "연락처" in df.columns:
+            df["연락처"] = df["연락처"].apply(lambda x: normalize_staff_phone(x)[1] if str(x or "").strip() else "")
         return df[expected_cols + ["_sheet_row"]].copy()
 
     df_part = parse_tab(raw_map["파트타임"], PART_COLS, is_reg=False)
@@ -352,6 +364,7 @@ def save_staff_tabs(db_id: str, df_part_edited: pd.DataFrame, df_reg_edited: pd.
     clean_p["은행명"] = clean_p["은행명"].apply(normalize_bank_name)
     clean_p["시급"] = clean_p["시급"].apply(lambda x: str(clean_int(x)) if clean_int(x) > 0 else "")
     clean_p["주민번호"] = clean_p["주민번호"].apply(format_ssn)
+    clean_p["연락처"] = clean_p["연락처"].apply(lambda x: normalize_staff_phone(x)[1] if str(x or "").strip() else "")
     clean_p["상태"] = clean_p["상태"].apply(lambda x: x if str(x).strip() in ["재직", "퇴사"] else "재직")
     clean_p = clean_p.fillna("").astype(str)
     clean_p = clean_p[clean_p["이름"].str.strip() != ""]
@@ -377,6 +390,7 @@ def save_staff_tabs(db_id: str, df_part_edited: pd.DataFrame, df_reg_edited: pd.
     clean_r["계산급여"] = calc_vals
 
     clean_r["주민번호"] = clean_r["주민번호"].apply(format_ssn)
+    clean_r["연락처"] = clean_r["연락처"].apply(lambda x: normalize_staff_phone(x)[1] if str(x or "").strip() else "")
     clean_r["상태"] = clean_r["상태"].apply(lambda x: x if str(x).strip() in ["재직", "퇴사"] else "재직")
     clean_r = clean_r.fillna("").astype(str)
     clean_r = clean_r[clean_r["이름"].str.strip() != ""]
@@ -421,8 +435,9 @@ if not render_auth_gate(
 df_part, df_reg = load_staff_sheets(
     store_cfg["db_id"], cache_ver=get_db_cache_version(store_cfg["db_id"])
 )
+staff_phone_map = load_staff_phone_map(store_cfg["db_id"])
 
-st.caption("Step 1. 먼저 직원을 등록(파트타임/정규직)한 뒤 → Step 2. 하단 전자 근로계약서에서 해당 직원을 선택하면 기본정보가 자동으로 연동됩니다.")
+st.caption("Step 1. 신규 직원은 하단 4번 전자 근로계약서에서 [이름+휴대폰+시급]만 입력해 바로 카톡 발송하거나, 명부에 먼저 등록한 뒤 발송할 수 있습니다.")
 
 today_dt = kst_today()
 try:
@@ -430,6 +445,7 @@ try:
 except Exception:
     alert_threshold_days = 30
 health_alerts = []
+health_alert_targets = []
 health_missing = []
 
 for gubun_label, df_chk in [("파트타임", df_part), ("정규직", df_reg)]:
@@ -443,6 +459,8 @@ for gubun_label, df_chk in [("파트타임", df_part), ("정규직", df_reg)]:
         if not nm or st_val == "퇴사":
             continue
         disp_nm = f"{act_nm} (예금주: {nm})" if (act_nm and act_nm != nm) else nm
+        real_worker_nm = act_nm or nm
+        emp_ph = resolve_staff_phone(real_worker_nm, str(r.get("연락처", "")), staff_phone_map) or resolve_staff_phone(nm, "", staff_phone_map)
         if not exp_str:
             health_missing.append(f"❔ **[{gubun_label}] {disp_nm}** 님: 보건증 만료일 **미등록**")
             continue
@@ -451,14 +469,85 @@ for gubun_label, df_chk in [("파트타임", df_part), ("정규직", df_reg)]:
             d_left = (exp_dt - today_dt).days
             if d_left < 0:
                 health_alerts.append(f"🚨 **[{gubun_label}] {disp_nm}** 님: 보건증 유효기간이 **{abs(d_left)}일 경과**했습니다! (만료일: `{exp_str}`)")
+                health_alert_targets.append({
+                    "gubun": gubun_label,
+                    "name": real_worker_nm,
+                    "disp_name": disp_nm,
+                    "expiry": exp_str[:10],
+                    "days_left": d_left,
+                    "phone": emp_ph,
+                })
             elif d_left <= alert_threshold_days:
                 health_alerts.append(f"⚠️ **[{gubun_label}] {disp_nm}** 님: 보건증 만료 **D-{d_left}** 입니다. 갱신을 안내해 주세요. (만료일: `{exp_str}`)")
+                health_alert_targets.append({
+                    "gubun": gubun_label,
+                    "name": real_worker_nm,
+                    "disp_name": disp_nm,
+                    "expiry": exp_str[:10],
+                    "days_left": d_left,
+                    "phone": emp_ph,
+                })
         except Exception:
             health_missing.append(f"❔ **[{gubun_label}] {disp_nm}** 님: 보건증 만료일 형식 확인 필요 (`{exp_str}`)")
 
+
+@st.dialog("보건증 갱신 카카오 알림톡 발송")
+def _open_health_notify_dialog(targets: list[dict], target_db_id: str, target_store: str, cfg: dict):
+    st.caption("만료 임박·경과 직원 본인 휴대폰으로 보건증 갱신 안내 알림톡(문자 자동대체)을 즉시 발송합니다.")
+    phone_inputs: dict[int, str] = {}
+    checked_map: dict[int, bool] = {}
+    for idx, t in enumerate(targets):
+        d_lbl = f"{abs(t['days_left'])}일 경과" if t["days_left"] < 0 else f"D-{t['days_left']}"
+        c_chk, c_ph = st.columns([1.45, 1.25], vertical_alignment="center")
+        with c_chk:
+            checked_map[idx] = st.checkbox(
+                f"[{t['gubun']}] {t['name']} (만료 {t['expiry']} · {d_lbl})",
+                value=bool(t["phone"]),
+                key=f"dlg_hlth_chk_{idx}",
+            )
+        with c_ph:
+            phone_inputs[idx] = st.text_input(
+                "휴대폰 번호",
+                value=t["phone"],
+                placeholder="010-1234-5678",
+                label_visibility="collapsed",
+                key=f"dlg_hlth_ph_{idx}",
+            )
+    b1, b2 = st.columns(2)
+    with b1:
+        if st.button("선택 직원 카톡 발송", type="primary", width="stretch", key="dlg_hlth_send"):
+            ok_cnt, fail_notes = 0, []
+            for idx, t in enumerate(targets):
+                if not checked_map.get(idx):
+                    continue
+                ph_val = phone_inputs.get(idx, "").strip()
+                if not is_valid_staff_phone(ph_val):
+                    fail_notes.append(f"{t['name']}(번호미입력)")
+                    continue
+                ok, msg = enqueue_health_cert_notify(
+                    db_id=target_db_id,
+                    store_name=target_store,
+                    emp_name=t["name"],
+                    to_phone=ph_val,
+                    expiry_date=t["expiry"],
+                    days_left=int(t["days_left"]),
+                    app_cfg=cfg,
+                )
+                if ok:
+                    ok_cnt += 1
+                else:
+                    fail_notes.append(f"{t['name']}({msg})")
+            note_tail = f" / 미발송: {', '.join(fail_notes)}" if fail_notes else ""
+            st.session_state["staff_saved_banner"] = f"🏥 보건증 갱신 안내 {ok_cnt}명 발송 요청 완료!{note_tail}"
+            st.rerun()
+    with b2:
+        if st.button("닫기", width="stretch", key="dlg_hlth_close"):
+            st.rerun()
+
+
 if health_alerts or health_missing:
     with st.container(border=True):
-        al_c1, al_c2 = st.columns([3.2, 1.0], vertical_alignment="center")
+        al_c1, al_c2 = st.columns([3.0, 1.2], vertical_alignment="center")
         with al_c1:
             if health_alerts:
                 st.error(f"🏥 **보건증 갱신/만료 확인이 필요한 재직 직원이 {len(health_alerts)}명 있습니다!**")
@@ -469,7 +558,10 @@ if health_alerts or health_missing:
                 for hm in health_missing:
                     st.markdown(f"- {hm}")
         with al_c2:
-            if health_alerts and st.button("📲 텔레그램으로 갱신 명단 알림 전송", use_container_width=True):
+            if health_alert_targets:
+                if st.button("💬 본인 카톡으로 갱신 안내 발송", type="primary", width="stretch", key=f"btn_hlth_kakao_{selected_store}"):
+                    _open_health_notify_dialog(health_alert_targets, store_cfg["db_id"], selected_store, app_cfg)
+            if health_alerts and st.button("📲 텔레그램으로 갱신 명단 알림 전송", width="stretch"):
                 bot_token = app_cfg.get("telegram_bot_token", "").strip()
                 owner_id = app_cfg.get("telegram_chat_id", "").strip()
                 mgr_id = app_cfg.get("manager_telegram_chat_id", "").strip()
@@ -664,12 +756,17 @@ with st.container(border=True):
                 e_bank = ep3.selectbox("은행명", options=bank_opts, index=bank_idx)
                 e_acct = ep4.text_input("계좌번호", value=str(active_edit_row.get("계좌번호", "")))
 
-                ec1, ec2, ec3, ec4, ec5 = st.columns([1.1, 1.0, 1.1, 0.9, 1.4])
+                ec1, ec2, ec3, ec4, ec5, ec6 = st.columns([1.05, 0.95, 1.05, 1.05, 0.85, 1.25])
                 e_ssn = ec1.text_input("주민등록번호", value=str(active_edit_row.get("주민번호", "")))
-                e_health = ec2.text_input("보건증 만료일", value=str(active_edit_row.get("보건증만료일", "")))
-                e_email = ec3.text_input("이메일 (명세서용)", value=str(active_edit_row.get("이메일", "")))
-                e_tg = ec4.text_input("텔레그램 ID", value=str(active_edit_row.get("텔레그램ID", "")))
-                e_memo = ec5.text_input("메모 (직책 / 특이사항)", value=str(active_edit_row.get("메모", "")))
+                e_phone = ec2.text_input(
+                    "연락처 (카톡용)",
+                    value=resolve_staff_phone(old_name, str(active_edit_row.get("연락처", "")), staff_phone_map),
+                    placeholder="010-1234-5678",
+                )
+                e_health = ec3.text_input("보건증 만료일", value=str(active_edit_row.get("보건증만료일", "")))
+                e_email = ec4.text_input("이메일 (선택)", value=str(active_edit_row.get("이메일", "")))
+                e_tg = ec5.text_input("텔레그램 ID", value=str(active_edit_row.get("텔레그램ID", "")))
+                e_memo = ec6.text_input("메모 (직책 / 특이사항)", value=str(active_edit_row.get("메모", "")))
                 e_wage = 0
                 old_wage = 0
             else:
@@ -687,11 +784,16 @@ with st.container(border=True):
                 e_acct = er3.text_input("계좌번호", value=str(active_edit_row.get("계좌번호", "")))
                 e_ssn = er4.text_input("주민등록번호", value=str(active_edit_row.get("주민번호", "")))
 
-                ec1, ec2, ec3, ec4 = st.columns([1.0, 1.1, 0.9, 1.5])
-                e_health = ec1.text_input("보건증 만료일", value=str(active_edit_row.get("보건증만료일", "")))
-                e_email = ec2.text_input("이메일 (계약서·명세서용)", value=str(active_edit_row.get("이메일", "")))
-                e_tg = ec3.text_input("텔레그램 ID", value=str(active_edit_row.get("텔레그램ID", "")))
-                e_memo = ec4.text_input("메모 (특이사항 / 선호시간)", value=str(active_edit_row.get("메모", "")))
+                ec1, ec2, ec3, ec4, ec5 = st.columns([1.05, 0.95, 1.05, 0.85, 1.35])
+                e_phone = ec1.text_input(
+                    "연락처 (카톡 알림톡용)",
+                    value=resolve_staff_phone(old_name, str(active_edit_row.get("연락처", "")), staff_phone_map),
+                    placeholder="010-1234-5678",
+                )
+                e_health = ec2.text_input("보건증 만료일", value=str(active_edit_row.get("보건증만료일", "")))
+                e_email = ec3.text_input("이메일 (선택)", value=str(active_edit_row.get("이메일", "")))
+                e_tg = ec4.text_input("텔레그램 ID", value=str(active_edit_row.get("텔레그램ID", "")))
+                e_memo = ec5.text_input("메모 (특이사항 / 선호시간)", value=str(active_edit_row.get("메모", "")))
                 e_cpay = 0
                 e_tax = 0
 
@@ -717,6 +819,7 @@ with st.container(border=True):
                             "이메일": e_email.strip(),
                             "텔레그램ID": e_tg.strip(),
                             "보건증만료일": _norm_date_text(e_health),
+                            "연락처": normalize_staff_phone(e_phone)[1] if e_phone.strip() else "",
                         }
                         with st.spinner("저장 중..."):
                             try:
@@ -749,6 +852,7 @@ with st.container(border=True):
                             "이메일": e_email.strip(),
                             "텔레그램ID": e_tg.strip(),
                             "보건증만료일": _norm_date_text(e_health),
+                            "연락처": normalize_staff_phone(e_phone)[1] if e_phone.strip() else "",
                         }
                         with st.spinner("저장 중..."):
                             try:
@@ -772,6 +876,7 @@ with st.container(border=True):
                     st.session_state["staff_prev_p_id"] = None
                     st.session_state["staff_prev_r_id"] = None
                     load_staff_sheets.clear()
+                    load_staff_phone_map.clear()
                     st.rerun()
     else:
         emp_type_choice = st.radio("등록할 직원 구분", ["파트타임 (시급제)", "정규직 (월급제)"], horizontal=True, key=f"new_emp_type_{selected_store}")
@@ -798,16 +903,18 @@ with st.container(border=True):
                 new_health_exp = fc8.text_input("보건증 만료일 (선택)", placeholder="예: 2027-11-18")
 
             if is_reg_new:
-                mc1, mc2, mc3, mc4 = st.columns([1.0, 1.1, 0.9, 1.5])
-                new_health_exp = mc1.text_input("보건증 만료일 (선택)", placeholder="예: 2027-11-18")
-                new_email = mc2.text_input("이메일 (계약서·명세서용)", placeholder="example@gmail.com")
-                new_tg = mc3.text_input("텔레그램 ID (선택)", placeholder="숫자 ID")
-                new_memo = mc4.text_input("메모 / 직책 · 특이사항", placeholder="예: 주방 실장")
+                mc1, mc2, mc3, mc4, mc5 = st.columns([1.05, 0.95, 1.05, 0.85, 1.35])
+                new_phone = mc1.text_input("연락처 (휴대폰 · 카톡용)", placeholder="010-1234-5678")
+                new_health_exp = mc2.text_input("보건증 만료일 (선택)", placeholder="예: 2027-11-18")
+                new_email = mc3.text_input("이메일 (선택)", placeholder="example@gmail.com")
+                new_tg = mc4.text_input("텔레그램 ID (선택)", placeholder="숫자 ID")
+                new_memo = mc5.text_input("메모 / 직책 · 특이사항", placeholder="예: 주방 실장")
             else:
-                mc1, mc2, mc3 = st.columns([1.2, 0.9, 1.7])
-                new_email = mc1.text_input("이메일 (계약서·명세서용)", placeholder="example@gmail.com")
-                new_tg = mc2.text_input("텔레그램 ID (선택)", placeholder="숫자 ID")
-                new_memo = mc3.text_input("메모 / 특이사항 (선호시간 등)", placeholder="예: 주말 마감 선호")
+                mc1, mc2, mc3, mc4 = st.columns([1.1, 1.1, 0.85, 1.45])
+                new_phone = mc1.text_input("연락처 (휴대폰 · 카톡용)", placeholder="010-1234-5678")
+                new_email = mc2.text_input("이메일 (선택)", placeholder="example@gmail.com")
+                new_tg = mc3.text_input("텔레그램 ID (선택)", placeholder="숫자 ID")
+                new_memo = mc4.text_input("메모 / 특이사항 (선호시간 등)", placeholder="예: 주말 마감 선호")
 
             auto_rehire_merge = st.checkbox(
                 "퇴사 명단에 동일인(주민번호 또는 이름 일치)이 있으면 새 행을 만들지 않고 기존 행을 재입사(재직)로 자동 복귀",
@@ -906,6 +1013,11 @@ with st.container(border=True):
                             keep_bank = new_bank if new_acct.strip() else (normalize_bank_name(rehire_row.get("은행명", "")) or new_bank)
                             keep_email = new_email.strip() if new_email.strip() else str(rehire_row.get("이메일", "")).strip()
                             keep_tg = new_tg.strip() if new_tg.strip() else str(rehire_row.get("텔레그램ID", "")).strip()
+                            keep_phone = (
+                                normalize_staff_phone(new_phone)[1]
+                                if new_phone.strip()
+                                else resolve_staff_phone(old_nm_val, str(rehire_row.get("연락처", "")), staff_phone_map)
+                            )
                             keep_act = clean_act if clean_act else str(rehire_row.get("실근무자", "")).strip()
                             old_health = str(rehire_row.get("보건증만료일", "")).strip()
                             keep_health = clean_health or old_health
@@ -928,6 +1040,7 @@ with st.container(border=True):
                                     "이메일": keep_email,
                                     "텔레그램ID": keep_tg,
                                     "보건증만료일": keep_health,
+                                    "연락처": keep_phone,
                                 }
                                 update_single_staff_row(
                                     store_cfg["db_id"],
@@ -954,6 +1067,7 @@ with st.container(border=True):
                                     "이메일": keep_email,
                                     "텔레그램ID": keep_tg,
                                     "보건증만료일": keep_health,
+                                    "연락처": keep_phone,
                                 }
                                 update_single_staff_row(
                                     store_cfg["db_id"],
@@ -980,8 +1094,10 @@ with st.container(border=True):
                                 f"(기존 계좌·연락처 보존, 이전 근무이력 메모 자동 기록)"
                             )
                             load_staff_sheets.clear()
+                            load_staff_phone_map.clear()
                             st.rerun()
 
+                        fmt_new_phone = normalize_staff_phone(new_phone)[1] if new_phone.strip() else ""
                         if is_reg_new:
                             calc_pay = max(0, int(new_wage) - int(new_tax))
                             new_dict = {
@@ -1000,6 +1116,7 @@ with st.container(border=True):
                                 "이메일": new_email.strip(),
                                 "텔레그램ID": new_tg.strip(),
                                 "보건증만료일": clean_health,
+                                "연락처": fmt_new_phone,
                             }
                             append_single_staff_row(store_cfg["db_id"], "정규직", REG_COLS, new_dict)
                         else:
@@ -1017,12 +1134,14 @@ with st.container(border=True):
                                 "이메일": new_email.strip(),
                                 "텔레그램ID": new_tg.strip(),
                                 "보건증만료일": clean_health,
+                                "연락처": fmt_new_phone,
                             }
                             append_single_staff_row(store_cfg["db_id"], "파트타임", PART_COLS, new_dict)
                             notify_new_part_staff(clean_nm, join_str, int(new_wage), new_memo.strip(), app_cfg, selected_store, real_name=clean_act)
 
-                        st.session_state["staff_saved_banner"] = f"[{clean_nm}] 님이 신규 등록되었습니다! 아래 전자 근로계약서에서 직원을 선택해 계약서를 발급하세요."
+                        st.session_state["staff_saved_banner"] = f"[{clean_nm}] 님이 신규 등록되었습니다! 아래 전자 근로계약서에서 직원을 선택해 바로 카톡으로 계약서를 발송하세요."
                         load_staff_sheets.clear()
+                        load_staff_phone_map.clear()
                         st.rerun()
 
 # ==============================================================================
@@ -1054,11 +1173,10 @@ APP_BASE_URL = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/"
 
 
 def build_contract_sign_url(contract_id: str, store_name: str) -> str:
-    query = urlencode({"contract_id": contract_id, "store": store_name})
-    return f"{APP_BASE_URL}?{query}"
+    return build_brand_contract_url(contract_id, store_name)
 
-PLACEHOLDER_OPT = "계약서를 작성할 직원을 먼저 선택하세요..."
-DIRECT_INPUT_OPT = "+ 직접 입력 (명부에 없는 신규 입사자)"
+PLACEHOLDER_OPT = "계약서를 발송할 직원을 선택하세요 (신규 입사자는 맨 아래 '+ 직접 입력' 선택)..."
+DIRECT_INPUT_OPT = "+ 직접 입력 (명부 등록 전 신규 입사자에게 바로 카톡 발송)"
 
 staff_lookup = {}
 staff_options = [PLACEHOLDER_OPT]
@@ -1069,6 +1187,7 @@ for _, r in df_part.iterrows():
     st_val = str(r.get("상태", "재직")).strip()
     if nm and st_val != "퇴사":
         disp_act = f" / 실근무: {act_nm}" if act_nm and act_nm != nm else ""
+        ph_resolved = resolve_staff_phone(act_nm or nm, str(r.get("연락처", "")), staff_phone_map) or resolve_staff_phone(nm, "", staff_phone_map)
         label = f"[파트타임] {nm}{disp_act} (시급 {clean_int(r.get('시급', 12000)):,}원)"
         staff_options.append(label)
         staff_lookup[label] = {
@@ -1081,6 +1200,7 @@ for _, r in df_part.iterrows():
             "은행명": normalize_bank_name(r.get("은행명", "")),
             "계좌번호": str(r.get("계좌번호", "")).strip(),
             "이메일": str(r.get("이메일", "")).strip(),
+            "연락처": ph_resolved,
         }
 
 for _, r in df_reg.iterrows():
@@ -1089,6 +1209,7 @@ for _, r in df_reg.iterrows():
     st_val = str(r.get("상태", "재직")).strip()
     if nm and st_val != "퇴사":
         disp_act = f" / 실근무: {act_nm}" if act_nm and act_nm != nm else ""
+        ph_resolved = resolve_staff_phone(act_nm or nm, str(r.get("연락처", "")), staff_phone_map) or resolve_staff_phone(nm, "", staff_phone_map)
         label = f"[정규직] {nm}{disp_act} (월급 {clean_int(r.get('계약급여', 3000000)):,}원)"
         staff_options.append(label)
         staff_lookup[label] = {
@@ -1101,6 +1222,7 @@ for _, r in df_reg.iterrows():
             "은행명": normalize_bank_name(r.get("은행명", "")),
             "계좌번호": str(r.get("계좌번호", "")).strip(),
             "이메일": str(r.get("이메일", "")).strip(),
+            "연락처": ph_resolved,
         }
 
 staff_options.append(DIRECT_INPUT_OPT)
@@ -1146,11 +1268,11 @@ with st.expander("+ 새 근로계약서 링크 생성하기 (직원 선택 필�
         if prefill:
             st.success(
                 f"✅ **[{prefill.get('구분')}] {default_name}** 님의 명부 정보 자동 연동 완료!\n\n"
-                f"• **입금계좌**: `{prefill.get('은행명') or '미등록'} {prefill.get('계좌번호') or ''}`  |  "
-                f"• **이메일**: `{prefill.get('이메일') or '미등록'}` *(직원 서명 화면에 자동으로 미리 채워집니다)*"
+                f"• **휴대폰**: `{prefill.get('연락처') or '아래에서 입력'}`  |  "
+                f"• **입금계좌**: `{prefill.get('은행명') or '서명 시 직원이 직접 입력'} {prefill.get('계좌번호') or ''}`"
             )
         else:
-            st.info("ℹ️ 미등록 신규 입사자 직접 입력 모드입니다. 가급적 상단 명부에 먼저 등록하신 뒤 선택하시는 것을 권장합니다.")
+            st.info("💡 **신규 입사자 원스톱 발송 모드:** 이름·휴대폰·시급만 입력해 카톡으로 보내면, 직원이 서명할 때 주민번호·계좌·주소를 직접 입력하고 명부에도 자동 등록됩니다.")
 
         k_sfx = f"{selected_store}_{selected_staff_label}"
 
@@ -1162,11 +1284,17 @@ with st.expander("+ 새 근로계약서 링크 생성하기 (직원 선택 필�
                 key=f"new_c_type_{k_sfx}",
             )
             c_emp_name = st.text_input(
-                "직원 성명",
+                "직원 성명*",
                 value=default_name,
                 disabled=bool(default_name),
                 placeholder="예: 홍길동",
                 key=f"new_c_name_{k_sfx}",
+            )
+            c_emp_phone = st.text_input(
+                "직원 휴대폰 번호 (카톡 알림톡 발송용)*",
+                value=prefill.get("연락처", ""),
+                placeholder="예: 010-1234-5678",
+                key=f"new_c_phone_{k_sfx}",
             )
             c_start_date = st.date_input("근로개시일", value=default_start_date, key=f"new_c_start_{k_sfx}")
             c_end_date = None
@@ -1252,10 +1380,19 @@ with st.expander("+ 새 근로계약서 링크 생성하기 (직원 선택 필�
         if c_is_minor:
             st.info("📌 연소근로자(만 18세 미만) 선택 시 **가족관계증명서 1부**를 별도로 제출받아 매장에 비치해야 합니다.")
 
-        if st.button("전자 근로계약서 링크 발급", type="primary", use_container_width=True):
+        c_auto_kakao = st.checkbox(
+            "💬 발급 즉시 직원 휴대폰으로 카카오 알림톡(문자 자동대체) 발송 — 링크 복사·붙여넣기 불필요",
+            value=True,
+            key=f"new_c_auto_kakao_{k_sfx}",
+        )
+
+        if st.button("💬 전자 근로계약서 발급 및 카톡 발송", type="primary", use_container_width=True):
             final_emp_name = default_name if default_name else c_emp_name.strip()
+            _, fmt_c_phone = normalize_staff_phone(c_emp_phone)
             if not final_emp_name:
                 st.error("직원 성명을 입력해 주세요.")
+            elif c_auto_kakao and not is_valid_staff_phone(c_emp_phone):
+                st.error("카톡 알림톡(문자) 발송을 위해 직원 휴대폰 번호(010-XXXX-XXXX)를 정확히 입력해 주세요.")
             else:
                 direct_dup_err = ""
                 direct_rehire_hint = ""
@@ -1305,12 +1442,14 @@ with st.expander("+ 새 근로계약서 링크 생성하기 (직원 선택 필�
                     "주민번호": prefill.get("주민번호", ""),
                     "은행명": prefill.get("은행명", ""),
                     "계좌번호": prefill.get("계좌번호", ""),
+                    "연락처": fmt_c_phone if is_valid_staff_phone(c_emp_phone) else prefill.get("연락처", ""),
                     "이메일": prefill.get("이메일", ""),
                     "비밀유지서약": "Y" if c_include_nda else "N",
                     "연소근로자여부": "Y" if c_is_minor else "N",
                 }
                     new_cid = create_new_contract(st.secrets, payload, db_id=store_cfg["db_id"])
                     bump_db_cache_version(store_cfg["db_id"])
+                    load_staff_phone_map.clear()
                     sign_url = build_contract_sign_url(new_cid, selected_store)
                     extra_tags = []
                     if c_is_minor:
@@ -1318,8 +1457,83 @@ with st.expander("+ 새 근로계약서 링크 생성하기 (직원 선택 필�
                     if c_include_nda:
                         extra_tags.append("비밀유지 서약서 포함")
                     extra_msg = f" ({', '.join(extra_tags)})" if extra_tags else ""
-                    st.success(f"✅ **{final_emp_name}** 님의 전자 근로계약서{extra_msg} 링크가 발급되었습니다! 아래 주소를 복사해 직원에게 전달해 주세요.")
+
+                    if c_auto_kakao and is_valid_staff_phone(c_emp_phone):
+                        k_ok, k_msg = enqueue_contract_request_notify(
+                            db_id=store_cfg["db_id"],
+                            store_name=selected_store,
+                            emp_name=final_emp_name,
+                            to_phone=fmt_c_phone,
+                            contract_id=new_cid,
+                            pay_type=c_pay_type,
+                            pay_amt=int(c_pay_amt),
+                            start_date=c_start_date.strftime("%Y-%m-%d"),
+                            app_cfg=app_cfg,
+                        )
+                        if k_ok:
+                            st.success(
+                                f"✅ **{final_emp_name}** 님(`{fmt_c_phone}`)에게 전자 근로계약서{extra_msg} 서명 링크를 **카톡 알림톡(문자)**으로 발송 요청했습니다! ({k_msg})"
+                            )
+                        else:
+                            st.warning(f"계약서는 발급되었으나 발송 요청 중 오류가 발생했습니다 ({k_msg}). 아래 링크를 전달해 주세요.")
+                    else:
+                        st.success(f"✅ **{final_emp_name}** 님의 전자 근로계약서{extra_msg} 링크가 발급되었습니다!")
                     st.code(sign_url, language="text")
+
+
+@st.dialog("근로계약서 카카오 알림톡 재발송")
+def _open_contract_resend_dialog(contract_item: dict, target_db_id: str, target_store: str, cfg: dict, pmap: dict):
+    cid_v = str(contract_item.get("계약ID", "")).strip()
+    emp_v = str(contract_item.get("직원명", "")).strip()
+    is_done_v = contract_item.get("상태") == "서명완료"
+    def_ph = resolve_staff_phone(emp_v, str(contract_item.get("연락처", "")), pmap)
+    mode_txt = "체결 완료된 근로계약서 확인 링크(사본)" if is_done_v else "전자 근로계약서 작성·서명 요청 링크"
+    st.markdown(f"**{emp_v}** 님에게 **{mode_txt}**를 발송합니다.")
+    in_ph = st.text_input("수신 휴대폰 번호", value=def_ph, placeholder="010-1234-5678", key=f"dlg_cres_ph_{cid_v}")
+    d1, d2 = st.columns(2)
+    with d1:
+        if st.button("카톡(문자) 발송", type="primary", width="stretch", key=f"dlg_cres_ok_{cid_v}"):
+            if not is_valid_staff_phone(in_ph):
+                st.error("유효한 휴대폰 번호(010-XXXX-XXXX)를 입력해 주세요.")
+            else:
+                pay_amt_v = clean_int(contract_item.get("금액", 0))
+                pay_type_v = str(contract_item.get("임금구분", "시급"))
+                start_v = str(contract_item.get("근로개시일", ""))
+                if is_done_v:
+                    ok, msg = enqueue_contract_completed_notify(
+                        db_id=target_db_id,
+                        store_name=target_store,
+                        emp_name=emp_v,
+                        to_phone=in_ph,
+                        contract_id=cid_v,
+                        pay_type=pay_type_v,
+                        pay_amt=pay_amt_v,
+                        start_date=start_v,
+                        signed_at=str(contract_item.get("서명일시", "")),
+                        drive_link=str(contract_item.get("드라이브PDF링크", "")),
+                        app_cfg=cfg,
+                    )
+                else:
+                    ok, msg = enqueue_contract_request_notify(
+                        db_id=target_db_id,
+                        store_name=target_store,
+                        emp_name=emp_v,
+                        to_phone=in_ph,
+                        contract_id=cid_v,
+                        pay_type=pay_type_v,
+                        pay_amt=pay_amt_v,
+                        start_date=start_v,
+                        app_cfg=cfg,
+                    )
+                if ok:
+                    st.session_state["staff_saved_banner"] = f"💬 [{emp_v}] 님에게 {mode_txt}를 발송 요청했습니다! ({msg})"
+                    st.rerun()
+                else:
+                    st.error(f"발송 실패: {msg}")
+    with d2:
+        if st.button("닫기", width="stretch", key=f"dlg_cres_no_{cid_v}"):
+            st.rerun()
+
 
 st.markdown("#### 발급 및 서명 완료 목록")
 try:
@@ -1337,36 +1551,38 @@ try:
             nda_badge = " · 비밀유지서약포함" if str(item.get("비밀유지서약", "")).upper() == "Y" else ""
             minor_badge = " · 친권자동의포함" if str(item.get("연소근로자여부", "")).upper() == "Y" else ""
             link_url = build_contract_sign_url(cid_val, selected_store)
+            item_ph = resolve_staff_phone(emp_nm, str(item.get("연락처", "")), staff_phone_map)
 
             with st.container(border=True):
-                r1, r2, r3 = st.columns([2.8, 2.2, 2.2], vertical_alignment="center")
+                r1, r2, r3 = st.columns([2.7, 2.2, 2.3], vertical_alignment="center")
                 with r1:
                     st.markdown(f"**{emp_nm}** · {status_badge}{nda_badge}{minor_badge} ({item.get('계약유형')})")
-                    st.caption(f"입사일: {item.get('근로개시일')} | {item.get('임금구분')} {item.get('금액')}원 | 생성: {item.get('생성일시')}")
+                    st.caption(
+                        f"입사일: {item.get('근로개시일')} | {item.get('임금구분')} {clean_int(item.get('금액', 0)):,}원"
+                        + (f" | 📞 {item_ph}" if item_ph else "")
+                    )
                 with r2:
                     if is_done:
                         st.caption(f"서명일시: {item.get('서명일시')}")
-                        st.caption(f"연락처: {item.get('연락처')} / 보건증제출: {item.get('보건증제출일')}")
+                        st.caption(f"연락처: {item.get('연락처') or item_ph} / 보건증제출: {item.get('보건증제출일')}")
                     else:
                         st.code(link_url, language="text")
                 with r3:
-                    if is_done and item.get("드라이브PDF링크"):
-                        st.link_button("드라이브 PDF 열기", item.get("드라이브PDF링크"), use_container_width=True)
-                    elif not is_done:
+                    if is_done:
+                        d_col1, d_col2 = st.columns(2)
+                        with d_col1:
+                            if item.get("드라이브PDF링크"):
+                                st.link_button("PDF 열기", item.get("드라이브PDF링크"), width="stretch")
+                        with d_col2:
+                            if st.button("💬 사본 카톡", key=f"res_done_k_{selected_store}_{cid_val}", width="stretch"):
+                                _open_contract_resend_dialog(item, store_cfg["db_id"], selected_store, app_cfg, staff_phone_map)
+                    else:
                         b_col1, b_col2 = st.columns(2)
                         with b_col1:
-                            if st.button("링크 발송", key=f"resend_{selected_store}_{cid_val}", use_container_width=True):
-                                target_mail = item.get("이메일", "").strip()
-                                if target_mail:
-                                    ok, msg = send_contract_link_via_webapp(target_mail, emp_nm, link_url, app_cfg)
-                                    if ok:
-                                        st.toast(f"{emp_nm} 님 이메일({target_mail})로 서명 링크를 발송했습니다.")
-                                    else:
-                                        st.error(f"발송 실패: {msg}")
-                                else:
-                                    st.warning("명부에 이메일이 없습니다. 링크를 직접 복사해 카톡/문자로 전달해 주세요.")
+                            if st.button("💬 카톡 발송", type="primary", key=f"resend_{selected_store}_{cid_val}", width="stretch"):
+                                _open_contract_resend_dialog(item, store_cfg["db_id"], selected_store, app_cfg, staff_phone_map)
                         with b_col2:
-                            if st.button("대기 삭제", key=f"del_c_{selected_store}_{cid_val}", use_container_width=True):
+                            if st.button("대기 삭제", key=f"del_c_{selected_store}_{cid_val}", width="stretch"):
                                 if delete_contract_by_id(st.secrets, cid_val, db_id=store_cfg["db_id"]):
                                     st.toast(f"[{emp_nm}] 님의 서명대기 계약서를 삭제했습니다.")
                                     st.rerun()

@@ -778,6 +778,14 @@ def _sync_employee_sheet(ss, merged: dict, emp_inputs: dict):
     bank = emp_inputs.get("은행명", "") or merged.get("은행명", "")
     acct = emp_inputs.get("계좌번호", "") or merged.get("계좌번호", "")
     email = emp_inputs.get("이메일", "") or merged.get("이메일", "")
+    raw_phone = emp_inputs.get("연락처", "") or merged.get("연락처", "")
+    ph_digits = re.sub(r"\D", "", str(raw_phone or ""))
+    if len(ph_digits) == 11 and ph_digits.startswith("01"):
+        fmt_phone = f"{ph_digits[:3]}-{ph_digits[3:7]}-{ph_digits[7:]}"
+    elif len(ph_digits) == 10 and ph_digits.startswith("01"):
+        fmt_phone = f"{ph_digits[:3]}-{ph_digits[3:6]}-{ph_digits[6:]}"
+    else:
+        fmt_phone = str(raw_phone or "").strip()
     s_date = merged.get("근로개시일", "")
 
     h_sub_str = emp_inputs.get("보건증제출일", "")
@@ -792,9 +800,9 @@ def _sync_employee_sheet(ss, merged: dict, emp_inputs: dict):
     is_regular = (merged.get("임금구분") == "월급")
     tab_name = "정규직" if is_regular else "파트타임"
     default_headers = (
-        ["입사일자", "퇴사일자", "이름", "실근무자", "주민번호", "은행명", "계좌번호", "계약급여", "제세금", "계산급여", "상태", "메모", "이메일", "텔레그램ID", "보건증만료일"]
+        ["입사일자", "퇴사일자", "이름", "실근무자", "주민번호", "은행명", "계좌번호", "계약급여", "제세금", "계산급여", "상태", "메모", "이메일", "텔레그램ID", "보건증만료일", "연락처"]
         if is_regular
-        else ["입사일자", "퇴사일자", "이름", "실근무자", "주민번호", "은행명", "계좌번호", "시급", "상태", "메모", "이메일", "텔레그램ID", "보건증만료일"]
+        else ["입사일자", "퇴사일자", "이름", "실근무자", "주민번호", "은행명", "계좌번호", "시급", "상태", "메모", "이메일", "텔레그램ID", "보건증만료일", "연락처"]
     )
 
     try:
@@ -806,6 +814,11 @@ def _sync_employee_sheet(ss, merged: dict, emp_inputs: dict):
     headers = [c.strip() for c in rows[0]] if rows else default_headers
     if not rows:
         ws.append_row(headers, value_input_option="RAW")
+    elif "연락처" not in headers:
+        headers.append("연락처")
+        if ws.col_count < len(headers):
+            ws.add_cols(len(headers) - ws.col_count)
+        ws.update(range_name=f"{col_index_to_letter(len(headers))}1", values=[["연락처"]], value_input_option="RAW")
 
     if "이름" not in headers:
         raise ValueError(f"'{tab_name}' 시트 헤더에 '이름' 컬럼이 없습니다.")
@@ -870,6 +883,7 @@ def _sync_employee_sheet(ss, merged: dict, emp_inputs: dict):
     updated_dict["은행명"] = bank or existing_dict.get("은행명", "")
     updated_dict["계좌번호"] = acct or existing_dict.get("계좌번호", "")
     updated_dict["이메일"] = email or existing_dict.get("이메일", "")
+    updated_dict["연락처"] = fmt_phone or existing_dict.get("연락처", "")
     if is_rehire:
         updated_dict["입사일자"] = s_date or existing_dict.get("입사일자", "")
         if "퇴사일자" in headers:
@@ -1007,6 +1021,29 @@ def complete_employee_signature(
         db_id=target_db_id,
     )
 
+    kakao_ok = False
+    kakao_msg = "연락처 미입력"
+    try:
+        from staff_alimtalk_utils import enqueue_contract_completed_notify, load_staff_phone_map
+
+        load_staff_phone_map.clear()
+        pay_amt_int = int(float(str(merged.get("금액", "0")).replace(",", "") or 0))
+        kakao_ok, kakao_msg = enqueue_contract_completed_notify(
+            db_id=target_db_id,
+            store_name=store_name,
+            emp_name=emp_name,
+            to_phone=emp_inputs.get("연락처", "") or merged.get("연락처", ""),
+            contract_id=target_cid,
+            pay_type=str(merged.get("임금구분", "시급")),
+            pay_amt=pay_amt_int,
+            start_date=str(merged.get("근로개시일", "")),
+            signed_at=sign_dt,
+            drive_link=drive_link,
+            app_cfg=runtime_cfg,
+        )
+    except Exception as k_exc:
+        kakao_msg = f"발송요청 오류({k_exc})"
+
     store_title = runtime_cfg.get("store_title", store_name).strip() or store_name
     extra_info = f" ({', '.join(tags)})" if tags else ""
     sync_line = f"\n• ⚠️ 직원명부 자동연동 실패: {sync_warn} (직원관리에서 직접 확인 필요)" if sync_warn else "\n• 직원명부 자동연동 완료"
@@ -1014,9 +1051,10 @@ def complete_employee_signature(
         f"📝 [{store_title} 전자 근로계약서{extra_info} 서명 완료]\n"
         f"• 직원명: {emp_name} ({merged.get('계약유형')})\n"
         f"• 근무조건: {merged.get('임금구분')} {merged.get('금액')}원 / {merged.get('근로개시일')} 입사\n"
+        f"• 카톡·문자 교부: {kakao_msg}\n"
         f"• 이메일 교부: {email_msg}\n"
         f"• 구글 드라이브 저장 완료{sync_line}"
     )
     dispatch_telegram_alert(runtime_cfg, "tg_target_contract", tele_text, default_target="모두")
 
-    return pdf_bytes, filename, drive_link, email_ok, email_msg
+    return pdf_bytes, filename, drive_link, (email_ok or kakao_ok), f"카톡·문자({kakao_msg}) / 이메일({email_msg})"

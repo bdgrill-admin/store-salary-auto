@@ -138,16 +138,22 @@ if "sign_done_data" in st.session_state and st.session_state["sign_done_data"] i
     done = st.session_state["sign_done_data"]
     if done.get("cid") == cid and done.get("store") == store_name:
         st.success("🎉 전자 근로계약서 체결이 완료되었습니다!")
-        if done["email_ok"]:
-            st.info(f"📧 입력하신 이메일({done['email']})로 계약서 PDF 사본이 자동 발송되었습니다.")
-        else:
-            st.warning(f"⚠️ 계약서는 정상 저장되었으나 이메일 발송에 실패했습니다 ({done['email_msg']}). 아래 버튼으로 직접 다운로드해 보관해 주세요.")
+        st.info(
+            "📲 입력하신 휴대폰 번호로 **체결 완료 안내 알림톡(문자)**이 자동 발송되었습니다."
+            + (f"\n\n📧 이메일({done['email']})로도 PDF 사본이 함께 발송되었습니다." if done.get("email") else "")
+        )
+        if done.get("drive_link"):
+            st.link_button(
+                "📄 체결된 근로계약서 PDF 원본 열기 / 저장",
+                done["drive_link"],
+                width="stretch",
+            )
         st.download_button(
-            label="📄 내 근로계약서 PDF 바로 다운로드",
+            label="📥 내 근로계약서 PDF 파일 직접 다운로드",
             data=done["pdf_bytes"],
             file_name=done["filename"],
             mime="application/pdf",
-            use_container_width=True,
+            width="stretch",
         )
         st.stop()
 
@@ -157,9 +163,29 @@ if not contract:
     st.stop()
 
 if contract.get("상태") == "서명완료":
-    st.success(f"✅ **{contract.get('직원명')}** 님의 근로계약서 서명이 이미 완료되었습니다. ({contract.get('서명일시')})")
+    s_amt_fmt = f"{int(float(str(contract.get('금액', '0')).replace(',', '') or 0)):,}"
+    raw_acct_v = str(contract.get("계좌번호", "") or "").strip()
+    masked_acct_v = (raw_acct_v[:4] + "****" + raw_acct_v[-3:]) if len(raw_acct_v) > 7 else raw_acct_v
+    st.success(f"✅ **{contract.get('직원명')}** 님의 전자 근로계약서 체결 및 교부가 완료되었습니다.")
+    with st.container(border=True):
+        st.markdown("#### 📄 체결된 근로계약 주요 조건 확인")
+        st.markdown(
+            f"- **사업장명**: {store_name}\n"
+            f"- **근로자명**: {contract.get('직원명')}\n"
+            f"- **계약유형**: {contract.get('계약유형')}\n"
+            f"- **근로개시일**: {contract.get('근로개시일')}"
+            + (f" ~ {contract.get('근로종료일')}" if contract.get("근로종료일") else "")
+            + f"\n- **소정근로시간**: {contract.get('근무시작')} ~ {contract.get('근무종료')} (휴게 {contract.get('휴게시간(분)')}분 / 주 {contract.get('주근무일수')}일 · 주휴 {contract.get('주휴요일')}요일)\n"
+            f"- **임금조건**: {contract.get('임금구분')} **{s_amt_fmt}원** ({contract.get('은행명')} {masked_acct_v})\n"
+            f"- **전자서명 체결일시**: {contract.get('서명일시')}"
+        )
     if contract.get("드라이브PDF링크"):
-        st.info("계약서 사본은 입력하신 이메일로 발송되었습니다.")
+        st.link_button(
+            "📄 체결된 근로계약서 PDF 원본 열기 / 저장",
+            contract.get("드라이브PDF링크"),
+            type="primary",
+            width="stretch",
+        )
     st.stop()
 
 runtime_cfg = load_runtime_settings(st.secrets, db_id=target_db_id, store_name=store_name)
@@ -328,9 +354,9 @@ with st.form("contract_sign_submit_form"):
         health_date = st.date_input("보건증 제출(예정)일", value=kst_today())
 
     with col2:
-        phone = st.text_input("연락처 (휴대폰)", value=pre_phone, placeholder="예: 010-1234-5678")
-        email = st.text_input("이메일 주소 (계약서 PDF 사본 수신용)", value=pre_email, placeholder="예: hong@naver.com")
-        addr = st.text_input("거주지 주소", value=pre_addr, placeholder="예: 경기도 성남시 분당구 ...")
+        phone = st.text_input("연락처 (휴대폰 · 계약서 교부 알림톡 수신용)*", value=pre_phone, placeholder="예: 010-1234-5678")
+        email = st.text_input("이메일 주소 (선택 · 입력 시 PDF 추가 발송)", value=pre_email, placeholder="예: hong@naver.com")
+        addr = st.text_input("거주지 주소*", value=pre_addr, placeholder="예: 경기도 성남시 분당구 ...")
         cctv_agree = st.radio("위 16조 개인영상정보(CCTV) 수집 및 이용에 동의하십니까?", ["동의함", "동의하지 않음"], horizontal=True)
 
     # 연소근로자(만 18세 미만) 친권자(후견인) 인적사항 및 서명 입력란
@@ -392,8 +418,8 @@ with st.form("contract_sign_submit_form"):
     )
 
 if submitted:
-    if not rrn.strip() or not account.strip() or not phone.strip() or not addr.strip() or not email.strip():
-        st.error("근로자의 주민등록번호, 계좌번호, 연락처, 이메일, 주소를 모두 입력해 주세요.")
+    if not rrn.strip() or not account.strip() or not phone.strip() or not addr.strip():
+        st.error("근로자의 주민등록번호, 계좌번호, 휴대폰 연락처, 거주지 주소를 모두 입력해 주세요.")
     elif is_minor and (not g_name.strip() or not g_birth.strip() or not g_phone.strip() or not g_addr.strip()):
         st.error("친권자(부모님)의 성명, 생년월일, 연락처, 주소를 모두 입력해 주세요.")
     elif not agree_confirm:
@@ -452,6 +478,7 @@ if submitted:
                 "store": store_name,
                 "pdf_bytes": pdf_bytes,
                 "filename": filename,
+                "drive_link": drive_link,
                 "email": email.strip(),
                 "email_ok": email_ok,
                 "email_msg": email_msg,

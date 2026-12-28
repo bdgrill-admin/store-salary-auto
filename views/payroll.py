@@ -40,6 +40,12 @@ from store_registry import (
     dispatch_telegram_alert,
     send_telegram_target,
 )
+from staff_alimtalk_utils import (
+    enqueue_payslip_notify,
+    is_valid_staff_phone,
+    load_staff_phone_map,
+    resolve_staff_phone,
+)
 from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
 
 STORES = load_all_stores()
@@ -528,6 +534,7 @@ def fetch_and_calculate_salary(
             "근무일자": att["work_dates"],
             "텔레그램ID": str(rec.get("텔레그램ID", "")).strip(),
             "이메일": str(rec.get("이메일", "")).strip(),
+            "연락처": str(rec.get("연락처", "")).strip(),
         })
 
     for emp_n, att in attendance_map.items():
@@ -549,6 +556,7 @@ def fetch_and_calculate_salary(
                 "근무일자": att["work_dates"],
                 "텔레그램ID": "",
                 "이메일": "",
+                "연락처": "",
             })
 
     REG_HOURS_PER_DAY = 8.0
@@ -663,6 +671,7 @@ def fetch_and_calculate_salary(
             "비고": str(rec.get("메모", "") or rec.get("비고", "")).strip(),
             "텔레그램ID": str(rec.get("텔레그램ID", "")).strip(),
             "이메일": str(rec.get("이메일", "")).strip(),
+            "연락처": str(rec.get("연락처", "")).strip(),
         })
 
     df_reg_changes = pd.DataFrame(reg_changes_list)
@@ -1188,6 +1197,43 @@ def build_individual_payslip_text(store_name: str, row: pd.Series, is_part_time:
         )
 
 
+def _extract_payslip_notify_fields(store_name: str, row: pd.Series, is_part_time: bool, start_dt: datetime.date, end_dt: datetime.date) -> dict:
+    pay_ym_label = f"{end_dt.year}년 {end_dt.month}월분"
+    period_str = f"{start_dt.strftime('%Y.%m.%d')} ~ {end_dt.strftime('%Y.%m.%d')}"
+    bank_info = f"{row.get('은행명', '')} {row.get('계좌번호', '')}".strip()
+    full_text = build_individual_payslip_text(store_name, row, is_part_time, start_dt, end_dt)
+
+    if is_part_time:
+        wage_v = clean_int(row.get("시급", 0))
+        gross_base = clean_int(row.get("총급여", 0))
+        extra_v = clean_int(row.get("기타급여", 0))
+        gross_tot = max(0, gross_base + extra_v)
+        net_v = clean_int(row.get("최종급여", 0))
+        deduct_v = max(0, gross_tot - net_v)
+        extra_tag = f" (기타 {extra_v:+,}원)" if extra_v != 0 else ""
+        work_summary = f"시급 {wage_v:,}원 · 총 {row.get('총시간', '00:00')}{extra_tag}"
+    else:
+        contract_v = clean_int(row.get("계약급여", 0))
+        tax_v = clean_int(row.get("제세금", 0))
+        var_v = clean_int(row.get("변동급여", 0))
+        gross_tot = max(0, contract_v + var_v)
+        net_v = clean_int(row.get("입금급여", 0))
+        deduct_v = max(0, tax_v)
+        var_tag = f" (변동 {var_v:+,}원)" if var_v != 0 else ""
+        work_summary = f"계약급여 {contract_v:,}원{var_tag}"
+
+    return {
+        "pay_ym_label": pay_ym_label,
+        "period_str": period_str,
+        "work_summary": work_summary,
+        "gross_pay": gross_tot,
+        "deduct_pay": deduct_v,
+        "net_pay": net_v,
+        "bank_info": bank_info,
+        "full_slip_text": full_text,
+    }
+
+
 def send_email_simple(to_email: str, subject: str, body_text: str, app_cfg: dict, attachment_bytes=None, attachment_name=None):
     if not to_email or "@" not in to_email:
         raise ValueError("유효한 수신자 이메일 주소가 없습니다.")
@@ -1583,9 +1629,9 @@ with tab_calc:
             INS_DISPLAY_COLS = [
                 "이름", "주민번호", "은행명", "계좌번호",
                 "계약급여", "제세금", "계산급여", "변동급여", "변동급여사유", "입금급여",
-                "비고", "텔레그램ID", "이메일",
+                "비고", "텔레그램ID", "이메일", "연락처",
             ]
-            INS_STR_COLS = ["이름", "주민번호", "은행명", "계좌번호", "변동급여사유", "비고", "텔레그램ID", "이메일"]
+            INS_STR_COLS = ["이름", "주민번호", "은행명", "계좌번호", "변동급여사유", "비고", "텔레그램ID", "이메일", "연락처"]
             INS_NUM_COLS = ["계약급여", "제세금", "계산급여", "변동급여", "입금급여"]
 
             def _normalize_ins_df(df_in: pd.DataFrame) -> pd.DataFrame:
@@ -1753,9 +1799,9 @@ with tab_calc:
         PART_DISPLAY_COLS = [
             "이름", "주민번호", "은행명", "계좌번호", "시급", "총시간",
             "총급여", "기타급여", "공제율", "최종급여", "기타급여사유",
-            "비고", "근무일자", "텔레그램ID", "이메일",
+            "비고", "근무일자", "텔레그램ID", "이메일", "연락처",
         ]
-        PART_STR_COLS = ["이름", "주민번호", "은행명", "계좌번호", "총시간", "공제율", "기타급여사유", "비고", "근무일자", "텔레그램ID", "이메일"]
+        PART_STR_COLS = ["이름", "주민번호", "은행명", "계좌번호", "총시간", "공제율", "기타급여사유", "비고", "근무일자", "텔레그램ID", "이메일", "연락처"]
         PART_NUM_COLS = ["시급", "총급여", "기타급여", "최종급여"]
 
         if not st.session_state[part_state_key].empty and "기타급여" not in st.session_state[part_state_key].columns:
@@ -2207,7 +2253,7 @@ with tab_calc:
                         unsafe_allow_html=True,
                     )
                 send_to_staff = st.checkbox(
-                    "직원 개별 급여명세서 동시 발송 (이메일/텔레그램)",
+                    "직원 개별 급여명세서 동시 발송 (카카오 알림톡 · 이메일 · 텔레그램)",
                     value=default_auto_slip,
                 )
                 if warnings:
@@ -2218,6 +2264,82 @@ with tab_calc:
                     type="primary",
                     width="stretch",
                 )
+
+                @st.dialog("모바일 급여명세서 카카오 알림톡 발송")
+                def _open_payslip_kakao_dialog():
+                    pmap = load_staff_phone_map(store_cfg["db_id"])
+                    st.caption("세무사 메일 재발송 없이 선택한 직원 휴대폰으로만 모바일 급여명세서 알림톡(문자 자동대체)을 발송합니다.")
+                    items = []
+                    for is_pt, df_t in [(False, df_ins_edited), (True, df_part_edited)]:
+                        if df_t is None or df_t.empty:
+                            continue
+                        for _, rr in df_t.iterrows():
+                            net_c = "최종급여" if is_pt else "입금급여"
+                            nv = clean_int(rr.get(net_c, 0))
+                            nm_v = str(rr.get("이름", "")).strip()
+                            if not nm_v or nv <= 0:
+                                continue
+                            ph_v = resolve_staff_phone(nm_v, str(rr.get("연락처", "")), pmap)
+                            items.append((is_pt, rr, nm_v, nv, ph_v))
+
+                    if not items:
+                        st.info("발송 대상 급여 내역이 없습니다.")
+                        return
+
+                    chk_d, ph_d = {}, {}
+                    for i_idx, (is_pt, rr, nm_v, nv, ph_v) in enumerate(items):
+                        g_lbl = "파트" if is_pt else "정규"
+                        c1, c2 = st.columns([1.5, 1.2], vertical_alignment="center")
+                        with c1:
+                            chk_d[i_idx] = st.checkbox(
+                                f"[{g_lbl}] {nm_v} — 실입금 {nv:,}원",
+                                value=bool(ph_v),
+                                key=f"dlg_ps_chk_{period_key}_{i_idx}",
+                            )
+                        with c2:
+                            ph_d[i_idx] = st.text_input(
+                                "휴대폰 번호",
+                                value=ph_v,
+                                placeholder="010-1234-5678",
+                                label_visibility="collapsed",
+                                key=f"dlg_ps_ph_{period_key}_{i_idx}",
+                            )
+
+                    b1, b2 = st.columns(2)
+                    with b1:
+                        if st.button("선택 직원 명세서 발송", type="primary", width="stretch", key=f"dlg_ps_go_{period_key}"):
+                            ok_names, fail_names = [], []
+                            for i_idx, (is_pt, rr, nm_v, nv, _) in enumerate(items):
+                                if not chk_d.get(i_idx):
+                                    continue
+                                target_ph = ph_d.get(i_idx, "").strip()
+                                if not is_valid_staff_phone(target_ph):
+                                    fail_names.append(f"{nm_v}(번호미입력)")
+                                    continue
+                                fields = _extract_payslip_notify_fields(selected_store, rr, is_pt, start_dt, end_dt)
+                                ok_k, msg_k = enqueue_payslip_notify(
+                                    db_id=store_cfg["db_id"],
+                                    store_name=selected_store,
+                                    emp_name=nm_v,
+                                    to_phone=target_ph,
+                                    app_cfg=app_cfg,
+                                    **fields,
+                                )
+                                if ok_k:
+                                    ok_names.append(nm_v)
+                                else:
+                                    fail_names.append(f"{nm_v}({msg_k})")
+                            if ok_names:
+                                st.session_state["payroll_send_done_msg"] = f"💬 모바일 급여명세서 카톡(문자) 발송 요청 완료 ({len(ok_names)}명): {', '.join(ok_names)}"
+                            if fail_names:
+                                st.session_state["payroll_send_warn_msg"] = f"⚠️ 일부 명세서 미발송: {', '.join(fail_names)}"
+                            st.rerun()
+                    with b2:
+                        if st.button("닫기", width="stretch", key=f"dlg_ps_close_{period_key}"):
+                            st.rerun()
+
+                if st.button("💬 직원 명세서만 카톡 선택 발송", width="stretch", key=f"btn_only_ps_kakao_{period_key}"):
+                    _open_payslip_kakao_dialog()
 
         if confirm_clicked:
             recipient_list = [e.strip() for e in re.split(r"[,;\n]+", raw_emails) if e.strip()]
@@ -2249,6 +2371,7 @@ with tab_calc:
 
                     staff_sent_logs = []
                     if send_to_staff:
+                        staff_pmap = load_staff_phone_map(store_cfg["db_id"])
                         for is_part, df_target in [(False, df_ins_edited), (True, df_part_edited)]:
                             if df_target.empty:
                                 continue
@@ -2259,11 +2382,24 @@ with tab_calc:
                                 emp_name = str(r.get("이름", "")).strip()
                                 emp_email = str(r.get("이메일", "")).strip()
                                 emp_tg = str(r.get("텔레그램ID", "")).strip()
-                                if not emp_email and not emp_tg:
+                                emp_phone = resolve_staff_phone(emp_name, str(r.get("연락처", "")), staff_pmap)
+                                if not emp_phone and not emp_email and not emp_tg:
                                     continue
 
-                                slip_text = build_individual_payslip_text(selected_store, r, is_part, start_dt, end_dt)
+                                fields = _extract_payslip_notify_fields(selected_store, r, is_part, start_dt, end_dt)
+                                slip_text = fields["full_slip_text"]
                                 channels = []
+
+                                if emp_phone:
+                                    ok_k, _ = enqueue_payslip_notify(
+                                        db_id=store_cfg["db_id"],
+                                        store_name=selected_store,
+                                        emp_name=emp_name,
+                                        to_phone=emp_phone,
+                                        app_cfg=app_cfg,
+                                        **fields,
+                                    )
+                                    channels.append("카톡·문자" if ok_k else "카톡·문자실패")
 
                                 if emp_email:
                                     try:

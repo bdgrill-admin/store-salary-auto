@@ -16,6 +16,14 @@ from store_registry import (
     bump_db_cache_version,
     dispatch_telegram_alert,
 )
+from staff_alimtalk_utils import (
+    build_brand_schedule_url,
+    enqueue_schedule_confirmed_notify,
+    enqueue_schedule_request_notify,
+    is_valid_staff_phone,
+    load_staff_phone_map,
+    resolve_staff_phone,
+)
 from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
 from schedule_utils import (
     DAY_NAMES,
@@ -260,9 +268,10 @@ tab_plan, tab_fixed, tab_hist = st.tabs([
 # ==============================================================================
 with tab_plan:
     week_options, default_w_idx = get_selectable_weeks()
+    staff_pmap = load_staff_phone_map(store_cfg["db_id"])
 
-    # 상단 1줄 컴팩트 컨트롤 바 (주차 선택 + 단톡방 공지 신청 링크)
-    top_c1, top_c2 = st.columns([1.15, 1.85], vertical_alignment="bottom")
+    # 상단 1줄 컴팩트 컨트롤 바 (주차 선택 + 단톡방 공지 신청 링크 + 미제출자 카톡 발송)
+    top_c1, top_c2, top_c3 = st.columns([1.15, 1.45, 0.95], vertical_alignment="bottom")
     with top_c1:
         sel_week_label = st.selectbox(
             "작성할 주차 선택",
@@ -275,12 +284,12 @@ with tab_plan:
         week_dates = get_week_dates(sel_monday)
 
     with top_c2:
-        submit_link = f"{APP_BASE_URL}?{urlencode({'schedule': selected_store})}"
+        submit_link = build_brand_schedule_url(selected_store, week_str=week_str)
         st.text_input(
-            "직원 신청 링크 (클릭 후 복사하여 단톡방 공지 · 로그인 불필요)",
+            "직원 신청 링크 (공식 도메인 · 로그인 불필요)",
             value=submit_link,
             key=f"sched_link_input_{selected_store}",
-            help="이 링크를 직원 단톡방에 공유하면 파트타이머들이 출근 희망 요일 및 휴무 요청을 간편하게 제출할 수 있습니다.",
+            help="단톡방 공지용 링크입니다. 우측 [미제출/선택 직원 카톡 발송]을 누르면 직원 이름이 미리 선택된 개별 알림톡을 보낼 수 있습니다.",
         )
 
     df_conf_week = (
@@ -297,6 +306,75 @@ with tab_plan:
         if not df_weekly.empty
         else pd.DataFrame()
     )
+    submitted_emp_set = (
+        {str(x).strip() for x in df_req_week["이름"].tolist() if str(x).strip()}
+        if not df_req_week.empty
+        else set()
+    )
+
+    @st.dialog("주간 스케줄 신청 카카오 알림톡 발송")
+    def _open_sched_req_dialog():
+        st.caption(f"**{sel_week_label}** 미제출 직원이 기본 체크되어 있습니다. 링크 클릭 시 본인 이름이 자동 선택됩니다.")
+        if not active_part_names:
+            st.info("재직 중인 파트타임 직원이 없습니다.")
+            return
+        chk_map, ph_map = {}, {}
+        for idx_e, emp_nm in enumerate(active_part_names):
+            already = emp_nm in submitted_emp_set
+            ph_v = resolve_staff_phone(emp_nm, "", staff_pmap)
+            tag_lbl = "✓ 제출완료" if already else "미제출"
+            c1, c2 = st.columns([1.35, 1.25], vertical_alignment="center")
+            with c1:
+                chk_map[idx_e] = st.checkbox(
+                    f"{emp_nm} ({tag_lbl})",
+                    value=(not already and bool(ph_v)),
+                    key=f"dlg_sreq_chk_{week_str}_{idx_e}",
+                )
+            with c2:
+                ph_map[idx_e] = st.text_input(
+                    "휴대폰 번호",
+                    value=ph_v,
+                    placeholder="010-1234-5678",
+                    label_visibility="collapsed",
+                    key=f"dlg_sreq_ph_{week_str}_{idx_e}",
+                )
+        b1, b2 = st.columns(2)
+        with b1:
+            if st.button("선택 직원에게 신청 링크 발송", type="primary", width="stretch", key=f"dlg_sreq_go_{week_str}"):
+                ok_cnt, fail_list = 0, []
+                for idx_e, emp_nm in enumerate(active_part_names):
+                    if not chk_map.get(idx_e):
+                        continue
+                    t_ph = ph_map.get(idx_e, "").strip()
+                    if not is_valid_staff_phone(t_ph):
+                        fail_list.append(f"{emp_nm}(번호미입력)")
+                        continue
+                    ok_s, msg_s = enqueue_schedule_request_notify(
+                        db_id=store_cfg["db_id"],
+                        store_name=selected_store,
+                        emp_name=emp_nm,
+                        to_phone=t_ph,
+                        week_label=sel_week_label,
+                        week_str=week_str,
+                        app_cfg=app_cfg,
+                    )
+                    if ok_s:
+                        ok_cnt += 1
+                    else:
+                        fail_list.append(f"{emp_nm}({msg_s})")
+                tail = f" / 미발송: {', '.join(fail_list)}" if fail_list else ""
+                st.session_state["sched_kakao_banner"] = f"💬 주간 스케줄 신청 안내 {ok_cnt}명 발송 요청 완료!{tail}"
+                st.rerun()
+        with b2:
+            if st.button("닫기", width="stretch", key=f"dlg_sreq_close_{week_str}"):
+                st.rerun()
+
+    with top_c3:
+        if st.button("💬 신청 카톡 발송", type="primary", width="stretch", key=f"btn_sched_req_kakao_{selected_store}"):
+            _open_sched_req_dialog()
+
+    if st.session_state.get("sched_kakao_banner"):
+        st.success(st.session_state.pop("sched_kakao_banner"))
 
     req_cnt = len(df_req_week)
     req_status_label = f"접수 {req_cnt}명 확인하기" if req_cnt > 0 else "접수 내역 없음 (고정 스케줄로 바로 작성 가능)"
@@ -473,9 +551,96 @@ with tab_plan:
         with st.container(border=True):
             st.markdown("**카톡 단톡방 복사용 텍스트** *(우측 상단 복사 아이콘 클릭)*")
             st.code(kakao_text, language="text")
-            if st.button("텔레그램으로 확정 스케줄 발송", use_container_width=True, key=f"btn_tg_sched_{selected_store}_{week_str}"):
-                dispatch_telegram_alert(app_cfg, "tg_target_reg_change", kakao_text, default_target="모두")
-                st.toast("텔레그램으로 확정 주간 스케줄을 발송했습니다.")
+
+            @st.dialog("개인별 확정 근무표 카카오 알림톡 발송")
+            def _open_sched_conf_dialog():
+                st.caption(f"**{sel_week_label}** 배정된 각 직원에게 **본인 출근 요일·시간만 요약된 확정 근무표**를 개별 발송합니다.")
+                emp_shift_entries = []
+                if edited_schedule is not None and not edited_schedule.empty:
+                    for _, sr in edited_schedule.iterrows():
+                        e_nm = _clean_text_cell(sr.get("이름", ""))
+                        if not e_nm:
+                            continue
+                        lines_e = []
+                        short_e = []
+                        for d_i, d_nm in enumerate(DAY_NAMES):
+                            t_val = normalize_time_cell(sr.get(d_nm, ""))
+                            if t_val and t_val != "휴무" and OFF_REQUEST_TOKEN not in t_val:
+                                dt_md = week_dates[d_i].strftime("%m/%d")
+                                lines_e.append(f"• {d_nm}({dt_md}) {t_val} 출근")
+                                short_e.append(f"{d_nm} {t_val}")
+                        if lines_e:
+                            ph_v = resolve_staff_phone(e_nm, "", staff_pmap)
+                            emp_shift_entries.append({
+                                "name": e_nm,
+                                "count": len(lines_e),
+                                "lines": "\n".join(lines_e),
+                                "short": " / ".join(short_e),
+                                "phone": ph_v,
+                            })
+
+                if not emp_shift_entries:
+                    st.info("현재 시간표에 출근 시간이 배정된 직원이 없습니다.")
+                    return
+
+                chk_c, ph_c = {}, {}
+                for i_s, ent in enumerate(emp_shift_entries):
+                    c1, c2 = st.columns([1.55, 1.15], vertical_alignment="center")
+                    with c1:
+                        chk_c[i_s] = st.checkbox(
+                            f"{ent['name']} (주 {ent['count']}회: {ent['short']})",
+                            value=bool(ent["phone"]),
+                            key=f"dlg_sconf_chk_{week_str}_{i_s}",
+                        )
+                    with c2:
+                        ph_c[i_s] = st.text_input(
+                            "휴대폰 번호",
+                            value=ent["phone"],
+                            placeholder="010-1234-5678",
+                            label_visibility="collapsed",
+                            key=f"dlg_sconf_ph_{week_str}_{i_s}",
+                        )
+
+                b1, b2 = st.columns(2)
+                with b1:
+                    if st.button("선택 직원 확정 근무표 일괄 발송", type="primary", width="stretch", key=f"dlg_sconf_go_{week_str}"):
+                        ok_cnt, fail_l = 0, []
+                        for i_s, ent in enumerate(emp_shift_entries):
+                            if not chk_c.get(i_s):
+                                continue
+                            t_ph = ph_c.get(i_s, "").strip()
+                            if not is_valid_staff_phone(t_ph):
+                                fail_l.append(f"{ent['name']}(번호미입력)")
+                                continue
+                            ok_c, msg_c = enqueue_schedule_confirmed_notify(
+                                db_id=store_cfg["db_id"],
+                                store_name=selected_store,
+                                emp_name=ent["name"],
+                                to_phone=t_ph,
+                                week_label=sel_week_label,
+                                shift_lines=ent["lines"],
+                                shift_count=ent["count"],
+                                app_cfg=app_cfg,
+                            )
+                            if ok_c:
+                                ok_cnt += 1
+                            else:
+                                fail_l.append(f"{ent['name']}({msg_c})")
+                        tail = f" / 미발송: {', '.join(fail_l)}" if fail_l else ""
+                        st.session_state["sched_kakao_banner"] = f"💬 개인별 확정 근무표 {ok_cnt}명 발송 요청 완료!{tail}"
+                        st.rerun()
+                with b2:
+                    if st.button("닫기", width="stretch", key=f"dlg_sconf_close_{week_str}"):
+                        st.rerun()
+
+            sb_c1, sb_c2 = st.columns(2)
+            with sb_c1:
+                if st.button("💬 개인별 확정 근무표 카톡 발송", type="primary", width="stretch", key=f"btn_kakao_conf_sched_{selected_store}_{week_str}"):
+                    _open_sched_conf_dialog()
+            with sb_c2:
+                if st.button("텔레그램으로 확정 스케줄 발송", width="stretch", key=f"btn_tg_sched_{selected_store}_{week_str}"):
+                    dispatch_telegram_alert(app_cfg, "tg_target_reg_change", kakao_text, default_target="모두")
+                    st.toast("텔레그램으로 확정 주간 스케줄을 발송했습니다.")
     with sh_right:
         with st.container(border=True):
             st.markdown("**모바일용 주간 시간표 이미지 (PNG)**")

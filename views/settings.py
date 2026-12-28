@@ -36,6 +36,7 @@ from ui_styles import (
     render_section_banner,
 )
 from waiting_utils import DEFAULT_WAIT_TIME_NOTICE
+from staff_alimtalk_utils import STAFF_ALIMTALK_TEMPLATE_SPECS
 
 TG_TARGET_OPTIONS = ["대표", "매니저", "모두", "끄기"]
 SECTION_OPTIONS = [
@@ -604,6 +605,51 @@ elif active_section == "알림 · 발주 · 소모품":
             in_target_reg_change = al4.selectbox("정규직 특근·휴무 등록/수정/삭제", options=TG_TARGET_OPTIONS, index=TG_TARGET_OPTIONS.index(cur_t_reg))
             in_target_wage_change = al5.selectbox("신규 파트타임 등록 · 시급 변경", options=TG_TARGET_OPTIONS, index=TG_TARGET_OPTIONS.index(cur_t_wage))
 
+        render_section_banner(
+            "직원 인사 · 노무 카카오 알림톡 (근로계약서 · 급여명세서 · 주간스케줄 · 보건증)",
+            badge="@분당그릴 공식채널 연동",
+            subtitle="템플릿 승인 전(빈칸)에는 동일 내용의 문자로 즉시 자동 대체 발송되며, 승인된 KA01TP... ID를 넣으면 알림톡(13원)으로 전환됩니다",
+            accent="rose",
+        )
+        with st.container(border=True):
+            in_staff_ata_on = st.checkbox(
+                "직원용 카카오 알림톡 우선 발송 사용 (발신프로필 ID는 '웨이팅 · 입금' 탭의 카카오 pfId 공통 사용)",
+                value=(str(current_cfg.get("staff_alimtalk_enabled", "TRUE")).strip().upper() != "FALSE"),
+            )
+            st1, st2 = st.columns(2)
+            in_tpl_con_req = st1.text_input(
+                "①-1 근로계약서 서명 요청 템플릿 ID",
+                value=str(current_cfg.get("solapi_tpl_staff_contract_req", "") or ""),
+                placeholder="예: KA01TP... (비워두면 문자 자동발송)",
+            )
+            in_tpl_con_done = st2.text_input(
+                "①-2 근로계약서 체결·사본교부 템플릿 ID",
+                value=str(current_cfg.get("solapi_tpl_staff_contract_done", "") or ""),
+                placeholder="예: KA01TP... (비워두면 문자 자동발송)",
+            )
+            st3, st4 = st.columns(2)
+            in_tpl_payslip = st3.text_input(
+                "② 모바일 급여명세서 템플릿 ID",
+                value=str(current_cfg.get("solapi_tpl_staff_payslip", "") or ""),
+                placeholder="예: KA01TP... (비워두면 문자 자동발송)",
+            )
+            in_tpl_health = st4.text_input(
+                "④ 보건증 만료·갱신 안내 템플릿 ID",
+                value=str(current_cfg.get("solapi_tpl_staff_health", "") or ""),
+                placeholder="예: KA01TP... (비워두면 문자 자동발송)",
+            )
+            st5, st6 = st.columns(2)
+            in_tpl_sched_req = st5.text_input(
+                "③-1 주간 스케줄 신청 요청 템플릿 ID",
+                value=str(current_cfg.get("solapi_tpl_staff_sched_req", "") or ""),
+                placeholder="예: KA01TP... (비워두면 문자 자동발송)",
+            )
+            in_tpl_sched_conf = st6.text_input(
+                "③-2 확정 주간 근무표 통보 템플릿 ID",
+                value=str(current_cfg.get("solapi_tpl_staff_sched_conf", "") or ""),
+                placeholder="예: KA01TP... (비워두면 문자 자동발송)",
+            )
+
         render_section_banner("거래처 발주 · 거래원장 · 이메일 웹앱", badge="자동화 봇 연동", accent="emerald")
         with st.container(border=True):
             hds_c1, hds_c2, hds_c3 = st.columns([0.9, 1.1, 1.4])
@@ -696,9 +742,24 @@ elif active_section == "알림 · 발주 · 소모품":
                     "receipt_paper_days_threshold": str(int(in_rp_days_th)),
                     "bot_poll_interval_sec": str(int(in_bot_poll_sec)),
                     "bot_offline_alert_min": str(int(in_bot_offline_min)),
+                    "staff_alimtalk_enabled": "TRUE" if in_staff_ata_on else "FALSE",
+                    "solapi_tpl_staff_contract_req": in_tpl_con_req.strip(),
+                    "solapi_tpl_staff_contract_done": in_tpl_con_done.strip(),
+                    "solapi_tpl_staff_payslip": in_tpl_payslip.strip(),
+                    "solapi_tpl_staff_sched_req": in_tpl_sched_req.strip(),
+                    "solapi_tpl_staff_sched_conf": in_tpl_sched_conf.strip(),
+                    "solapi_tpl_staff_health": in_tpl_health.strip(),
                 },
                 f"✅ [{selected_store}] 알림 · 발주 · 소모품 설정을 저장했습니다.",
             )
+
+    with st.expander("📋 솔라피 카카오 알림톡 템플릿 6종 검수 등록용 표준 문구 · 버튼 URL 보기", expanded=False):
+        st.caption("솔라피 콘솔(카카오 > 알림톡 템플릿 > 새 템플릿)에 그대로 복사해 검수 요청하시면 됩니다. 검수 대기 중에도 위 기능이 문자로 정상 작동합니다.")
+        for spec in STAFF_ALIMTALK_TEMPLATE_SPECS:
+            st.markdown(f"**▪ {spec['title']}** (`{spec['key']}`)")
+            if spec["button_name"]:
+                st.caption(f"버튼(웹링크): `{spec['button_name']}` → 모바일/PC URL: `{spec['button_url']}`")
+            st.code(spec["body"], language="text")
 
 # ==============================================================================
 # [섹션 5] 다매장 · 연동 점검

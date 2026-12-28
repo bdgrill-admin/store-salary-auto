@@ -89,16 +89,30 @@ if not active_part_names:
     st.stop()
 
 week_options, default_w_idx = get_selectable_weeks()
+qp_week = unquote(str(st.query_params.get("week", "") or "")).strip()
+qp_emp = unquote(str(st.query_params.get("emp", "") or "")).strip()
+
+week_labels = list(week_options.keys())
+resolved_w_idx = default_w_idx
+if qp_week:
+    for idx_w, lbl_w in enumerate(week_labels):
+        if week_options[lbl_w].strftime("%Y-%m-%d") == qp_week:
+            resolved_w_idx = idx_w
+            break
+
+PLACEHOLDER = "본인 이름을 선택하세요"
+emp_opts = [PLACEHOLDER] + active_part_names
+resolved_emp_idx = emp_opts.index(qp_emp) if (qp_emp and qp_emp in emp_opts) else 0
+
 c_w, c_n = st.columns(2)
 with c_w:
-    sel_week_label = st.selectbox("1. 신청할 주차 선택", options=list(week_options.keys()), index=default_w_idx)
+    sel_week_label = st.selectbox("1. 신청할 주차 선택", options=week_labels, index=resolved_w_idx)
     sel_monday = week_options[sel_week_label]
     week_str = sel_monday.strftime("%Y-%m-%d")
     week_dates = get_week_dates(sel_monday)
 
 with c_n:
-    PLACEHOLDER = "본인 이름을 선택하세요"
-    sel_emp = st.selectbox("2. 본인 이름 선택", options=[PLACEHOLDER] + active_part_names, index=0)
+    sel_emp = st.selectbox("2. 본인 이름 선택", options=emp_opts, index=resolved_emp_idx)
 
 if sel_emp == PLACEHOLDER:
     st.info("위에서 **신청할 주차**와 **본인 이름**을 선택하면 요일별 출근시간 입력창이 열립니다.")
