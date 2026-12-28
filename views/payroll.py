@@ -346,6 +346,7 @@ def fetch_and_calculate_salary(
     if reg_change_tab:
         target_tabs.append(reg_change_tab)
     has_contract_tab = "근로계약서" in titles
+    has_docs_tab = "직원서류" in titles
 
     values_map = {}
     batch_ranges = [f"'{t}'!A:Z" for t in target_tabs]
@@ -353,6 +354,9 @@ def fetch_and_calculate_salary(
     if has_contract_tab:
         batch_ranges.append("'근로계약서'!A:AI")
         batch_keys.append("근로계약서")
+    if has_docs_tab:
+        batch_ranges.append("'직원서류'!A:K")
+        batch_keys.append("직원서류")
     if batch_ranges:
         res = db_ss.values_batch_get(batch_ranges)
         for tab_name, vr in zip(batch_keys, res.get("valueRanges", [])):
@@ -374,6 +378,31 @@ def fetch_and_calculate_salary(
                     contract_status_map[cnm] = "done"
                 elif cnm not in contract_status_map:
                     contract_status_map[cnm] = "wait"
+
+    # '직원서류' 탭에 서면 계약서 스캔본 업로드 또는 '기존계약확인' 처리된 기존 직원도 계약 완료('done')로 인정
+    doc_rows = values_map.get("직원서류", [])
+    if len(doc_rows) >= 2:
+        d_hdr = [str(c).strip() for c in doc_rows[0]]
+        d_nm_i = d_hdr.index("직원명") if "직원명" in d_hdr else -1
+        d_tp_i = d_hdr.index("서류종류") if "서류종류" in d_hdr else -1
+        d_url_i = d_hdr.index("드라이브링크") if "드라이브링크" in d_hdr else -1
+        d_src_i = d_hdr.index("제출경로") if "제출경로" in d_hdr else -1
+        if d_nm_i >= 0 and d_tp_i >= 0:
+            legacy_latest: dict[str, str] = {}
+            for dr in doc_rows[1:]:
+                dnm = dr[d_nm_i].strip() if len(dr) > d_nm_i else ""
+                dtp = dr[d_tp_i].strip() if len(dr) > d_tp_i else ""
+                if not dnm or dtp != "근로계약서":
+                    continue
+                durl = dr[d_url_i].strip() if (d_url_i >= 0 and len(dr) > d_url_i) else ""
+                dsrc = dr[d_src_i].strip() if (d_src_i >= 0 and len(dr) > d_src_i) else ""
+                if durl or dsrc == "기존계약확인":
+                    legacy_latest[dnm] = "done"
+                elif dsrc == "기존계약해제":
+                    legacy_latest[dnm] = ""
+            for dnm, dst in legacy_latest.items():
+                if dst == "done" and contract_status_map.get(dnm) != "done":
+                    contract_status_map[dnm] = "done"
 
     warnings = []
     attendance_map = {}

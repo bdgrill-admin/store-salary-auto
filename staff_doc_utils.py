@@ -68,6 +68,7 @@ STAFF_DOCS_HEADERS = [
 
 DOC_TYPE_LABELS: dict[str, str] = {
     "보건증": "보건증 (건강진단결과서)",
+    "근로계약서": "근로계약서 (서면·종이 계약서 스캔본)",
     "통장사본": "통장사본 (입금계좌 확인용)",
     "신분증사본": "신분증 사본 (세무신고 본인확인용)",
     "가족관계증명서": "가족관계증명서 (연소근로자 필수)",
@@ -536,7 +537,7 @@ def save_and_upload_staff_document(
 
 
 def parse_staff_docs_rows(rows: list[list[str]]) -> dict[str, list[dict[str, str]]]:
-    """'직원서류' 시트 원시 행 배열에서 직원별 서류(제출완료 + 카톡요청 이력 모두 포함) 맵을 최신순으로 파싱합니다."""
+    """'직원서류' 시트 원시 행 배열에서 직원별 서류(제출완료 + 카톡요청 + 기존계약확인 이력 포함) 맵을 최신순으로 파싱합니다."""
     out: dict[str, list[dict[str, str]]] = {}
     if len(rows) < 2:
         return out
@@ -546,14 +547,87 @@ def parse_staff_docs_rows(rows: list[list[str]]) -> dict[str, list[dict[str, str
         rec = {hdr[i]: (str(r[i]).strip() if i < len(r) else "") for i in range(len(hdr)) if hdr[i]}
         nm = rec.get("직원명", "").strip()
         has_file = bool(rec.get("드라이브링크", "").strip())
-        is_req = rec.get("제출경로", "").strip() == "카톡요청"
-        if nm and (has_file or is_req):
+        src_lbl = rec.get("제출경로", "").strip()
+        is_tracked_event = src_lbl in ("카톡요청", "기존계약확인", "기존계약해제")
+        if nm and (has_file or is_tracked_event):
             rec["_row"] = str(idx)
             records.append(rec)
     records.sort(key=lambda x: (x.get("제출일시", ""), int(x.get("_row", "0"))), reverse=True)
     for rec in records:
         out.setdefault(rec["직원명"], []).append(rec)
     return out
+
+
+def record_legacy_contract_confirmations(
+    *,
+    db_id: str,
+    entries: list[dict],
+    confirmed: bool = True,
+) -> int:
+    """
+    전자계약 도입 전 종이/기존 계약서를 이미 작성한 직원을 '기존계약확인'으로 일괄(또는 단건) 기록하거나 해제합니다.
+    entries 원소: {"emp_name": str, "gubun": str, "note": str}
+    """
+    clean_db = str(db_id or MASTER_DB_ID).strip() or MASTER_DB_ID
+    if not entries:
+        return 0
+    ss = get_cached_spreadsheet(clean_db)
+    ws, hdr = _ensure_staff_docs_worksheet(ss)
+    use_hdr = hdr or STAFF_DOCS_HEADERS
+    now_dt = kst_now()
+    now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    ts_tag = now_dt.strftime("%Y%m%d%H%M%S")
+    src_val = "기존계약확인" if confirmed else "기존계약해제"
+    default_note = "기존(서면) 근로계약 체결 확인" if confirmed else "기존계약 확인 표시 해제"
+
+    rows_to_add = []
+    for idx, ent in enumerate(entries, start=1):
+        clean_nm = str(ent.get("emp_name") or "").strip()
+        if not clean_nm:
+            continue
+        r_map = {
+            "서류ID": f"LCON-{ts_tag}-{idx}",
+            "제출일시": now_iso,
+            "구분": str(ent.get("gubun") or "").strip(),
+            "직원명": clean_nm,
+            "서류종류": "근로계약서",
+            "검진일": "",
+            "만료일": "",
+            "드라이브링크": "",
+            "파일명": "",
+            "제출경로": src_val,
+            "메모": str(ent.get("note") or default_note).strip(),
+        }
+        rows_to_add.append([str(r_map.get(h, "")) for h in use_hdr])
+
+    if rows_to_add:
+        ws.append_rows(rows_to_add, value_input_option="RAW")
+        bump_db_cache_version(clean_db)
+        load_staff_docs_map.clear()
+    return len(rows_to_add)
+
+
+def extract_legacy_contract_map(docs_map: dict[str, list[dict[str, str]]]) -> dict[str, dict[str, str]]:
+    """
+    '직원서류' 맵에서 서류종류='근로계약서'인 최신 상태를 추출합니다.
+    반환: {직원명: {"state": "pdf" | "legacy", "drive_url": str, "ts": str}}
+    """
+    res: dict[str, dict[str, str]] = {}
+    for emp_nm, ev_list in (docs_map or {}).items():
+        for ev in ev_list:
+            if str(ev.get("서류종류", "")).strip() != "근로계약서":
+                continue
+            d_url = str(ev.get("드라이브링크", "")).strip()
+            src = str(ev.get("제출경로", "")).strip()
+            if d_url:
+                res[emp_nm] = {"state": "pdf", "drive_url": d_url, "ts": str(ev.get("제출일시", ""))}
+                break
+            if src == "기존계약확인":
+                res[emp_nm] = {"state": "legacy", "drive_url": "", "ts": str(ev.get("제출일시", ""))}
+                break
+            if src == "기존계약해제":
+                break
+    return res
 
 
 def record_staff_doc_requests_batch(
