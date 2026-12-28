@@ -89,6 +89,7 @@ COMMAND_LABELS = {
     "PING": "미니 PC 생존 · 버전 점검",
     "SEND_VENDOR_SMS": "거래처 입금확인 · 거래원장 요청 문자 발송",
     "SEND_WAITING_SMS": "웨이팅 접수 · 입장 호출 문자 발송",
+    "SEND_STAFF_NOTIFY": "직원 인사 · 노무 카카오 알림톡 발송",
     "CHECK_LEDGER_EMAIL": "거래원장 이메일 즉시 수집 · 대조",
 }
 
@@ -574,6 +575,38 @@ def evaluate_agent_health(df_bots: pd.DataFrame, offline_alert_min: int = 10) ->
 # =========================================================================
 # 5. 동시성 안전 쓰기 함수 (토글 · 명령큐 · 로그 · 카탈로그 저장)
 # =========================================================================
+@st.cache_resource
+def _bot_ws_handle_cache() -> dict:
+    """(db_id, tab_name)별 검증된 gspread Worksheet 핸들을 캐시해 매 발송 시 ss.worksheets() 호출을 생략합니다."""
+    return {}
+
+
+def _get_bot_ws_fast(
+    db_id: str,
+    tab_name: str,
+    headers: list[str],
+    row_count: int = 300,
+    _ss=None,
+):
+    clean_db = str(db_id or "").strip()
+    cache_key = f"{clean_db}:{tab_name}"
+    ws_cache = _bot_ws_handle_cache()
+    if _ss is None and clean_db and cache_key in ws_cache:
+        return ws_cache[cache_key], get_cached_spreadsheet(clean_db)
+
+    ss = _ss if _ss is not None else get_cached_spreadsheet(clean_db)
+    try:
+        ws = ss.worksheet(tab_name)
+    except Exception:
+        existing_titles = {w.title.strip() for w in ss.worksheets()}
+        _ensure_tabs_exist(ss, existing_titles)
+        ws = ss.worksheet(tab_name)
+
+    if clean_db:
+        ws_cache[cache_key] = ws
+    return ws, ss
+
+
 def append_bot_log(
     db_id: str,
     bot_id: str,
@@ -588,12 +621,7 @@ def append_bot_log(
     if not db_id and _ss is None:
         return
     try:
-        ss = _ss
-        if ss is None:
-            ss = get_cached_spreadsheet(db_id)
-            existing_titles = {ws.title.strip() for ws in ss.worksheets()}
-            _ensure_tabs_exist(ss, existing_titles)
-        ws = ss.worksheet(TAB_BOT_LOGS)
+        ws, _ = _get_bot_ws_fast(db_id, TAB_BOT_LOGS, BOT_LOG_HEADERS, row_count=500, _ss=_ss)
         ws.append_row(
             [
                 now_kst_str(),
@@ -676,33 +704,31 @@ def enqueue_bot_command(
     params: str = "",
     requester: str = "대표님(웹앱)",
     write_log: bool = True,
+    skip_dedup: bool = False,
     _ss=None,
 ) -> tuple[str, bool]:
     """
     봇_명령큐에 원격 실행 명령 1건을 추가합니다.
-    동일 대상·동일 명령이 이미 '대기' 상태이면 중복 등록을 방지합니다.
+    - skip_dedup=True (또는 실시간 알림 발송 명령)인 경우 전체 큐 스캔 없이 단 1회 append_row로 초고속 등록합니다.
+    - 일반 제어 명령은 동일 대상·동일 명령이 이미 '대기' 상태이면 중복 등록을 방지합니다.
     반환값: (명령ID, 중복차단여부)
     """
-    ss = _ss
-    if ss is None:
-        ss = get_cached_spreadsheet(db_id)
-        existing_titles = {ws.title.strip() for ws in ss.worksheets()}
-        _ensure_tabs_exist(ss, existing_titles)
-    ws = ss.worksheet(TAB_BOT_COMMANDS)
+    ws, ss = _get_bot_ws_fast(db_id, TAB_BOT_COMMANDS, BOT_COMMAND_HEADERS, row_count=300, _ss=_ss)
 
-    # 동일 대기 명령 중복 방지 (대상·명령·파라미터가 모두 동일할 때만 중복 차단)
+    fast_msg_cmd = skip_dedup or str(command_type).strip().upper() in ("SEND_WAITING_SMS", "SEND_STAFF_NOTIFY")
     norm_params = str(params).strip()
-    cur_vals = ws.get("A:G")
-    for row in cur_vals[1:]:
-        r_id = row[0].strip() if len(row) > 0 else ""
-        r_target = row[2].strip() if len(row) > 2 else ""
-        r_cmd = row[3].strip() if len(row) > 3 else ""
-        r_params = row[4].strip() if len(row) > 4 else ""
-        r_status = row[6].strip() if len(row) > 6 else ""
-        if r_target == target_bot_id and r_cmd == command_type and r_status == "대기":
-            if r_params != norm_params:
-                continue
-            return r_id, True
+    if not fast_msg_cmd:
+        cur_vals = ws.get("A:G")
+        for row in cur_vals[1:]:
+            r_id = row[0].strip() if len(row) > 0 else ""
+            r_target = row[2].strip() if len(row) > 2 else ""
+            r_cmd = row[3].strip() if len(row) > 3 else ""
+            r_params = row[4].strip() if len(row) > 4 else ""
+            r_status = row[6].strip() if len(row) > 6 else ""
+            if r_target == target_bot_id and r_cmd == command_type and r_status == "대기":
+                if r_params != norm_params:
+                    continue
+                return r_id, True
 
     ts = now_kst()
     cmd_id = f"CMD-{ts.strftime('%m%d-%H%M%S')}-{uuid.uuid4().hex[:4].upper()}"
@@ -712,7 +738,7 @@ def enqueue_bot_command(
             ts.strftime("%Y-%m-%d %H:%M:%S"),
             str(target_bot_id).strip(),
             str(command_type).strip(),
-            str(params).strip(),
+            norm_params,
             str(requester).strip(),
             "대기",
             "",
@@ -736,6 +762,58 @@ def enqueue_bot_command(
 
     load_bot_hub_bundle.clear()
     return cmd_id, False
+
+
+def enqueue_bot_commands_batch(
+    db_id: str,
+    commands: list[dict],
+    write_log: bool = False,
+) -> list[str]:
+    """
+    다건 원격 명령(예: 전 직원 급여명세서 · 주간스케줄 · 보건증 일괄 알림톡)을
+    단 1회의 Google Sheets append_rows 호출(0.35초)로 초고속 일괄 큐잉합니다.
+    commands 원소 형식: {"target_bot_id": ..., "command_type": ..., "params": ..., "requester": ...}
+    """
+    if not db_id or not commands:
+        return []
+    ws, ss = _get_bot_ws_fast(db_id, TAB_BOT_COMMANDS, BOT_COMMAND_HEADERS, row_count=400)
+    ts = now_kst()
+    ts_iso = ts.strftime("%Y-%m-%d %H:%M:%S")
+    ts_tag = ts.strftime("%m%d-%H%M%S")
+
+    rows_to_add = []
+    cmd_ids = []
+    for item in commands:
+        cid = f"CMD-{ts_tag}-{uuid.uuid4().hex[:4].upper()}"
+        cmd_ids.append(cid)
+        rows_to_add.append([
+            cid,
+            ts_iso,
+            str(item.get("target_bot_id") or AGENT_BOT_ID).strip(),
+            str(item.get("command_type") or "").strip(),
+            str(item.get("params") or "").strip(),
+            str(item.get("requester") or "대표님(웹앱)").strip(),
+            "대기",
+            "",
+            "",
+            "",
+        ])
+
+    ws.append_rows(rows_to_add, value_input_option="RAW")
+    if write_log and cmd_ids:
+        first_cmd = str(commands[0].get("command_type") or "")
+        label = COMMAND_LABELS.get(first_cmd, first_cmd)
+        append_bot_log(
+            db_id=db_id,
+            bot_id=AGENT_BOT_ID,
+            bot_name=AGENT_BOT_ID,
+            level="INFO",
+            event="일괄명령요청",
+            detail=f"{label} {len(cmd_ids)}건 일괄 등록 ({cmd_ids[0]} 외)",
+            _ss=ss,
+        )
+    load_bot_hub_bundle.clear()
+    return cmd_ids
 
 
 def cancel_pending_command(db_id: str, cmd_id: str, requester: str = "대표님(웹앱)") -> bool:

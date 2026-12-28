@@ -607,40 +607,59 @@ def update_waiting_status(
     new_status: str,
     sms_note: str = "",
     app_cfg: dict | None = None,
+    known_sheet_row: int | None = None,
+    known_ticket: dict | None = None,
 ) -> dict | None:
-    """대기ID로 정확한 시트 행을 찾아 상태·시각·문자상태를 갱신합니다."""
+    """
+    대기ID로 정확한 시트 행을 찾아 상태·시각·문자상태를 갱신합니다.
+    - known_sheet_row/known_ticket이 전달되고 해당 행의 대기ID가 일치하면 전체 시트 재다운로드 없이
+      단일 batch_update로 초고속 처리합니다 (웨이팅 보드 호출·입장 버튼 지연 절반 단축).
+    """
     clean_id = str(wait_id or "").split("~")[0].strip()
     if not db_id or not clean_id:
         return None
     now_hms = kst_now().strftime("%H:%M:%S")
-    ss, raw_vals = _fetch_waiting_rows_fast(db_id)
-    ws = _ensure_waiting_ws(ss)
 
-    target_row_num = None
-    target_row = None
-    for idx, row in enumerate(raw_vals[1:], start=2):
-        rid = str(row[0]).strip() if len(row) > 0 else ""
-        if rid == clean_id:
-            target_row_num = idx
-            padded = list(row[: len(WAITING_HEADERS)]) + [""] * max(0, len(WAITING_HEADERS) - len(row))
-            target_row = {col: str(padded[i]).strip() for i, col in enumerate(WAITING_HEADERS)}
-            break
+    target_row_num: int | None = None
+    target_row: dict | None = None
+    ss = get_cached_spreadsheet(db_id)
+
+    if known_sheet_row and int(known_sheet_row) >= 2 and isinstance(known_ticket, dict):
+        kr = int(known_sheet_row)
+        try:
+            id_chk = ss.values_get(f"'{TAB_WAITING}'!A{kr}").get("values", [])
+            cur_cell_id = str(id_chk[0][0]).strip() if (id_chk and id_chk[0]) else ""
+            if cur_cell_id == clean_id:
+                target_row_num = kr
+                target_row = {col: str(known_ticket.get(col, "")).strip() for col in WAITING_HEADERS}
+        except Exception:
+            target_row_num = None
+
+    if target_row_num is None or target_row is None:
+        ss, raw_vals = _fetch_waiting_rows_fast(db_id)
+        for idx, row in enumerate(raw_vals[1:], start=2):
+            rid = str(row[0]).strip() if len(row) > 0 else ""
+            if rid == clean_id:
+                target_row_num = idx
+                padded = list(row[: len(WAITING_HEADERS)]) + [""] * max(0, len(WAITING_HEADERS) - len(row))
+                target_row = {col: str(padded[i]).strip() for i, col in enumerate(WAITING_HEADERS)}
+                break
 
     if target_row_num is None or target_row is None:
         return None
 
-    updates = [{"range": f"I{target_row_num}", "values": [[new_status]]}]
+    updates = [{"range": f"'{TAB_WAITING}'!I{target_row_num}", "values": [[new_status]]}]
     if new_status == STATUS_CALLED:
-        updates.append({"range": f"J{target_row_num}", "values": [[now_hms]]})
+        updates.append({"range": f"'{TAB_WAITING}'!J{target_row_num}", "values": [[now_hms]]})
         target_row["호출시각"] = now_hms
     elif new_status in (STATUS_SEATED, STATUS_NOSHOW, STATUS_CANCELLED):
-        updates.append({"range": f"K{target_row_num}", "values": [[now_hms]]})
+        updates.append({"range": f"'{TAB_WAITING}'!K{target_row_num}", "values": [[now_hms]]})
         target_row["완료시각"] = now_hms
     if sms_note:
-        updates.append({"range": f"M{target_row_num}", "values": [[sms_note]]})
+        updates.append({"range": f"'{TAB_WAITING}'!M{target_row_num}", "values": [[sms_note]]})
         target_row["문자상태"] = sms_note
 
-    ws.batch_update(updates, value_input_option="RAW")
+    ss.values_batch_update({"valueInputOption": "RAW", "data": updates})
     target_row["상태"] = new_status
     load_waiting_today.clear()
     if app_cfg and str(app_cfg.get("waiting_public_mirror_id", "") or "").strip():
@@ -765,7 +784,8 @@ def enqueue_waiting_sms(
             command_type="SEND_WAITING_SMS",
             params=json.dumps(payload, ensure_ascii=False),
             requester=f"웨이팅({event_type})",
-            write_log=True,
+            write_log=False,
+            skip_dedup=True,
         )
         return True, cmd_id
     except Exception as e:

@@ -385,6 +385,7 @@ def build_kakao_schedule_text(store_title: str, monday: datetime.date, df_confir
     return "\n".join(lines)
 
 
+@st.cache_resource
 def _load_pil_fonts():
     reg_candidates = [
         "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
@@ -420,23 +421,19 @@ def _load_pil_fonts():
     }
 
 
-def generate_schedule_png(store_title: str, monday: datetime.date, df_confirmed: pd.DataFrame) -> bytes:
-    """모바일/카톡 단톡방 공유에 최적화된 고해상도 주간 시간표 PNG 이미지를 생성합니다."""
+@st.cache_data(ttl=300, max_entries=32, show_spinner=False)
+def _generate_schedule_png_cached(
+    store_title: str,
+    monday_iso: str,
+    rows_tuple: tuple[tuple[str, tuple[str, ...]], ...],
+    counts_tuple: tuple[int, ...],
+) -> bytes:
+    monday = datetime.date.fromisoformat(monday_iso)
     fonts = _load_pil_fonts()
     dates = get_week_dates(monday)
     sun = dates[-1]
-    summary = summarize_daily_staff(df_confirmed)
-
-    # 유효한 행만 추출
-    rows_data = []
-    if df_confirmed is not None and not df_confirmed.empty:
-        for _, r in df_confirmed.iterrows():
-            nm = _clean_text_cell(r.get("이름", ""))
-            if not nm:
-                continue
-            vals = [normalize_time_cell(r.get(d, "")) for d in DAY_NAMES]
-            if any(vals):
-                rows_data.append((nm, vals))
+    rows_data = [(nm, list(vals)) for nm, vals in rows_tuple]
+    counts_by_day = {DAY_NAMES[i]: counts_tuple[i] for i in range(len(DAY_NAMES))}
 
     width = 1240
     margin = 36
@@ -560,7 +557,7 @@ def generate_schedule_png(store_title: str, monday: datetime.date, df_confirmed:
     for i, d in enumerate(DAY_NAMES):
         x0 = table_left + name_col_w + i * day_col_w
         cx = x0 + day_col_w / 2
-        cnt = summary[d]["count"]
+        cnt = counts_by_day[d]
         cnt_color = (5, 150, 105) if cnt >= 2 else ((220, 38, 38) if cnt == 0 else (217, 119, 6))
         _draw_centered(cx, fcy, f"{cnt}명", fonts["foot"], cnt_color)
 
@@ -581,3 +578,24 @@ def generate_schedule_png(store_title: str, monday: datetime.date, df_confirmed:
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
+
+
+def generate_schedule_png(store_title: str, monday: datetime.date, df_confirmed: pd.DataFrame) -> bytes:
+    """모바일/카톡 단톡방 공유에 최적화된 고해상도 주간 시간표 PNG 이미지를 생성합니다 (동일 데이터 재렌더링 캐시)."""
+    summary = summarize_daily_staff(df_confirmed)
+    rows_list: list[tuple[str, tuple[str, ...]]] = []
+    if df_confirmed is not None and not df_confirmed.empty:
+        for _, r in df_confirmed.iterrows():
+            nm = _clean_text_cell(r.get("이름", ""))
+            if not nm:
+                continue
+            vals = tuple(normalize_time_cell(r.get(d, "")) for d in DAY_NAMES)
+            if any(vals):
+                rows_list.append((nm, vals))
+    counts_tuple = tuple(int(summary[d]["count"]) for d in DAY_NAMES)
+    return _generate_schedule_png_cached(
+        str(store_title),
+        monday.isoformat(),
+        tuple(rows_list),
+        counts_tuple,
+    )

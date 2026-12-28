@@ -798,9 +798,31 @@ def _pay_last_good_map() -> dict[str, pd.DataFrame]:
     return {}
 
 
+def _prepare_payment_log_df(raw_df: pd.DataFrame) -> pd.DataFrame:
+    if raw_df is None or raw_df.empty or "수신일시" not in raw_df.columns:
+        return pd.DataFrame()
+    tmp = raw_df.copy()
+    raw_dt_str = tmp["수신일시"].astype(str).str.strip()
+    dt_parsed = pd.to_datetime(raw_dt_str, format="mixed", errors="coerce")
+    fallback_parsed = pd.to_datetime(raw_dt_str.str[:10], format="mixed", errors="coerce")
+    tmp["_dt_sort"] = dt_parsed.fillna(fallback_parsed)
+    tmp["_pay_day_ts"] = tmp["_dt_sort"].dt.floor("D")
+
+    def _to_amt_int(v) -> int:
+        digits = re.sub(r"[^\d-]", "", str(v))
+        try:
+            return int(digits) if digits and digits != "-" else 0
+        except ValueError:
+            return 0
+
+    tmp["_amt_int"] = tmp["금액"].apply(_to_amt_int) if "금액" in tmp.columns else 0
+    sort_cols = ["_dt_sort", "_sheet_row"] if "_sheet_row" in tmp.columns else ["_dt_sort"]
+    return tmp.sort_values(sort_cols, ascending=[False] * len(sort_cols), na_position="last").reset_index(drop=True)
+
+
 @st.cache_data(ttl=20, show_spinner=False)
 def load_payment_log_only(db_key: str) -> pd.DataFrame:
-    """'입금확인로그' 단일 탭만 단 1회 Read 요청(20초 캐시)으로 경량 조회합니다."""
+    """'입금확인로그' 단일 탭을 단 1회 Read 요청 + 날짜/금액 전처리까지 포함해 20초 캐시합니다."""
     snap_map = _pay_last_good_map()
     ss = get_cached_spreadsheet(db_key)
     try:
@@ -823,31 +845,9 @@ def load_payment_log_only(db_key: str) -> pd.DataFrame:
         if any(row_d.values()):
             row_d["_sheet_row"] = idx
             out.append(row_d)
-    df_out = pd.DataFrame(out)
+    df_out = _prepare_payment_log_df(pd.DataFrame(out))
     snap_map[db_key] = df_out
     return df_out
-
-
-def _prepare_payment_log_df(raw_df: pd.DataFrame) -> pd.DataFrame:
-    if raw_df is None or raw_df.empty or "수신일시" not in raw_df.columns:
-        return pd.DataFrame()
-    tmp = raw_df.copy()
-    raw_dt_str = tmp["수신일시"].astype(str).str.strip()
-    dt_parsed = pd.to_datetime(raw_dt_str, format="mixed", errors="coerce")
-    fallback_parsed = pd.to_datetime(raw_dt_str.str[:10], format="mixed", errors="coerce")
-    tmp["_dt_sort"] = dt_parsed.fillna(fallback_parsed)
-    tmp["_pay_day_ts"] = tmp["_dt_sort"].dt.floor("D")
-
-    def _to_amt_int(v) -> int:
-        digits = re.sub(r"[^\d-]", "", str(v))
-        try:
-            return int(digits) if digits and digits != "-" else 0
-        except ValueError:
-            return 0
-
-    tmp["_amt_int"] = tmp["금액"].apply(_to_amt_int) if "금액" in tmp.columns else 0
-    sort_cols = ["_dt_sort", "_sheet_row"] if "_sheet_row" in tmp.columns else ["_dt_sort"]
-    return tmp.sort_values(sort_cols, ascending=[False] * len(sort_cols), na_position="last").reset_index(drop=True)
 
 
 def _fmt_pay_gubun(g) -> str:
@@ -1037,13 +1037,11 @@ def render_inline_payment_board():
     now_hm_s = now_kst.strftime("%H:%M:%S")
 
     try:
-        raw_df = load_payment_log_only(db_id)
+        live_all_pay_df = load_payment_log_only(db_id)
     except Exception as e:
         with st.container(border=True):
             st.warning(f"실시간 입금·지역화폐 시트 연결 재시도 중... ({e})")
         return
-
-    live_all_pay_df = _prepare_payment_log_df(raw_df)
 
     # 오늘 신규 결제 유입 시 알림음 & 토스트 알림
     tdy_only_df = (
@@ -1401,6 +1399,8 @@ def render_live_waiting_board():
                         """
                     )
 
+                row_sr = int(row.get("_sheet_row", 0) or 0)
+                row_dict = row.to_dict()
                 if not is_called:
                     with c_b1:
                         if st.button("📢 호출알림", type="primary", width="stretch", key=f"w_call_{wid}"):
@@ -1410,6 +1410,8 @@ def render_live_waiting_board():
                                 STATUS_CALLED,
                                 sms_note="입장호출 발송 요청" if waiting_sms_enabled else "호출됨",
                                 app_cfg=app_cfg,
+                                known_sheet_row=row_sr,
+                                known_ticket=row_dict,
                             )
                             if t_row and waiting_sms_enabled:
                                 enqueue_waiting_sms(
@@ -1425,23 +1427,26 @@ def render_live_waiting_board():
                             st.rerun()
                     with c_b2:
                         if st.button("✅ 바로입장", width="stretch", key=f"w_seat_direct_{wid}"):
-                            update_waiting_status(db_id, wid, STATUS_SEATED, app_cfg=app_cfg)
+                            update_waiting_status(db_id, wid, STATUS_SEATED, app_cfg=app_cfg, known_sheet_row=row_sr, known_ticket=row_dict)
                             st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 완료 처리했습니다."
                             st.rerun()
                     with c_b3:
                         if st.button("취소", width="stretch", key=f"w_cancel_{wid}"):
-                            update_waiting_status(db_id, wid, STATUS_CANCELLED, app_cfg=app_cfg)
+                            update_waiting_status(db_id, wid, STATUS_CANCELLED, app_cfg=app_cfg, known_sheet_row=row_sr, known_ticket=row_dict)
                             st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 대기를 취소했습니다."
                             st.rerun()
                 else:
                     with c_b1:
                         if st.button("✅ 입장완료", type="primary", width="stretch", key=f"w_seat_{wid}"):
-                            update_waiting_status(db_id, wid, STATUS_SEATED, app_cfg=app_cfg)
+                            update_waiting_status(db_id, wid, STATUS_SEATED, app_cfg=app_cfg, known_sheet_row=row_sr, known_ticket=row_dict)
                             st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 완료!"
                             st.rerun()
                     with c_b2:
                         if st.button("📢 재호출", width="stretch", key=f"w_recall_{wid}"):
-                            t_row = update_waiting_status(db_id, wid, STATUS_CALLED, sms_note="재호출 발송 요청", app_cfg=app_cfg)
+                            t_row = update_waiting_status(
+                                db_id, wid, STATUS_CALLED, sms_note="재호출 발송 요청", app_cfg=app_cfg,
+                                known_sheet_row=row_sr, known_ticket=row_dict,
+                            )
                             if t_row and waiting_sms_enabled:
                                 enqueue_waiting_sms(
                                     db_id=db_id,
@@ -1456,7 +1461,7 @@ def render_live_waiting_board():
                             st.rerun()
                     with c_b3:
                         if st.button("노쇼", width="stretch", key=f"w_noshow_{wid}"):
-                            update_waiting_status(db_id, wid, STATUS_NOSHOW, app_cfg=app_cfg)
+                            update_waiting_status(db_id, wid, STATUS_NOSHOW, app_cfg=app_cfg, known_sheet_row=row_sr, known_ticket=row_dict)
                             st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 노쇼 처리했습니다."
                             st.rerun()
 

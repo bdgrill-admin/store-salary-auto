@@ -333,24 +333,39 @@ def _upload_bytes_to_drive(
     raise RuntimeError(f"구글 드라이브 업로드 실패: {err_txt}")
 
 
-def _ensure_staff_docs_worksheet(ss):
+@st.cache_resource
+def _staff_docs_ws_cache() -> dict:
+    """db_id별 검증된 '직원서류' 워크시트와 헤더를 캐시해 매 요청마다 row_values(1) 호출을 생략합니다."""
+    return {}
+
+
+def _ensure_staff_docs_worksheet(ss) -> tuple[object, list[str]]:
+    db_key = str(getattr(ss, "id", "") or "")
+    ws_cache = _staff_docs_ws_cache()
+    if db_key and db_key in ws_cache:
+        return ws_cache[db_key]
+
     try:
         ws = ss.worksheet(STAFF_DOCS_TAB)
         hdr = [str(c).strip() for c in ws.row_values(1)]
         if not hdr:
-            ws.update(range_name="A1", values=[STAFF_DOCS_HEADERS], value_input_option="RAW")
+            hdr = list(STAFF_DOCS_HEADERS)
+            ws.update(range_name="A1", values=[hdr], value_input_option="RAW")
         elif len(hdr) < len(STAFF_DOCS_HEADERS):
             missing = [c for c in STAFF_DOCS_HEADERS if c not in hdr]
             if missing:
-                new_hdr = hdr + missing
-                if ws.col_count < len(new_hdr):
-                    ws.add_cols(len(new_hdr) - ws.col_count)
-                ws.update(range_name="A1", values=[new_hdr], value_input_option="RAW")
-        return ws
+                hdr = hdr + missing
+                if ws.col_count < len(hdr):
+                    ws.add_cols(len(hdr) - ws.col_count)
+                ws.update(range_name="A1", values=[hdr], value_input_option="RAW")
     except gspread.WorksheetNotFound:
         ws = ss.add_worksheet(title=STAFF_DOCS_TAB, rows=500, cols=len(STAFF_DOCS_HEADERS))
-        ws.update(range_name="A1", values=[STAFF_DOCS_HEADERS], value_input_option="RAW")
-        return ws
+        hdr = list(STAFF_DOCS_HEADERS)
+        ws.update(range_name="A1", values=[hdr], value_input_option="RAW")
+
+    if db_key:
+        ws_cache[db_key] = (ws, hdr)
+    return ws, hdr
 
 
 def _sync_health_expiry_to_roster(ss, emp_name: str, expiry_iso: str) -> str:
@@ -474,7 +489,7 @@ def save_and_upload_staff_document(
     )
 
     ss = get_cached_spreadsheet(clean_db)
-    ws = _ensure_staff_docs_worksheet(ss)
+    ws, hdr = _ensure_staff_docs_worksheet(ss)
     doc_id = f"DOC-{now_dt.strftime('%Y%m%d%H%M%S')}-{hashlib.md5((clean_nm + clean_type).encode('utf-8')).hexdigest()[:4].upper()}"
     now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
 
@@ -496,8 +511,7 @@ def save_and_upload_staff_document(
         "제출경로": source_label,
         "메모": str(memo or "").strip(),
     }
-    hdr = [str(c).strip() for c in ws.row_values(1)] or STAFF_DOCS_HEADERS
-    ws.append_row([str(row_dict.get(h, "")) for h in hdr], value_input_option="RAW")
+    ws.append_row([str(row_dict.get(h, "")) for h in (hdr or STAFF_DOCS_HEADERS)], value_input_option="RAW")
 
     bump_db_cache_version(clean_db)
     load_staff_docs_map.clear()
@@ -521,38 +535,113 @@ def save_and_upload_staff_document(
     }
 
 
+def parse_staff_docs_rows(rows: list[list[str]]) -> dict[str, list[dict[str, str]]]:
+    """'직원서류' 시트 원시 행 배열에서 직원별 서류(제출완료 + 카톡요청 이력 모두 포함) 맵을 최신순으로 파싱합니다."""
+    out: dict[str, list[dict[str, str]]] = {}
+    if len(rows) < 2:
+        return out
+    hdr = [str(c).strip() for c in rows[0]]
+    records = []
+    for idx, r in enumerate(rows[1:], start=2):
+        rec = {hdr[i]: (str(r[i]).strip() if i < len(r) else "") for i in range(len(hdr)) if hdr[i]}
+        nm = rec.get("직원명", "").strip()
+        has_file = bool(rec.get("드라이브링크", "").strip())
+        is_req = rec.get("제출경로", "").strip() == "카톡요청"
+        if nm and (has_file or is_req):
+            rec["_row"] = str(idx)
+            records.append(rec)
+    records.sort(key=lambda x: (x.get("제출일시", ""), int(x.get("_row", "0"))), reverse=True)
+    for rec in records:
+        out.setdefault(rec["직원명"], []).append(rec)
+    return out
+
+
+def record_staff_doc_requests_batch(
+    *,
+    db_id: str,
+    entries: list[dict],
+) -> None:
+    """
+    다수 직원에게 서류 제출 링크 카톡을 일괄 발송했을 때 단 1회 append_rows로 '카톡요청' 진행상태를 기록합니다.
+    entries 원소: {"emp_name": str, "doc_types": list[str], "gubun": str, "note": str}
+    """
+    clean_db = str(db_id or MASTER_DB_ID).strip() or MASTER_DB_ID
+    if not entries:
+        return
+    try:
+        ss = get_cached_spreadsheet(clean_db)
+        ws, hdr = _ensure_staff_docs_worksheet(ss)
+        use_hdr = hdr or STAFF_DOCS_HEADERS
+        now_dt = kst_now()
+        now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+        ts_tag = now_dt.strftime("%Y%m%d%H%M%S")
+        rows_to_add = []
+        seq = 0
+        for ent in entries:
+            clean_nm = str(ent.get("emp_name") or "").strip()
+            clean_types = [str(t).strip() for t in (ent.get("doc_types") or []) if str(t).strip()]
+            if not clean_nm or not clean_types:
+                continue
+            gubun_s = str(ent.get("gubun") or "").strip()
+            note_s = str(ent.get("note") or "카톡 링크 발송").strip()
+            for dt in clean_types:
+                seq += 1
+                r_map = {
+                    "서류ID": f"REQ-{ts_tag}-{seq}",
+                    "제출일시": now_iso,
+                    "구분": gubun_s,
+                    "직원명": clean_nm,
+                    "서류종류": dt,
+                    "검진일": "",
+                    "만료일": "",
+                    "드라이브링크": "",
+                    "파일명": "",
+                    "제출경로": "카톡요청",
+                    "메모": note_s,
+                }
+                rows_to_add.append([str(r_map.get(h, "")) for h in use_hdr])
+        if rows_to_add:
+            ws.append_rows(rows_to_add, value_input_option="RAW")
+            bump_db_cache_version(clean_db)
+            load_staff_docs_map.clear()
+    except Exception:
+        pass
+
+
+def record_staff_doc_requests(
+    *,
+    db_id: str,
+    emp_name: str,
+    doc_types: list[str],
+    gubun: str = "",
+    note: str = "카톡 링크 발송",
+) -> None:
+    """직원에게 서류 제출 링크 카톡(문자)을 발송했을 때 '직원서류' 시트에 '카톡요청' 진행상태를 기록합니다."""
+    record_staff_doc_requests_batch(
+        db_id=db_id,
+        entries=[{
+            "emp_name": emp_name,
+            "doc_types": doc_types,
+            "gubun": gubun,
+            "note": note,
+        }],
+    )
+
+
 @st.cache_data(ttl=90, show_spinner=False)
 def load_staff_docs_map(db_id: str, cache_ver: int = 0) -> dict[str, list[dict[str, str]]]:
     """
-    '직원서류' 시트에서 직원별 제출 서류 목록을 최신순으로 묶어 반환합니다.
-    반환 형식: {직원명: [{"서류종류": "보건증", "드라이브링크": "...", "만료일": "...", ...}, ...]}
+    '직원서류' 시트에서 직원별 서류(제출완료 + 요청중 이력) 목록을 최신순으로 묶어 반환합니다.
     """
     _ = cache_ver
     if not db_id:
         return {}
-    out: dict[str, list[dict[str, str]]] = {}
     try:
         ss = get_cached_spreadsheet(db_id)
-        titles = {w.title.strip() for w in ss.worksheets()}
-        if STAFF_DOCS_TAB not in titles:
-            return {}
         rows = ss.values_get(f"'{STAFF_DOCS_TAB}'!A:K").get("values", [])
-        if len(rows) < 2:
-            return {}
-        hdr = [str(c).strip() for c in rows[0]]
-        records = []
-        for idx, r in enumerate(rows[1:], start=2):
-            rec = {hdr[i]: (str(r[i]).strip() if i < len(r) else "") for i in range(len(hdr)) if hdr[i]}
-            nm = rec.get("직원명", "").strip()
-            if nm and rec.get("드라이브링크", "").strip():
-                rec["_row"] = str(idx)
-                records.append(rec)
-        records.sort(key=lambda x: (x.get("제출일시", ""), int(x.get("_row", "0"))), reverse=True)
-        for rec in records:
-            out.setdefault(rec["직원명"], []).append(rec)
+        return parse_staff_docs_rows(rows)
     except Exception:
-        pass
-    return out
+        return {}
 
 
 def summarize_latest_docs_for_staff(
@@ -560,11 +649,11 @@ def summarize_latest_docs_for_staff(
     emp_name: str,
     actual_name: str = "",
 ) -> dict[str, dict[str, str]]:
-    """해당 직원(예금주명 + 실근무자명 통합)의 서류종류별 최신 제출본 1개씩을 반환합니다."""
+    """해당 직원(예금주명 + 실근무자명 통합)의 실제 업로드된(드라이브링크 보유) 서류종류별 최신본 1개씩을 반환합니다."""
     merged_list: list[dict[str, str]] = []
     for key in {str(emp_name or "").strip(), str(actual_name or "").strip()}:
         if key and key in docs_map:
-            merged_list.extend(docs_map[key])
+            merged_list.extend(x for x in docs_map[key] if str(x.get("드라이브링크", "")).strip())
     merged_list.sort(key=lambda x: x.get("제출일시", ""), reverse=True)
     latest_by_type: dict[str, dict[str, str]] = {}
     for item in merged_list:
@@ -572,6 +661,121 @@ def summarize_latest_docs_for_staff(
         if dtype and dtype not in latest_by_type:
             latest_by_type[dtype] = item
     return latest_by_type
+
+
+def summarize_doc_progress_for_staff(
+    docs_map: dict[str, list[dict[str, str]]],
+    emp_name: str,
+    actual_name: str = "",
+    health_expiry: str = "",
+) -> dict:
+    """
+    직원별 서류 진행상태(미요청/미제출 ➔ 📤 요청중 ➔ ✅ 제출완료)를 서류종류별로 집계해
+    1) 명부 테이블용 알약 배지 리스트(roster_pills)와
+    2) 직원 상세 팝업용 상태 카드 목록(items)을 반환합니다.
+    """
+    short_lbl = {
+        "보건증": "보건증",
+        "통장사본": "통장",
+        "신분증사본": "신분증",
+        "가족관계증명서": "가족",
+        "기타서류": "기타",
+    }
+    all_events: list[dict[str, str]] = []
+    for key in {str(emp_name or "").strip(), str(actual_name or "").strip()}:
+        if key and key in docs_map:
+            all_events.extend(docs_map[key])
+    all_events.sort(key=lambda x: x.get("제출일시", ""), reverse=True)
+
+    latest_upload: dict[str, dict[str, str]] = {}
+    latest_req: dict[str, dict[str, str]] = {}
+    for ev in all_events:
+        dt = str(ev.get("서류종류", "")).strip()
+        if not dt:
+            continue
+        if str(ev.get("드라이브링크", "")).strip():
+            if dt not in latest_upload:
+                latest_upload[dt] = ev
+        elif str(ev.get("제출경로", "")).strip() == "카톡요청":
+            if dt not in latest_req:
+                latest_req[dt] = ev
+
+    base_types = ["보건증", "통장사본", "신분증사본"]
+    for extra_t in ("가족관계증명서", "기타서류"):
+        if extra_t in latest_upload or extra_t in latest_req:
+            base_types.append(extra_t)
+
+    items = []
+    roster_pills = []
+    clean_hexp = str(health_expiry or "").strip()[:10]
+
+    for dt in base_types:
+        up = latest_upload.get(dt)
+        rq = latest_req.get(dt)
+        up_ts = up.get("제출일시", "") if up else ""
+        rq_ts = rq.get("제출일시", "") if rq else ""
+        s_lbl = short_lbl.get(dt, dt)
+
+        # 업로드 후 재요청(예: 1년 뒤 보건증 갱신 카톡 재발송)된 경우 '갱신요청중'도 표시
+        if rq and (not up or rq_ts > up_ts):
+            md_hm = rq_ts[5:16] if len(rq_ts) >= 16 else rq_ts
+            items.append({
+                "doc_type": dt,
+                "short": s_lbl,
+                "state": "requested",
+                "badge": f"📤 요청중 ({rq_ts[5:10] if len(rq_ts) >= 10 else '발송됨'})",
+                "detail": f"{md_hm} 카톡 제출링크 발송됨 · 직원 업로드 대기 중",
+                "drive_url": up.get("드라이브링크", "") if up else "",
+            })
+            roster_pills.append({
+                "label": f"📤{s_lbl}요청",
+                "state": "req",
+                "title": f"{dt}: {md_hm} 카톡 요청됨 (제출 대기 중)",
+            })
+        elif up:
+            md_d = up_ts[:10]
+            exp_note = f" · 만료 {up['만료일']}" if (dt == "보건증" and up.get("만료일")) else ""
+            items.append({
+                "doc_type": dt,
+                "short": s_lbl,
+                "state": "done",
+                "badge": f"✅ 제출완료 ({md_d})",
+                "detail": f"{up_ts[:16]} 온라인 접수{exp_note}",
+                "drive_url": up.get("드라이브링크", ""),
+            })
+            roster_pills.append({
+                "label": f"✓{s_lbl}",
+                "state": "done",
+                "title": f"{dt}: {md_d} 제출 완료 (드라이브 보관됨)",
+            })
+        elif dt == "보건증" and clean_hexp:
+            items.append({
+                "doc_type": dt,
+                "short": s_lbl,
+                "state": "date_only",
+                "badge": f"✓ 만료일 등록 ({clean_hexp})",
+                "detail": "명부에 만료일은 등록됨 (사본 파일은 미첨부)",
+                "drive_url": "",
+            })
+        else:
+            items.append({
+                "doc_type": dt,
+                "short": s_lbl,
+                "state": "missing",
+                "badge": "⚪ 미요청 · 미제출",
+                "detail": "아직 온라인 요청 및 제출 내역이 없습니다",
+                "drive_url": "",
+            })
+
+    done_cnt = sum(1 for x in items if x["state"] in ("done", "date_only"))
+    req_cnt = sum(1 for x in items if x["state"] == "requested")
+    return {
+        "items": items,
+        "roster_pills": roster_pills,
+        "done_cnt": done_cnt,
+        "req_cnt": req_cnt,
+        "total_cnt": len(items),
+    }
 
 
 def validate_korean_rrn(raw_rrn: str) -> tuple[bool, str]:

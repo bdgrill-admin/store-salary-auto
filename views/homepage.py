@@ -11,6 +11,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from store_registry import (
+    bump_db_cache_version,
     load_all_stores,
     load_store_settings,
     save_store_settings,
@@ -55,12 +56,22 @@ apply_base_theme(max_width=1360)
 # =========================================================================
 # 1. 상단 헤더 & 관리자 인증
 # =========================================================================
+def _clear_homepage_caches(target_db_id: str) -> None:
+    load_homepage_menu.clear()
+    load_store_settings.clear()
+    bump_db_cache_version(target_db_id, clear_settings=True)
+
+
 selected_store = render_page_header(
     "홈페이지 · 차림표 관리",
     list(STORES.keys()),
     store_key="hp_store_sel",
     refresh_key="hp_refresh_btn",
     header_key="page_top_hdr_hp",
+    on_refresh=lambda: (
+        load_homepage_menu.clear(),
+        load_store_settings.clear(),
+    ),
 )
 
 store_cfg = STORES[selected_store]
@@ -104,12 +115,15 @@ if photo_slugs_key not in st.session_state:
 
 available_slugs: set[str] = set(st.session_state[photo_slugs_key]) | set(st.session_state[photo_cache_key].keys())
 
-tab_edit, tab_photos, tab_sync, tab_deploy = st.tabs([
-    "1. 차림표 · 매장정보 편집",
-    f"2. 메뉴 사진 일괄 관리 ({len(available_slugs)}장)",
-    "3. 7대 플랫폼 일괄 동기화 · 메뉴판 JPG",
-    "4. 홈페이지 미리보기 · 배포 설정",
-])
+tab_edit, tab_photos, tab_sync, tab_deploy = st.tabs(
+    [
+        "1. 차림표 · 매장정보 편집",
+        f"2. 메뉴 사진 일괄 관리 ({len(available_slugs)}장)",
+        "3. 7대 플랫폼 일괄 동기화 · 메뉴판 JPG",
+        "4. 홈페이지 미리보기 · 배포 설정",
+    ],
+    on_change="rerun",
+)
 
 with tab_edit:
     render_section_banner(
@@ -130,13 +144,13 @@ with tab_edit:
                 elif "특수모듬" in nm:
                     updated_df.at[idx, "설명"] = def_map.get("특수모듬세트(가브리+갈매기+늑간살)", r["설명"])
             save_homepage_menu(store_cfg["db_id"], updated_df)
-            st.cache_data.clear()
+            _clear_homepage_caches(store_cfg["db_id"])
             st.success("구글 시트('홈페이지_메뉴')에 최신 추천 한 줄 설명이 반영되었습니다!")
             st.rerun()
     with b_sync2:
         if st.button("📋 네이버 표준 14개 차림표로 구글 시트 일괄 맞추기", use_container_width=True, key="hp_reset_std_menu"):
             save_homepage_menu(store_cfg["db_id"], get_default_menu_df())
-            st.cache_data.clear()
+            _clear_homepage_caches(store_cfg["db_id"])
             st.success("구글 시트('홈페이지_메뉴')가 네이버 표준 14개 차림표로 일괄 동기화되었습니다!")
             st.rerun()
 
@@ -216,7 +230,7 @@ with tab_edit:
                     "store_phone": in_phone.strip(),
                 })
                 save_store_settings(store_cfg["db_id"], new_cfg)
-            st.cache_data.clear()
+            _clear_homepage_caches(store_cfg["db_id"])
             st.success("구글 시트에 저장 완료! 홈페이지에 반영하려면 오른쪽 [일괄 배포] 버튼을 누르세요.")
 
     with b2:
@@ -247,7 +261,7 @@ with tab_edit:
                         "docs/sitemap.xml": gen["sitemap.xml"],
                     },
                 )
-            st.cache_data.clear()
+            _clear_homepage_caches(store_cfg["db_id"])
             if ok:
                 st.success(f"✅ {msg}")
                 st.markdown(
@@ -260,7 +274,7 @@ with tab_edit:
                 st.info("4번 탭 [홈페이지 미리보기 · 배포 설정]에서 GitHub 토큰을 한 번만 등록하면 앞으로 버튼 한 번으로 자동 배포됩니다.")
 
 
-with tab_photos:
+def _render_hp_photos_tab():
     menu_names_all = [str(x).strip() for x in ed_menu["메뉴명"].tolist() if str(x).strip()]
 
     render_section_banner(
@@ -429,7 +443,7 @@ with tab_photos:
                         st.caption(f"미등록 · 파일명 `{nm.split('(')[0].strip()}.jpg`")
 
 
-with tab_sync:
+def _render_hp_sync_tab():
     sync_texts = build_platform_sync_texts(ed_menu, info_payload)
 
     render_section_banner(
@@ -523,7 +537,7 @@ with tab_sync:
         st.code(sync_texts["desc_400"], language=None)
 
 
-with tab_deploy:
+def _render_hp_deploy_tab():
     render_section_banner(
         "1. GitHub Pages 원클릭 배포 설정 (최초 1회)",
         badge="연결됨" if saved_token else "토큰 미등록",
@@ -552,7 +566,7 @@ with tab_deploy:
                 "hp_github_token": in_token.strip(),
             })
             save_store_settings(store_cfg["db_id"], new_cfg)
-            st.cache_data.clear()
+            _clear_homepage_caches(store_cfg["db_id"])
             st.success("GitHub 배포 설정이 저장되었습니다. 이제 1·2번 탭에서 원클릭 배포를 사용하실 수 있습니다!")
             st.rerun()
 
@@ -595,3 +609,14 @@ with tab_deploy:
     )
     with st.expander("차림표 미리보기 (HTML 렌더링)", expanded=False):
         components.html(gen_preview["index.html"], height=760, scrolling=True)
+
+
+if tab_photos.open:
+    with tab_photos:
+        _render_hp_photos_tab()
+if tab_sync.open:
+    with tab_sync:
+        _render_hp_sync_tab()
+if tab_deploy.open:
+    with tab_deploy:
+        _render_hp_deploy_tab()

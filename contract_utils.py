@@ -13,6 +13,7 @@ import base64
 import datetime
 import requests
 import gspread
+import streamlit as st
 from google.oauth2.service_account import Credentials
 from PIL import Image
 
@@ -27,6 +28,7 @@ from store_registry import (
     get_secret,
     get_default_store_settings,
     get_cached_spreadsheet,
+    load_store_settings,
     bump_db_cache_version,
     kst_now,
     col_index_to_letter,
@@ -94,18 +96,18 @@ def load_runtime_settings(
     db_id: str = None,
     store_name: str = "분당그릴",
 ) -> dict:
-    """해당 지점 구글 시트 '환경설정' 탭과 Secrets를 통합해 최신 설정값을 반환합니다."""
-    cfg = get_default_store_settings(store_name or "분당그릴")
+    """해당 지점 구글 시트 '환경설정' 탭(캐시 활용)과 Secrets를 통합해 최신 설정값을 반환합니다."""
+    _ = secrets_dict
+    sname = store_name or "분당그릴"
     target_db_id = (db_id or DB_SPREADSHEET_ID).strip() or DB_SPREADSHEET_ID
+    if ss is None:
+        return dict(load_store_settings(target_db_id, sname))
+    cfg = get_default_store_settings(sname)
     try:
-        if ss is None:
-            ss = get_cached_spreadsheet(target_db_id)
-        titles = [ws.title.strip() for ws in ss.worksheets()]
-        if "환경설정" in titles:
-            ws = ss.worksheet("환경설정")
-            for r in ws.get_all_values()[1:]:
-                if len(r) >= 2 and r[0].strip() and r[1].strip():
-                    cfg[r[0].strip()] = r[1].strip()
+        rows = ss.values_get("'환경설정'!A:C").get("values", [])
+        for r in rows[1:]:
+            if len(r) >= 2 and r[0].strip() and r[1].strip():
+                cfg[r[0].strip()] = r[1].strip()
     except Exception:
         pass
     return cfg
@@ -161,6 +163,13 @@ def get_contract_by_id(secrets_dict, contract_id: str, db_id: str = None):
         if c.get("계약ID", "").strip() == contract_id.strip():
             return c
     return None
+
+
+@st.cache_data(ttl=45, max_entries=120, show_spinner=False)
+def get_contract_by_id_cached(contract_id: str, db_id: str = "", cache_ver: int = 0):
+    """모바일 서명 화면 위젯 조작 시 매 클릭마다 시트를 재조회하지 않도록 45초 캐시합니다."""
+    _ = cache_ver
+    return get_contract_by_id({}, contract_id, db_id=(db_id or DB_SPREADSHEET_ID))
 
 
 def delete_contract_by_id(secrets_dict, contract_id: str, db_id: str = None) -> bool:

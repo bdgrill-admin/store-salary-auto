@@ -5,9 +5,15 @@
 ================================================================================
 """
 
+import importlib
 from urllib.parse import urlencode
 import pandas as pd
 import streamlit as st
+
+import staff_alimtalk_utils as _sau_sched_mod
+
+if not hasattr(_sau_sched_mod, "enqueue_schedule_request_notify_batch"):
+    _sau_sched_mod = importlib.reload(_sau_sched_mod)
 
 from store_registry import (
     load_all_stores,
@@ -19,7 +25,9 @@ from store_registry import (
 from staff_alimtalk_utils import (
     build_brand_schedule_url,
     enqueue_schedule_confirmed_notify,
+    enqueue_schedule_confirmed_notify_batch,
     enqueue_schedule_request_notify,
+    enqueue_schedule_request_notify_batch,
     is_valid_staff_phone,
     load_staff_phone_map,
     resolve_staff_phone,
@@ -341,7 +349,7 @@ with tab_plan:
         b1, b2 = st.columns(2)
         with b1:
             if st.button("선택 직원에게 신청 링크 발송", type="primary", width="stretch", key=f"dlg_sreq_go_{week_str}"):
-                ok_cnt, fail_list = 0, []
+                batch_targets, fail_list = [], []
                 for idx_e, emp_nm in enumerate(active_part_names):
                     if not chk_map.get(idx_e):
                         continue
@@ -349,21 +357,18 @@ with tab_plan:
                     if not is_valid_staff_phone(t_ph):
                         fail_list.append(f"{emp_nm}(번호미입력)")
                         continue
-                    ok_s, msg_s = enqueue_schedule_request_notify(
-                        db_id=store_cfg["db_id"],
-                        store_name=selected_store,
-                        emp_name=emp_nm,
-                        to_phone=t_ph,
-                        week_label=sel_week_label,
-                        week_str=week_str,
-                        app_cfg=app_cfg,
-                    )
-                    if ok_s:
-                        ok_cnt += 1
-                    else:
-                        fail_list.append(f"{emp_nm}({msg_s})")
+                    batch_targets.append({"emp_name": emp_nm, "to_phone": t_ph})
+                ok_names, batch_fails = enqueue_schedule_request_notify_batch(
+                    db_id=store_cfg["db_id"],
+                    store_name=selected_store,
+                    week_label=sel_week_label,
+                    week_str=week_str,
+                    targets=batch_targets,
+                    app_cfg=app_cfg,
+                )
+                fail_list.extend(batch_fails)
                 tail = f" / 미발송: {', '.join(fail_list)}" if fail_list else ""
-                st.session_state["sched_kakao_banner"] = f"💬 주간 스케줄 신청 안내 {ok_cnt}명 발송 요청 완료!{tail}"
+                st.session_state["sched_kakao_banner"] = f"💬 주간 스케줄 신청 안내 {len(ok_names)}명 일괄 발송 요청 완료!{tail}"
                 st.rerun()
         with b2:
             if st.button("닫기", width="stretch", key=f"dlg_sreq_close_{week_str}"):
@@ -604,7 +609,7 @@ with tab_plan:
                 b1, b2 = st.columns(2)
                 with b1:
                     if st.button("선택 직원 확정 근무표 일괄 발송", type="primary", width="stretch", key=f"dlg_sconf_go_{week_str}"):
-                        ok_cnt, fail_l = 0, []
+                        batch_targets, fail_l = [], []
                         for i_s, ent in enumerate(emp_shift_entries):
                             if not chk_c.get(i_s):
                                 continue
@@ -612,22 +617,22 @@ with tab_plan:
                             if not is_valid_staff_phone(t_ph):
                                 fail_l.append(f"{ent['name']}(번호미입력)")
                                 continue
-                            ok_c, msg_c = enqueue_schedule_confirmed_notify(
-                                db_id=store_cfg["db_id"],
-                                store_name=selected_store,
-                                emp_name=ent["name"],
-                                to_phone=t_ph,
-                                week_label=sel_week_label,
-                                shift_lines=ent["lines"],
-                                shift_count=ent["count"],
-                                app_cfg=app_cfg,
-                            )
-                            if ok_c:
-                                ok_cnt += 1
-                            else:
-                                fail_l.append(f"{ent['name']}({msg_c})")
+                            batch_targets.append({
+                                "emp_name": ent["name"],
+                                "to_phone": t_ph,
+                                "shift_lines": ent["lines"],
+                                "shift_count": ent["count"],
+                            })
+                        ok_names, batch_fails = enqueue_schedule_confirmed_notify_batch(
+                            db_id=store_cfg["db_id"],
+                            store_name=selected_store,
+                            week_label=sel_week_label,
+                            targets=batch_targets,
+                            app_cfg=app_cfg,
+                        )
+                        fail_l.extend(batch_fails)
                         tail = f" / 미발송: {', '.join(fail_l)}" if fail_l else ""
-                        st.session_state["sched_kakao_banner"] = f"💬 개인별 확정 근무표 {ok_cnt}명 발송 요청 완료!{tail}"
+                        st.session_state["sched_kakao_banner"] = f"💬 개인별 확정 근무표 {len(ok_names)}명 일괄 발송 요청 완료!{tail}"
                         st.rerun()
                 with b2:
                     if st.button("닫기", width="stretch", key=f"dlg_sconf_close_{week_str}"):

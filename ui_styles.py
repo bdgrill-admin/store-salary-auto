@@ -835,7 +835,17 @@ def render_page_header(
                 if callable(on_refresh):
                     on_refresh()
                 else:
-                    st.cache_data.clear()
+                    try:
+                        from store_registry import bump_db_cache_version, load_all_stores
+
+                        s_map = load_all_stores(include_inactive=True)
+                        if selected_store in s_map:
+                            bump_db_cache_version(s_map[selected_store]["db_id"], clear_settings=True)
+                        else:
+                            for _inf in s_map.values():
+                                bump_db_cache_version(_inf["db_id"], clear_settings=True)
+                    except Exception:
+                        st.cache_data.clear()
                 st.rerun()
     return selected_store
 

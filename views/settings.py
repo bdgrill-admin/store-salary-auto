@@ -22,6 +22,7 @@ import streamlit as st
 
 from store_registry import (
     DEFAULT_CONTRACT_FOLDER_ID,
+    bump_db_cache_version,
     get_gspread_client,
     load_all_stores,
     load_store_settings,
@@ -68,7 +69,8 @@ def normalize_tg_target(val: str, default: str = "대표") -> str:
 def _save_partial(db_id: str, store_name: str, updates: dict, msg: str) -> None:
     with st.spinner("구글 시트 '환경설정' 탭에 저장 중..."):
         update_store_setting_keys(db_id, updates, store_name=store_name)
-        st.cache_data.clear()
+        bump_db_cache_version(db_id, clear_settings=True)
+        load_all_stores.clear()
     st.session_state["settings_flash"] = msg
     st.rerun()
 

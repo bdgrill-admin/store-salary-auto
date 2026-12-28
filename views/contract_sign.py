@@ -12,17 +12,25 @@
 
 import os
 import datetime
+import importlib
 from urllib.parse import unquote
 import streamlit as st
 from PIL import Image, ImageDraw, ImageFont
+import contract_utils as _cu_mod
+
+if not hasattr(_cu_mod, "get_contract_by_id_cached"):
+    _cu_mod = importlib.reload(_cu_mod)
+
 from store_registry import (
     load_all_stores,
+    get_db_cache_version,
     kst_today,
     MASTER_DB_ID,
     DEFAULT_CONTRACT_FOLDER_ID,
 )
 from contract_utils import (
     get_contract_by_id,
+    get_contract_by_id_cached,
     complete_employee_signature,
     load_runtime_settings,
     extract_birth_and_age_from_rrn,
@@ -188,7 +196,11 @@ if "sign_done_data" in st.session_state and st.session_state["sign_done_data"] i
         )
         st.stop()
 
-contract = get_contract_by_id(st.secrets, cid, db_id=target_db_id)
+contract = get_contract_by_id_cached(
+    cid,
+    db_id=target_db_id,
+    cache_ver=get_db_cache_version(target_db_id),
+)
 if not contract:
     st.error("존재하지 않거나 만료된 계약서 링크입니다. 매니저에게 문의해 주세요.")
     st.stop()

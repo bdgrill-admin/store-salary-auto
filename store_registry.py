@@ -284,12 +284,12 @@ def get_default_store_settings(store_name: str = "분당그릴") -> dict:
         "waiting_public_mirror_id": "",
         # 9-2. 직원 인사·노무 카카오 알림톡(문자 자동대체) 템플릿 설정
         "staff_alimtalk_enabled": "TRUE",
-        "solapi_tpl_staff_contract_req": "",
-        "solapi_tpl_staff_contract_done": "",
-        "solapi_tpl_staff_payslip": "",
-        "solapi_tpl_staff_sched_req": "",
-        "solapi_tpl_staff_sched_conf": "",
-        "solapi_tpl_staff_health": "",
+        "solapi_tpl_staff_contract_req": "KA01TP261228085637456m2sAwESIswd",
+        "solapi_tpl_staff_contract_done": "KA01TP261228085742366C5YykBQQXVC",
+        "solapi_tpl_staff_payslip": "KA01TP261228085805292l0kkuSqibxe",
+        "solapi_tpl_staff_sched_req": "KA01TP261228085856952emtzSNrFrJL",
+        "solapi_tpl_staff_sched_conf": "KA01TP261228085917289sJFKhInI4pS",
+        "solapi_tpl_staff_health": "KA01TP261228085951768L9uFxdAE7YA",
         # 10. 식자재 발주처 · 거래원장 수신처
         "haedamsun_contact": "",
         "haedamsun_phone": "010-3299-9461",

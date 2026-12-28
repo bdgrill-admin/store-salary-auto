@@ -31,7 +31,7 @@ from email import encoders
 
 import staff_alimtalk_utils as _sau_mod
 
-if not hasattr(_sau_mod, "enqueue_docs_request_notify"):
+if not hasattr(_sau_mod, "enqueue_payslip_notify_batch"):
     _sau_mod = importlib.reload(_sau_mod)
 
 from contract_utils import create_new_contract
@@ -51,6 +51,7 @@ from staff_alimtalk_utils import (
     enqueue_contract_request_notify,
     enqueue_docs_request_notify,
     enqueue_payslip_notify,
+    enqueue_payslip_notify_batch,
     is_valid_staff_phone,
     load_staff_phone_map,
     normalize_staff_phone,
@@ -1689,10 +1690,13 @@ high_tax_rate = _safe_num_cfg(app_cfg.get("part_high_tax_rate", "3.3"), 3.3, 0.0
 high_tax_threshold = int(_safe_num_cfg(app_cfg.get("part_high_tax_threshold", "1000000"), 1000000, 0))
 target_labor_pct = _safe_num_cfg(app_cfg.get("target_labor_ratio", "28.0"), 28.0, 1.0, 100.0)
 
-tab_calc, tab_trend = st.tabs([
-    f"{selected_store} 월별 급여정산",
-    f"{selected_store} 매출 · 인건비 경영분석",
-])
+tab_calc, tab_trend = st.tabs(
+    [
+        f"{selected_store} 월별 급여정산",
+        f"{selected_store} 매출 · 인건비 경영분석",
+    ],
+    on_change="rerun",
+)
 
 calc_summary_ctx = {"ready": False}
 
@@ -1707,7 +1711,11 @@ with tab_calc:
         with ctrl_2:
             if st.button("시트 새로고침", width="stretch"):
                 bump_db_cache_version(store_cfg["db_id"], clear_settings=True)
-                st.cache_data.clear()
+                fetch_and_calculate_salary.clear()
+                load_payroll_send_logs.clear()
+                load_gsheet_history.clear()
+                load_gsheet_sales.clear()
+                load_staff_phone_map.clear()
                 for k in list(st.session_state.keys()):
                     if k.startswith((
                         "applied_ins_", "applied_part_", "payroll_ver_",
@@ -2120,7 +2128,6 @@ with tab_calc:
 
             if apply_ins_btn:
                 st.session_state[ins_sync_key] = time.time()
-                time.sleep(0.22)
                 st.session_state[ins_state_key] = recalc_ins.copy()
                 if has_ins_delta:
                     st.session_state[ins_ver_key] += 1
@@ -2372,7 +2379,6 @@ with tab_calc:
 
         if apply_part_btn:
             st.session_state[part_sync_key] = time.time()
-            time.sleep(0.22)
             st.session_state[part_state_key] = recalc_part.copy()
             if has_part_delta:
                 st.session_state[part_ver_key] += 1
@@ -2902,7 +2908,7 @@ with tab_calc:
                     b1, b2 = st.columns(2)
                     with b1:
                         if st.button("선택 직원 명세서 발송", type="primary", width="stretch", key=f"dlg_ps_go_{period_key}"):
-                            ok_names, fail_names = [], []
+                            batch_items, fail_names = [], []
                             for i_idx, (is_pt, rr, nm_v, nv, _) in enumerate(items):
                                 if not chk_d.get(i_idx):
                                     continue
@@ -2911,20 +2917,20 @@ with tab_calc:
                                     fail_names.append(f"{nm_v}(번호미입력)")
                                     continue
                                 fields = _extract_payslip_notify_fields(selected_store, rr, is_pt, start_dt, end_dt)
-                                ok_k, msg_k = enqueue_payslip_notify(
-                                    db_id=store_cfg["db_id"],
-                                    store_name=selected_store,
-                                    emp_name=nm_v,
-                                    to_phone=target_ph,
-                                    app_cfg=app_cfg,
+                                batch_items.append({
+                                    "emp_name": nm_v,
+                                    "to_phone": target_ph,
                                     **fields,
-                                )
-                                if ok_k:
-                                    ok_names.append(nm_v)
-                                else:
-                                    fail_names.append(f"{nm_v}({msg_k})")
+                                })
+                            ok_names, batch_fails = enqueue_payslip_notify_batch(
+                                db_id=store_cfg["db_id"],
+                                store_name=selected_store,
+                                items=batch_items,
+                                app_cfg=app_cfg,
+                            )
+                            fail_names.extend(batch_fails)
                             if ok_names:
-                                st.session_state["payroll_send_done_msg"] = f"💬 모바일 급여명세서 카톡(문자) 발송 요청 완료 ({len(ok_names)}명): {', '.join(ok_names)}"
+                                st.session_state["payroll_send_done_msg"] = f"💬 모바일 급여명세서 카톡(문자) 일괄 발송 요청 완료 ({len(ok_names)}명): {', '.join(ok_names)}"
                             if fail_names:
                                 st.session_state["payroll_send_warn_msg"] = f"⚠️ 일부 명세서 미발송: {', '.join(fail_names)}"
                             st.rerun()
@@ -2967,6 +2973,8 @@ with tab_calc:
                     staff_sent_logs = []
                     if send_to_staff:
                         staff_pmap = load_staff_phone_map(store_cfg["db_id"])
+                        kakao_batch_items = []
+                        per_emp_channels: list[tuple[str, list[str], bool]] = []
                         for is_part, df_target in [(False, df_ins_edited), (True, df_part_edited)]:
                             if df_target.empty:
                                 continue
@@ -2983,18 +2991,16 @@ with tab_calc:
 
                                 fields = _extract_payslip_notify_fields(selected_store, r, is_part, start_dt, end_dt)
                                 slip_text = fields["full_slip_text"]
-                                channels = []
+                                channels: list[str] = []
+                                queued_kakao = False
 
                                 if emp_phone:
-                                    ok_k, _ = enqueue_payslip_notify(
-                                        db_id=store_cfg["db_id"],
-                                        store_name=selected_store,
-                                        emp_name=emp_name,
-                                        to_phone=emp_phone,
-                                        app_cfg=app_cfg,
+                                    kakao_batch_items.append({
+                                        "emp_name": emp_name,
+                                        "to_phone": emp_phone,
                                         **fields,
-                                    )
-                                    channels.append("카톡·문자" if ok_k else "카톡·문자실패")
+                                    })
+                                    queued_kakao = True
 
                                 if emp_email:
                                     try:
@@ -3012,8 +3018,25 @@ with tab_calc:
                                     ok = send_telegram_to_chat(bot_token, emp_tg, slip_text)
                                     channels.append("텔레그램" if ok else "텔레그램실패")
 
-                                if channels:
-                                    staff_sent_logs.append(f"{emp_name}({', '.join(channels)})")
+                                per_emp_channels.append((emp_name, channels, queued_kakao))
+
+                        kakao_ok_set: set[str] = set()
+                        if kakao_batch_items:
+                            k_ok_list, _ = enqueue_payslip_notify_batch(
+                                db_id=store_cfg["db_id"],
+                                store_name=selected_store,
+                                items=kakao_batch_items,
+                                app_cfg=app_cfg,
+                            )
+                            kakao_ok_set = set(k_ok_list)
+
+                        for emp_name, ch_list, had_kakao in per_emp_channels:
+                            merged_ch = []
+                            if had_kakao:
+                                merged_ch.append("카톡·문자" if emp_name in kakao_ok_set else "카톡·문자실패")
+                            merged_ch.extend(ch_list)
+                            if merged_ch:
+                                staff_sent_logs.append(f"{emp_name}({', '.join(merged_ch)})")
 
                     has_staff_fail = any("실패" in s for s in staff_sent_logs)
                     if mail_fail_list and not mail_ok_list:
@@ -3053,7 +3076,11 @@ with tab_calc:
                     except Exception:
                         pass
 
-                    st.cache_data.clear()
+                    bump_db_cache_version(store_cfg["db_id"])
+                    fetch_and_calculate_salary.clear()
+                    load_payroll_send_logs.clear()
+                    load_gsheet_history.clear()
+                    load_gsheet_sales.clear()
 
                     if mail_ok_list:
                         recipients_ok_str = ", ".join(mail_ok_list)
@@ -3183,7 +3210,8 @@ with tab_calc:
     except Exception as e:
         st.error(f"오류가 발생했습니다: {e}")
 
-with tab_trend:
+
+def _render_payroll_trend_tab():
     df_monthly, df_staff = load_gsheet_history(store_cfg["hist_id"], store_cfg["sales_id"])
     df_sales_all = load_gsheet_sales(store_cfg["sales_id"])
 
@@ -3680,3 +3708,8 @@ with tab_trend:
                         "누적원천세": st.column_config.NumberColumn("누적 공제세액", format="%,d"),
                     },
                 )
+
+
+if tab_trend.open:
+    with tab_trend:
+        _render_payroll_trend_tab()
