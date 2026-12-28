@@ -895,7 +895,7 @@ with st.container(border=True):
     with st.form("pub_waiting_form", border=False):
         in_phone = st.text_input(
             "휴대폰 번호 (카카오 알림톡 · 문자 호출)",
-            placeholder="010-1234-5678 또는 뒷 8자리",
+            placeholder="숫자만 입력 (01012345678 또는 뒷 8자리)",
             max_chars=20,
         )
         in_baby = st.checkbox("아기의자가 필요합니다", value=False)

@@ -16,7 +16,7 @@ from store_registry import (
     save_store_settings,
     get_secret,
 )
-from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
+from ui_styles import apply_base_theme, format_kr_phone, render_section_banner, render_page_header, render_auth_gate
 import homepage_utils
 
 _REQUIRED_ATTRS = (
@@ -179,6 +179,7 @@ with tab_edit:
         in_phone = c5.text_input(
             "전화번호",
             value=app_cfg.get("store_phone", "031-713-0342"),
+            placeholder="숫자만 입력 (예: 0317130342)",
             key="hp_in_phone",
         )
         in_notice = st.text_input(
@@ -192,7 +193,7 @@ with tab_edit:
         "site_url": site_url_def,
         "store_name": app_cfg.get("store_title", selected_store),
         "address": in_addr,
-        "phone": in_phone,
+        "phone": format_kr_phone(in_phone),
         "weekday_hours": in_wk,
         "weekend_hours": in_wknd,
         "break_time": in_bt,

@@ -776,7 +776,8 @@ def _sync_employee_sheet(ss, merged: dict, emp_inputs: dict):
     pay_val = int(float(str(merged.get("금액", "0")).replace(",", "") or 0))
     rrn = _format_rrn_clean(emp_inputs.get("주민번호", "") or merged.get("주민번호", ""))
     bank = emp_inputs.get("은행명", "") or merged.get("은행명", "")
-    acct = emp_inputs.get("계좌번호", "") or merged.get("계좌번호", "")
+    raw_acct_val = str(emp_inputs.get("계좌번호", "") or merged.get("계좌번호", "")).strip()
+    acct = re.sub(r"\D", "", raw_acct_val) or raw_acct_val
     email = emp_inputs.get("이메일", "") or merged.get("이메일", "")
     raw_phone = emp_inputs.get("연락처", "") or merged.get("연락처", "")
     ph_digits = re.sub(r"\D", "", str(raw_phone or ""))

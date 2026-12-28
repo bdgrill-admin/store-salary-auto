@@ -9,8 +9,325 @@
 ================================================================================
 """
 
+import re
 import textwrap
 import streamlit as st
+
+
+# ==============================================================================
+# 전 페이지 공용 숫자 전용 입력 자동 포맷터 (백엔드 보정 + 프론트 실시간 타이핑 변환)
+# ==============================================================================
+def format_kr_phone(raw: str) -> str:
+    """
+    숫자만 입력해도 휴대폰(010), 지역번호(02·031 등), 대표번호(1544 등), 안심번호(050x),
+    뒷 8자리 축약입력(49339079 -> 010-4933-9079)을 표준 하이픈(-) 형식으로 변환합니다.
+    """
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    d = re.sub(r"\D", "", s)
+    if not d:
+        return ""
+    if d.startswith("02"):
+        d = d[:10]
+        if len(d) <= 2:
+            return d
+        if len(d) <= 5:
+            return f"{d[:2]}-{d[2:]}"
+        if len(d) <= 9:
+            return f"{d[:2]}-{d[2:5]}-{d[5:]}"
+        return f"{d[:2]}-{d[2:6]}-{d[6:10]}"
+    if re.match(r"^1[568]\d{2}", d) and len(d) <= 8:
+        return d if len(d) <= 4 else f"{d[:4]}-{d[4:8]}"
+    if d.startswith("050"):
+        d = d[:12]
+        if len(d) <= 4:
+            return d
+        if len(d) <= 8:
+            return f"{d[:4]}-{d[4:]}"
+        return f"{d[:4]}-{d[4:8]}-{d[8:12]}"
+    if len(d) == 8 and not d.startswith("0"):
+        return f"010-{d[:4]}-{d[4:]}"
+    if d.startswith("010"):
+        d = d[:11]
+        if len(d) <= 3:
+            return d
+        if len(d) <= 7:
+            return f"{d[:3]}-{d[3:]}"
+        return f"{d[:3]}-{d[3:7]}-{d[7:11]}"
+    if d.startswith("0"):
+        d = d[:11]
+        if len(d) <= 3:
+            return d
+        if len(d) <= 6:
+            return f"{d[:3]}-{d[3:]}"
+        if len(d) <= 10:
+            return f"{d[:3]}-{d[3:6]}-{d[6:10]}"
+        return f"{d[:3]}-{d[3:7]}-{d[7:11]}"
+    return s
+
+
+def format_kr_rrn(raw: str) -> str:
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    d = re.sub(r"\D", "", s)[:13]
+    if not d:
+        return ""
+    return d if len(d) <= 6 else f"{d[:6]}-{d[6:13]}"
+
+
+def format_iso_date8(raw: str) -> str:
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    d = re.sub(r"\D", "", s)
+    if len(d) == 8:
+        return f"{d[:4]}-{d[4:6]}-{d[6:8]}"
+    return s
+
+
+def format_hhmm4(raw: str) -> str:
+    """'1700' -> '17:00', '1630~2130' -> '16:30~21:30' 자동 변환 (빈칸·한글 키워드는 보존)."""
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    if "~" in s:
+        parts = [p.strip() for p in s.split("~", 1)]
+        return f"{format_hhmm4(parts[0])}~{format_hhmm4(parts[1])}"
+    if re.fullmatch(r"\d{3,4}", s):
+        s_pad = s.zfill(4)
+        return f"{s_pad[:2]}:{s_pad[2:4]}"
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", s)
+    if m:
+        return f"{int(m.group(1)):02d}:{m.group(2)}"
+    return s
+
+
+def clean_account_digits(raw: str) -> str:
+    """계좌번호는 은행별 하이픈 위치 오인을 막고 대량이체 호환을 위해 숫자만 남깁니다."""
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    d = re.sub(r"\D", "", s)
+    return d if d else s
+
+
+_AUTO_FMT_JS = """
+const EXCLUDE_RE = /(검색|이메일|주소|메모|사유|공지|안내 문구|텔레그램|토픽|시트 ID|폴더 ID|템플릿|pfId|보안키|URL|성명|이름|실근무자|담당자|업체명|표시명|브랜치|저장소|PIN|비밀번호)/i;
+
+function detectRule(el) {
+  if (!el || el.tagName !== "INPUT") return "";
+  const t = (el.getAttribute("type") || "text").toLowerCase();
+  if (t !== "text" && t !== "tel") return "";
+  if (el.readOnly || el.disabled) return "";
+  if (!el.closest('[data-testid="stTextInput"]')) return "";
+
+  const wrap = el.closest('[data-testid="stTextInput"]');
+  const lblEl = wrap ? wrap.querySelector('[data-testid="stWidgetLabel"]') : null;
+  const aria = (el.getAttribute("aria-label") || "").trim();
+  const lbl = ((lblEl ? lblEl.textContent : "") || "").trim();
+  const meta = `${aria} ${lbl}`.trim();
+  if (!meta) return "";
+
+  if (meta.includes("뒤 4자리")) return "LAST4";
+  if (meta.includes("주민등록번호")) return "RRN";
+  if (meta.includes("계좌번호") && !meta.includes("검색")) return "ACCT";
+
+  if (EXCLUDE_RE.test(meta)) return "";
+
+  if (/(전화번호|휴대폰|연락처|수신번호|발신번호)/.test(meta)) return "PHONE";
+  if (/(보건증 만료일|입사일자|퇴사일자|친권자 생년월일)/.test(meta)) return "DATE8";
+  if (/(소정근로 시작시간|소정근로 종료시간|영업 시작|영업 종료|브레이크 시작|브레이크 종료|요일 직접입력)/.test(meta)) {
+    return "TIME4";
+  }
+  return "";
+}
+
+function fmtPhoneDigits(d) {
+  if (!d) return "";
+  if (d.startsWith("02")) {
+    const s = d.slice(0, 10);
+    if (s.length <= 2) return s;
+    if (s.length <= 5) return `${s.slice(0, 2)}-${s.slice(2)}`;
+    if (s.length <= 9) return `${s.slice(0, 2)}-${s.slice(2, 5)}-${s.slice(5)}`;
+    return `${s.slice(0, 2)}-${s.slice(2, 6)}-${s.slice(6, 10)}`;
+  }
+  if (/^1[568]/.test(d)) {
+    const s = d.slice(0, 8);
+    return s.length <= 4 ? s : `${s.slice(0, 4)}-${s.slice(4, 8)}`;
+  }
+  if (d.startsWith("050")) {
+    const s = d.slice(0, 12);
+    if (s.length <= 4) return s;
+    if (s.length <= 8) return `${s.slice(0, 4)}-${s.slice(4)}`;
+    return `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}`;
+  }
+  if (d.startsWith("010")) {
+    const s = d.slice(0, 11);
+    if (s.length <= 3) return s;
+    if (s.length <= 7) return `${s.slice(0, 3)}-${s.slice(3)}`;
+    return `${s.slice(0, 3)}-${s.slice(3, 7)}-${s.slice(7, 11)}`;
+  }
+  if (d.startsWith("0")) {
+    const s = d.slice(0, 11);
+    if (s.length <= 3) return s;
+    if (s.length <= 6) return `${s.slice(0, 3)}-${s.slice(3)}`;
+    if (s.length <= 10) return `${s.slice(0, 3)}-${s.slice(3, 6)}-${s.slice(6, 10)}`;
+    return `${s.slice(0, 3)}-${s.slice(3, 7)}-${s.slice(7, 11)}`;
+  }
+  const s = d.slice(0, 8);
+  return s.length <= 4 ? s : `${s.slice(0, 4)}-${s.slice(4, 8)}`;
+}
+
+function fmtSingleTime(seg) {
+  const d = seg.replace(/\\D/g, "").slice(0, 4);
+  if (d.length <= 2) return d;
+  return `${d.slice(0, 2)}:${d.slice(2)}`;
+}
+
+function formatByRule(rule, raw) {
+  const str = String(raw || "");
+  if (rule === "LAST4") return str.replace(/\\D/g, "").slice(0, 4);
+  if (rule === "ACCT") return str.replace(/\\D/g, "").slice(0, 20);
+  if (rule === "RRN") {
+    const d = str.replace(/\\D/g, "").slice(0, 13);
+    return d.length <= 6 ? d : `${d.slice(0, 6)}-${d.slice(6, 13)}`;
+  }
+  if (rule === "DATE8") {
+    const d = str.replace(/\\D/g, "").slice(0, 8);
+    if (d.length <= 4) return d;
+    if (d.length <= 6) return `${d.slice(0, 4)}-${d.slice(4)}`;
+    return `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+  }
+  if (rule === "TIME4") {
+    if (/[가-힣a-zA-Z]/.test(str)) return str;
+    if (str.includes("~")) {
+      const [a, b] = str.split("~", 2);
+      return `${fmtSingleTime(a)}~${fmtSingleTime(b || "")}`;
+    }
+    return fmtSingleTime(str);
+  }
+  if (rule === "PHONE") {
+    return fmtPhoneDigits(str.replace(/\\D/g, ""));
+  }
+  return str;
+}
+
+function isTokenChar(rule, ch) {
+  if (rule === "TIME4") return /[0-9~]/.test(ch);
+  return /[0-9]/.test(ch);
+}
+
+function mapCursorByTokens(rule, formatted, tokenCount) {
+  if (tokenCount <= 0) return 0;
+  let seen = 0;
+  for (let i = 0; i < formatted.length; i++) {
+    if (isTokenChar(rule, formatted[i])) {
+      seen++;
+      if (seen === tokenCount) return i + 1;
+    }
+  }
+  return formatted.length;
+}
+
+if (!window.__bdgrillAutoInputFormatterBound) {
+  window.__bdgrillAutoInputFormatterBound = true;
+  const nativeValueSetter = Object.getOwnPropertyDescriptor(
+    window.HTMLInputElement.prototype,
+    "value"
+  )?.set;
+
+  function ensureInputAttr(el) {
+    const rule = detectRule(el);
+    el.dataset.bdgFmtRule = rule;
+    if (rule) {
+      el.setAttribute("inputmode", "numeric");
+    }
+    return rule;
+  }
+
+  window.addEventListener(
+    "focusin",
+    (e) => {
+      if (e.target && e.target.tagName === "INPUT") {
+        ensureInputAttr(e.target);
+      }
+    },
+    true
+  );
+
+  window.addEventListener(
+    "input",
+    (e) => {
+      const el = e.target;
+      if (!el || el.tagName !== "INPUT") return;
+      if (e.isComposing) return;
+      const rule = el.dataset.bdgFmtRule !== undefined ? el.dataset.bdgFmtRule : ensureInputAttr(el);
+      if (!rule) return;
+
+      const raw = el.value || "";
+      const sel = typeof el.selectionStart === "number" ? el.selectionStart : raw.length;
+      let tokensBefore = 0;
+      for (let i = 0; i < Math.min(sel, raw.length); i++) {
+        if (isTokenChar(rule, raw[i])) tokensBefore++;
+      }
+
+      const nextVal = formatByRule(rule, raw);
+      if (nextVal !== raw && nativeValueSetter) {
+        nativeValueSetter.call(el, nextVal);
+        const nextCursor = mapCursorByTokens(rule, nextVal, tokensBefore);
+        try {
+          el.setSelectionRange(nextCursor, nextCursor);
+        } catch (_) {}
+      }
+    },
+    true
+  );
+
+  window.addEventListener(
+    "focusout",
+    (e) => {
+      const el = e.target;
+      if (!el || el.tagName !== "INPUT") return;
+      const rule = el.dataset.bdgFmtRule || "";
+      if (rule !== "PHONE" || !nativeValueSetter) return;
+      const digits = (el.value || "").replace(/\\D/g, "");
+      if (digits.length === 8 && /^[2-9]\\d{7}$/.test(digits)) {
+        const expanded = `010-${digits.slice(0, 4)}-${digits.slice(4, 8)}`;
+        if (expanded !== el.value) {
+          nativeValueSetter.call(el, expanded);
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      }
+    },
+    true
+  );
+}
+
+export default function () {}
+"""
+
+
+@st.cache_resource
+def _get_auto_input_formatter_component():
+    return st.components.v2.component(
+        "bdgrill_auto_input_formatter",
+        html="<div></div>",
+        css=":host { display:none !important; width:0 !important; height:0 !important; overflow:hidden !important; }",
+        js=_AUTO_FMT_JS,
+    )
+
+
+def mount_auto_input_formatter(key: str = "_bdg_auto_fmt") -> None:
+    """현재 페이지(모달 팝업 포함)의 전화번호·주민번호·날짜·시간·계좌 입력칸에 실시간 자동 포맷터를 활성화합니다."""
+    try:
+        if "waiting_kiosk" in st.query_params:
+            return
+        with st.container(key="bdg_auto_fmt_hidden"):
+            _get_auto_input_formatter_component()(key=key, data={})
+    except Exception:
+        pass
 
 ACCENT_PALETTE = {
     "emerald": {
@@ -69,6 +386,17 @@ def apply_base_theme(max_width: int = 1360):
             font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', system-ui, sans-serif;
             word-break: keep-all;
             overflow-wrap: break-word;
+        }}
+        .st-key-bdg_auto_fmt_hidden {{
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            width: 0 !important;
+            height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow: hidden !important;
+            pointer-events: none !important;
         }}
 
         /* 메인 컨테이너 반응형 여백 (Streamlit 1.59+ stMainBlockContainer 동시 대응) */
@@ -449,6 +777,7 @@ def apply_base_theme(max_width: int = 1360):
         """
     )
     st.markdown(css_block, unsafe_allow_html=True)
+    mount_auto_input_formatter()
 
 
 def render_section_banner(title: str, badge: str = "", subtitle: str = "", accent: str = "blue"):

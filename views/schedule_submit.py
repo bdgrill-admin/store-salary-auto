@@ -15,7 +15,7 @@ from store_registry import (
     get_db_cache_version,
     MASTER_DB_ID,
 )
-from ui_styles import apply_base_theme, render_section_banner
+from ui_styles import apply_base_theme, format_hhmm4, render_section_banner
 from schedule_utils import (
     DAY_NAMES,
     WEEKDAY_TIME_PRESETS,
@@ -219,11 +219,11 @@ with st.container(border=True):
                 custom_t = st.text_input(
                     f"{d}요일 직접입력",
                     value=def_custom,
-                    placeholder="예: 16:30",
+                    placeholder="숫자 4자리 (예: 1630)",
                     key=f"sub_c_{store_name}_{week_str}_{sel_emp}_{d}",
                     label_visibility="collapsed",
                 )
-                chosen_days[d] = custom_t.strip()
+                chosen_days[d] = format_hhmm4(custom_t)
             elif sel_t == "휴무":
                 chosen_days[d] = ""
             else:
@@ -236,7 +236,7 @@ with st.container(border=True):
         key=f"sub_memo_{store_name}_{week_str}_{sel_emp}",
     )
 
-    if st.button("다음 주 희망 스케줄 제출하기", type="primary", use_container_width=True):
+    if st.button("다음 주 희망 스케줄 제출하기", type="primary", width="stretch"):
         with st.spinner("매니저에게 스케줄 요청을 저장하는 중..."):
             upsert_employee_request(target_db_id, week_str, sel_emp, chosen_days, memo_in)
             load_schedule_bundle.clear()

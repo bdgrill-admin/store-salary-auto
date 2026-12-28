@@ -57,7 +57,15 @@ from staff_alimtalk_utils import (
     resolve_staff_phone,
 )
 from staff_doc_utils import validate_korean_rrn
-from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
+from ui_styles import (
+    apply_base_theme,
+    clean_account_digits,
+    format_kr_phone,
+    format_kr_rrn,
+    render_auth_gate,
+    render_page_header,
+    render_section_banner,
+)
 
 PAYROLL_BANK_OPTIONS = [
     "KB국민", "신한은행", "우리은행", "하나은행", "NH농협", "IBK기업은행",
@@ -1269,8 +1277,9 @@ def _save_staff_quick_fix_from_payroll(
                 ws.add_cols(len(headers) - ws.col_count)
             ws.update(range_name="A1", values=[headers], value_input_option="RAW")
 
-    fmt_rrn = format_ssn(rrn)
+    fmt_rrn = format_kr_rrn(rrn)
     _, fmt_ph = normalize_staff_phone(phone) if str(phone or "").strip() else ("", "")
+    clean_acct = clean_account_digits(account)
 
     nm_idx = headers.index("이름")
     target_r = int(sheet_row or 0)
@@ -1288,7 +1297,7 @@ def _save_staff_quick_fix_from_payroll(
         "실근무자": actual_name.strip(),
         "주민번호": fmt_rrn,
         "은행명": bank.strip(),
-        "계좌번호": account.strip(),
+        "계좌번호": clean_acct,
         "연락처": fmt_ph,
     }
     if gubun == "정규직":
@@ -2623,12 +2632,12 @@ with tab_calc:
                 qc1, qc2, qc3 = st.columns([1.15, 1.05, 1.15])
                 q_name = qc1.text_input("이름 (통장 예금주명 · 세무신고명)*", value=orig_nm)
                 q_actual = qc2.text_input("실근무자 (본인 계좌면 빈칸)", value=issue["actual"] or (orig_nm if issue["sheet_row"] == 0 else ""))
-                q_phone = qc3.text_input("휴대폰 번호 (카톡 발송용)", value=issue["phone"], placeholder="010-1234-5678")
+                q_phone = qc3.text_input("휴대폰 번호 (카톡 발송용)", value=issue["phone"], placeholder="숫자만 입력 (예: 01012345678)")
 
                 qc4, qc5, qc6 = st.columns([1.15, 0.95, 1.3])
-                q_rrn = qc4.text_input("주민등록번호 (13자리)", value=issue["rrn"], placeholder="000101-3123456")
+                q_rrn = qc4.text_input("주민등록번호 (13자리)", value=issue["rrn"], placeholder="숫자 13자리만 입력")
                 q_bank = qc5.selectbox("입금 은행명", options=b_opts, index=b_idx)
-                q_acct = qc6.text_input("계좌번호", value=issue["account"], placeholder="숫자 또는 하이픈 포함")
+                q_acct = qc6.text_input("계좌번호", value=clean_account_digits(issue["account"]), placeholder="하이픈(-) 없이 숫자만 입력")
 
                 if is_reg_q:
                     qp1, qp2 = st.columns(2)
@@ -2885,7 +2894,7 @@ with tab_calc:
                             ph_d[i_idx] = st.text_input(
                                 "휴대폰 번호",
                                 value=ph_v,
-                                placeholder="010-1234-5678",
+                                placeholder="숫자만 입력 (예: 01012345678)",
                                 label_visibility="collapsed",
                                 key=f"dlg_ps_ph_{period_key}_{i_idx}",
                             )

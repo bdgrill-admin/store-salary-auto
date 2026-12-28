@@ -52,7 +52,17 @@ from store_registry import (
     load_all_stores,
     load_store_settings,
 )
-from ui_styles import apply_base_theme, render_auth_gate, render_page_header, render_section_banner
+from ui_styles import (
+    apply_base_theme,
+    clean_account_digits,
+    format_hhmm4,
+    format_iso_date8,
+    format_kr_phone,
+    format_kr_rrn,
+    render_auth_gate,
+    render_page_header,
+    render_section_banner,
+)
 
 STORES = load_all_stores()
 
@@ -987,7 +997,7 @@ def _open_health_notify_dialog(targets: list[dict]):
             phone_inputs[idx] = st.text_input(
                 "휴대폰 번호",
                 value=t["phone"],
-                placeholder="010-1234-5678",
+                placeholder="숫자만 입력 (예: 01012345678)",
                 label_visibility="collapsed",
                 key=f"dlg_hlth_ph_{idx}",
             )
@@ -1051,21 +1061,21 @@ def _open_create_staff_dialog(default_kind: str = "파트타임"):
             new_wage = fc4.number_input("시급 (원)", min_value=0, value=12000, step=100)
 
         fc5, fc6, fc7, fc8 = st.columns([1.05, 0.95, 1.25, 1.15])
-        new_phone = fc5.text_input("연락처 (휴대폰 · 카톡용)", placeholder="010-1234-5678")
+        new_phone = fc5.text_input("연락처 (휴대폰 · 카톡용)", placeholder="숫자만 입력 (예: 01012345678)")
         new_bank = fc6.selectbox("은행명", options=BANK_OPTIONS, index=0)
-        new_acct = fc7.text_input("계좌번호", placeholder="예: 3333-01-1234567")
-        new_ssn = fc8.text_input("주민등록번호", placeholder="숫자 13자리")
+        new_acct = fc7.text_input("계좌번호", placeholder="하이픈(-) 없이 숫자만 입력")
+        new_ssn = fc8.text_input("주민등록번호", placeholder="숫자 13자리만 입력")
 
         if is_reg_new:
             mc1, mc2, mc3, mc4 = st.columns([1.0, 1.0, 1.1, 1.3])
             new_tax = mc1.number_input("월 제세금 (공제액, 원)", min_value=0, value=242320, step=1000)
-            new_health_exp = mc2.text_input("보건증 만료일", placeholder="예: 2027-11-18")
+            new_health_exp = mc2.text_input("보건증 만료일", placeholder="숫자 8자리 (예: 20271118)")
             new_email = mc3.text_input("이메일 (선택)", placeholder="example@gmail.com")
             new_memo = mc4.text_input("메모 / 직책", placeholder="예: 주방 실장")
         else:
             new_tax = 0
             mc1, mc2, mc3 = st.columns([1.0, 1.1, 1.5])
-            new_health_exp = mc1.text_input("보건증 만료일 (선택)", placeholder="예: 2027-11-18")
+            new_health_exp = mc1.text_input("보건증 만료일 (선택)", placeholder="숫자 8자리 (예: 20271118)")
             new_email = mc2.text_input("이메일 (선택)", placeholder="example@gmail.com")
             new_memo = mc3.text_input("메모 / 선호시간", placeholder="예: 주말 마감 선호")
 
@@ -1153,8 +1163,8 @@ def _open_create_staff_dialog(default_kind: str = "파트타임"):
             old_join_val = str(rehire_row.get("입사일자", "")).strip()
             old_ret_val = str(rehire_row.get("퇴사일자", "")).strip()
             merged_memo = _compose_rehire_memo(old_join_val, old_ret_val, rehire_row.get("메모", ""), new_memo.strip())
-            keep_ssn = format_ssn(new_ssn) if new_ssn.strip() else str(rehire_row.get("주민번호", "")).strip()
-            keep_acct = new_acct.strip() if new_acct.strip() else str(rehire_row.get("계좌번호", "")).strip()
+            keep_ssn = format_kr_rrn(new_ssn) if new_ssn.strip() else str(rehire_row.get("주민번호", "")).strip()
+            keep_acct = clean_account_digits(new_acct) if new_acct.strip() else clean_account_digits(rehire_row.get("계좌번호", ""))
             keep_bank = new_bank if new_acct.strip() else (normalize_bank_name(rehire_row.get("은행명", "")) or new_bank)
             keep_email = new_email.strip() if new_email.strip() else str(rehire_row.get("이메일", "")).strip()
             keep_tg = str(rehire_row.get("텔레그램ID", "")).strip()
@@ -1191,11 +1201,12 @@ def _open_create_staff_dialog(default_kind: str = "파트타임"):
             st.rerun()
 
         fmt_new_phone = normalize_staff_phone(new_phone)[1] if new_phone.strip() else ""
+        clean_new_acct = clean_account_digits(new_acct)
         if is_reg_new:
             calc_pay = max(0, int(new_wage) - int(new_tax))
             new_dict = {
                 "입사일자": join_str, "퇴사일자": "", "이름": clean_nm, "실근무자": clean_act,
-                "주민번호": format_ssn(new_ssn), "은행명": new_bank, "계좌번호": new_acct.strip(),
+                "주민번호": format_kr_rrn(new_ssn), "은행명": new_bank, "계좌번호": clean_new_acct,
                 "계약급여": str(int(new_wage)), "제세금": str(int(new_tax)), "계산급여": str(calc_pay),
                 "상태": "재직", "메모": new_memo.strip(), "이메일": new_email.strip(),
                 "텔레그램ID": "", "보건증만료일": clean_health, "연락처": fmt_new_phone,
@@ -1204,7 +1215,7 @@ def _open_create_staff_dialog(default_kind: str = "파트타임"):
         else:
             new_dict = {
                 "입사일자": join_str, "퇴사일자": "", "이름": clean_nm, "실근무자": clean_act,
-                "주민번호": format_ssn(new_ssn), "은행명": new_bank, "계좌번호": new_acct.strip(),
+                "주민번호": format_kr_rrn(new_ssn), "은행명": new_bank, "계좌번호": clean_new_acct,
                 "시급": str(int(new_wage)), "상태": "재직", "메모": new_memo.strip(),
                 "이메일": new_email.strip(), "텔레그램ID": "", "보건증만료일": clean_health, "연락처": fmt_new_phone,
             }
@@ -1314,7 +1325,7 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
             req_ph = st.text_input(
                 "수신 휴대폰 번호",
                 value=str(row_data.get("연락처", "")),
-                placeholder="010-1234-5678",
+                placeholder="숫자만 입력 (예: 01012345678)",
                 key=f"m_doc_req_ph_{kind}_{sheet_r}",
             )
 
@@ -1529,8 +1540,8 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
             old_tax = clean_int(row_data.get("제세금", 0))
             old_wage = 0
             er1, er2, er3, er4, er5 = st.columns([1.0, 1.0, 1.1, 1.0, 0.85])
-            e_join = er1.text_input("입사일자", value=old_join)
-            e_retire = er2.text_input("퇴사일자", value=old_ret, placeholder="예: 2026-11-20")
+            e_join = er1.text_input("입사일자", value=old_join, placeholder="숫자 8자리 (예: 20260126)")
+            e_retire = er2.text_input("퇴사일자", value=old_ret, placeholder="숫자 8자리 (예: 20261120)")
             e_name = er3.text_input("이름 (계좌 예금주명)*", value=old_name)
             e_actual = er4.text_input("실근무자 (선택)", value=act_name)
             e_status = er5.selectbox("상태", options=["재직", "퇴사"], index=status_idx)
@@ -1539,14 +1550,14 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
             e_cpay = ep1.number_input("계약급여 (세전, 원)", min_value=0, value=old_cpay, step=50000)
             e_tax = ep2.number_input("월 제세금 (공제액)", min_value=0, value=old_tax, step=1000)
             e_bank = ep3.selectbox("은행명", options=bank_opts, index=bank_idx)
-            e_acct = ep4.text_input("계좌번호", value=str(row_data.get("계좌번호", "")))
+            e_acct = ep4.text_input("계좌번호", value=clean_account_digits(row_data.get("계좌번호", "")), placeholder="하이픈(-) 없이 숫자만 입력")
             e_wage = 0
         else:
             old_wage = clean_int(row_data.get("시급", 0))
             e_cpay, e_tax = 0, 0
             ep1, ep2, ep3, ep4, ep5 = st.columns([1.0, 1.0, 1.1, 1.0, 0.85])
-            e_join = ep1.text_input("입사일자", value=old_join)
-            e_retire = ep2.text_input("퇴사일자", value=old_ret, placeholder="예: 2026-11-20")
+            e_join = ep1.text_input("입사일자", value=old_join, placeholder="숫자 8자리 (예: 20260126)")
+            e_retire = ep2.text_input("퇴사일자", value=old_ret, placeholder="숫자 8자리 (예: 20261120)")
             e_name = ep3.text_input("이름 (계좌 예금주명)*", value=old_name)
             e_actual = ep4.text_input("실근무자 (선택)", value=act_name)
             e_status = ep5.selectbox("상태", options=["재직", "퇴사"], index=status_idx)
@@ -1554,12 +1565,12 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
             er1, er2, er3 = st.columns([1.0, 1.0, 1.5])
             e_wage = er1.number_input("시급 (원)", min_value=0, value=old_wage, step=100)
             e_bank = er2.selectbox("은행명", options=bank_opts, index=bank_idx)
-            e_acct = er3.text_input("계좌번호", value=str(row_data.get("계좌번호", "")))
+            e_acct = er3.text_input("계좌번호", value=clean_account_digits(row_data.get("계좌번호", "")), placeholder="하이픈(-) 없이 숫자만 입력")
 
         ec1, ec2, ec3, ec4, ec5 = st.columns([1.1, 1.05, 0.95, 1.05, 0.8])
-        e_ssn = ec1.text_input("주민등록번호", value=str(row_data.get("주민번호", "")))
-        e_phone = ec2.text_input("연락처 (카톡용)", value=str(row_data.get("연락처", "")), placeholder="010-1234-5678")
-        e_health = ec3.text_input("보건증 만료일", value=str(row_data.get("보건증만료일", "")), placeholder="YYYY-MM-DD")
+        e_ssn = ec1.text_input("주민등록번호", value=str(row_data.get("주민번호", "")), placeholder="숫자 13자리만 입력")
+        e_phone = ec2.text_input("연락처 (카톡용)", value=str(row_data.get("연락처", "")), placeholder="숫자만 입력 (예: 01012345678)")
+        e_health = ec3.text_input("보건증 만료일", value=str(row_data.get("보건증만료일", "")), placeholder="숫자 8자리 (예: 20271118)")
         e_email = ec4.text_input("이메일 (선택)", value=str(row_data.get("이메일", "")))
         e_tg = ec5.text_input("텔레그램 ID", value=str(row_data.get("텔레그램ID", "")))
         e_memo = st.text_input("메모 (직책 / 선호시간 / 특이사항)", value=old_memo)
@@ -1577,27 +1588,28 @@ def _open_manage_staff_dialog(kind: str, row_data: dict):
             st.error("직원 이름은 비워둘 수 없습니다.")
             return
         fmt_ph = normalize_staff_phone(e_phone)[1] if e_phone.strip() else ""
+        clean_e_acct = clean_account_digits(e_acct)
         if is_reg_edit:
             calc_v = max(0, int(e_cpay) - int(e_tax))
             upd_dict = {
-                "입사일자": _norm_date_text(e_join), "퇴사일자": _norm_date_text(e_retire),
+                "입사일자": format_iso_date8(e_join), "퇴사일자": format_iso_date8(e_retire),
                 "이름": e_name.strip(), "실근무자": e_actual.strip(),
-                "주민번호": format_ssn(e_ssn), "은행명": normalize_bank_name(e_bank), "계좌번호": e_acct.strip(),
+                "주민번호": format_kr_rrn(e_ssn), "은행명": normalize_bank_name(e_bank), "계좌번호": clean_e_acct,
                 "계약급여": str(int(e_cpay)) if int(e_cpay) > 0 else "",
                 "제세금": str(int(e_tax)), "계산급여": str(calc_v) if calc_v > 0 else "",
                 "상태": e_status, "메모": e_memo.strip(), "이메일": e_email.strip(),
-                "텔레그램ID": e_tg.strip(), "보건증만료일": _norm_date_text(e_health), "연락처": fmt_ph,
+                "텔레그램ID": e_tg.strip(), "보건증만료일": format_iso_date8(e_health), "연락처": fmt_ph,
             }
             update_single_staff_row(db_id, "정규직", REG_COLS, sheet_r, upd_dict, expected_name=old_name, expected_join_date=old_join, expected_status=cur_status)
             st.session_state["staff_saved_banner"] = f"✅ [정규직] **{e_name.strip()}** 님 정보가 저장되었습니다. (계산급여: {calc_v:,}원)"
         else:
             upd_dict = {
-                "입사일자": _norm_date_text(e_join), "퇴사일자": _norm_date_text(e_retire),
+                "입사일자": format_iso_date8(e_join), "퇴사일자": format_iso_date8(e_retire),
                 "이름": e_name.strip(), "실근무자": e_actual.strip(),
-                "주민번호": format_ssn(e_ssn), "은행명": normalize_bank_name(e_bank), "계좌번호": e_acct.strip(),
+                "주민번호": format_kr_rrn(e_ssn), "은행명": normalize_bank_name(e_bank), "계좌번호": clean_e_acct,
                 "시급": str(int(e_wage)) if int(e_wage) > 0 else "",
                 "상태": e_status, "메모": e_memo.strip(), "이메일": e_email.strip(),
-                "텔레그램ID": e_tg.strip(), "보건증만료일": _norm_date_text(e_health), "연락처": fmt_ph,
+                "텔레그램ID": e_tg.strip(), "보건증만료일": format_iso_date8(e_health), "연락처": fmt_ph,
             }
             update_single_staff_row(db_id, "파트타임", PART_COLS, sheet_r, upd_dict, expected_name=old_name, expected_join_date=old_join, expected_status=cur_status)
             notify_single_part_wage_change(e_name.strip(), old_wage, int(e_wage), app_cfg, selected_store)
@@ -1712,7 +1724,7 @@ def _open_issue_contract_dialog(preselected_kind: str = "", preselected_row: dic
     with c_col1:
         c_type = st.selectbox("계약 유형", ["기간의 정함이 없는 경우", "기간의 정함이 있는 경우"], key=f"t_{k_sfx}")
         c_emp_name = st.text_input("직원 성명*", value=default_name, disabled=bool(default_name), placeholder="예: 홍길동", key=f"nm_{k_sfx}")
-        c_emp_phone = st.text_input("직원 휴대폰 번호 (카톡 발송용)*", value=prefill.get("연락처", ""), placeholder="010-1234-5678", key=f"ph_{k_sfx}")
+        c_emp_phone = st.text_input("직원 휴대폰 번호 (카톡 발송용)*", value=prefill.get("연락처", ""), placeholder="숫자만 입력 (예: 01012345678)", key=f"ph_{k_sfx}")
         c_start_date = st.date_input("근로개시일", value=default_start_date, key=f"sd_{k_sfx}")
         c_end_date = None
         if c_type == "기간의 정함이 있는 경우":
@@ -1732,8 +1744,8 @@ def _open_issue_contract_dialog(preselected_kind: str = "", preselected_row: dic
         c_other_pay = st.text_input("기타급여(제수당 등)", value="없음", key=f"op_{k_sfx}")
 
     with c_col3:
-        c_w_start = st.text_input("소정근로 시작시간", value=app_cfg.get("default_work_start", "17:00"), key=f"ws_{k_sfx}")
-        c_w_end = st.text_input("소정근로 종료시간", value=app_cfg.get("default_work_end", "22:00"), key=f"we_{k_sfx}")
+        c_w_start = st.text_input("소정근로 시작시간", value=app_cfg.get("default_work_start", "17:00"), placeholder="숫자 4자리 (예: 1700)", key=f"ws_{k_sfx}")
+        c_w_end = st.text_input("소정근로 종료시간", value=app_cfg.get("default_work_end", "22:00"), placeholder="숫자 4자리 (예: 2200)", key=f"we_{k_sfx}")
         try:
             _def_brk = min(180, max(0, int(float(app_cfg.get("default_break_min", "30") or 30))))
         except Exception:
@@ -1793,8 +1805,8 @@ def _open_issue_contract_dialog(preselected_kind: str = "", preselected_row: dic
                 "근로개시일": c_start_date.strftime("%Y-%m-%d"),
                 "근로종료일": c_end_date.strftime("%Y-%m-%d") if c_end_date else "",
                 "업무내용": c_job.strip(),
-                "근무시작": c_w_start.strip(),
-                "근무종료": c_w_end.strip(),
+                "근무시작": format_hhmm4(c_w_start),
+                "근무종료": format_hhmm4(c_w_end),
                 "휴게시간(분)": c_break,
                 "주근무일수": c_days,
                 "주휴요일": c_rest,
@@ -1848,7 +1860,7 @@ def _open_contract_resend_dialog(contract_item: dict):
     def_ph = resolve_staff_phone(emp_v, str(contract_item.get("연락처", "")), staff_phone_map)
     mode_txt = "체결 완료된 근로계약서 확인 링크(사본)" if is_done_v else "전자 근로계약서 작성·서명 요청 링크"
     st.markdown(f"**{emp_v}** 님에게 **{mode_txt}**를 발송합니다.")
-    in_ph = st.text_input("수신 휴대폰 번호", value=def_ph, placeholder="010-1234-5678", key=f"dlg_cres_ph_{cid_v}")
+    in_ph = st.text_input("수신 휴대폰 번호", value=def_ph, placeholder="숫자만 입력 (예: 01012345678)", key=f"dlg_cres_ph_{cid_v}")
     d1, d2 = st.columns(2)
     with d1:
         if st.button("카톡(문자) 발송", type="primary", width="stretch", key=f"dlg_cres_ok_{cid_v}"):

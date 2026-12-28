@@ -34,6 +34,7 @@ def _sync_hot_reloaded_modules() -> None:
         "staff_doc_utils",
         "staff_alimtalk_utils",
         "contract_utils",
+        "ingredients_ui",
     )
     for mod_name in pure_backend_mods:
         mod_obj = sys.modules.get(mod_name)

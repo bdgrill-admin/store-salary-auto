@@ -12,6 +12,7 @@ import pandas as pd
 import streamlit as st
 
 from store_registry import load_store_settings, update_store_setting_keys
+from ui_styles import format_kr_phone
 from ingredients_utils import (
     DEFAULT_SUPPLIER,
     DEFAULT_SUPPLIER_PHONE,
@@ -291,11 +292,12 @@ def render_ingredients_settlement_tab(db_id: str, store_name: str):
             new_phone = st.text_input(
                 "식자재 발주 수신번호",
                 value=supplier_phone,
+                placeholder="숫자만 입력 (예: 01032999461)",
                 key="st_ing_phone_in",
             )
             if st.button("수신처 저장", key="st_ing_phone_save", width="content"):
                 clean_c = new_contact.strip() or DEFAULT_SUPPLIER_CONTACT
-                clean_p = new_phone.strip() or DEFAULT_SUPPLIER_PHONE
+                clean_p = format_kr_phone(new_phone) or DEFAULT_SUPPLIER_PHONE
                 update_store_setting_keys(
                     db_id,
                     {"haedamsun_contact": clean_c, "haedamsun_phone": clean_p},

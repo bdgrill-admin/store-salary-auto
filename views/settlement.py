@@ -44,7 +44,7 @@ from store_registry import (
     bump_db_cache_version,
     update_store_setting_keys,
 )
-from ui_styles import apply_base_theme, render_section_banner, render_page_header, render_auth_gate
+from ui_styles import apply_base_theme, format_kr_phone, render_section_banner, render_page_header, render_auth_gate
 from bot_hub_utils import enqueue_bot_command
 from settlement_utils import (
     ENTRIES_HEADERS,
@@ -780,7 +780,7 @@ with tab_input:
             in_v_phone = fc3.text_input(
                 "수신번호",
                 value="",
-                placeholder="010-0000-0000",
+                placeholder="숫자만 입력 (예: 01012345678)",
                 key=f"settle_sms_custom_phone_{selected_store}_{selected_ym}",
             )
             in_paid_amt = int(
@@ -808,7 +808,7 @@ with tab_input:
             in_v_phone = rc2.text_input(
                 "수신번호",
                 value=v_info["phone"],
-                placeholder="010-0000-0000",
+                placeholder="숫자만 입력 (예: 01012345678)",
                 key=f"settle_sms_phone_{selected_store}_{selected_ym}_{target_item_key}",
             )
             with rc3:
@@ -817,11 +817,12 @@ with tab_input:
                     width="stretch",
                     key=f"btn_save_vphone_{selected_store}_{selected_ym}_{target_item_key}",
                 ):
+                    fmt_v_ph = format_kr_phone(in_v_phone)
                     ok_saved = update_vendor_contact_in_master(
                         store_cfg["db_id"],
                         df_items_master,
                         target_item_key,
-                        in_v_phone.strip(),
+                        fmt_v_ph,
                         in_v_contact.strip(),
                     )
                     if target_item_key == "식자재":
@@ -829,7 +830,7 @@ with tab_input:
                             store_cfg["db_id"],
                             {
                                 "haedamsun_contact": in_v_contact.strip(),
-                                "haedamsun_phone": in_v_phone.strip() or "010-3299-9461",
+                                "haedamsun_phone": fmt_v_ph or "010-3299-9461",
                             },
                             selected_store,
                         )

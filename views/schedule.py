@@ -334,7 +334,7 @@ with tab_plan:
                 ph_map[idx_e] = st.text_input(
                     "휴대폰 번호",
                     value=ph_v,
-                    placeholder="010-1234-5678",
+                    placeholder="숫자만 입력 (예: 01012345678)",
                     label_visibility="collapsed",
                     key=f"dlg_sreq_ph_{week_str}_{idx_e}",
                 )
@@ -596,7 +596,7 @@ with tab_plan:
                         ph_c[i_s] = st.text_input(
                             "휴대폰 번호",
                             value=ent["phone"],
-                            placeholder="010-1234-5678",
+                            placeholder="숫자만 입력 (예: 01012345678)",
                             label_visibility="collapsed",
                             key=f"dlg_sconf_ph_{week_str}_{i_s}",
                         )

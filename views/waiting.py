@@ -1484,7 +1484,7 @@ with st.expander("➕ 현장 수기 등록 (태블릿·QR 사용이 어려운 �
         with mc2:
             m_party = st.number_input("인원", min_value=1, max_value=30, value=2, step=1)
         with mc3:
-            m_phone = st.text_input("휴대폰 번호 (선택·문자발송용)", placeholder="010-1234-5678", max_chars=20)
+            m_phone = st.text_input("휴대폰 번호 (선택·문자발송용)", placeholder="숫자만 입력 (예: 01012345678)", max_chars=20)
         with mc4:
             st.write("")
             m_baby = st.checkbox("아기의자", value=False)

@@ -32,6 +32,13 @@ from staff_doc_utils import (
     calc_health_expiry_from_exam,
     save_and_upload_staff_document,
 )
+from ui_styles import (
+    clean_account_digits,
+    format_iso_date8,
+    format_kr_phone,
+    format_kr_rrn,
+    mount_auto_input_formatter,
+)
 
 BANK_OPTIONS = [
     "KB국민",
@@ -100,8 +107,16 @@ st.markdown("""
         padding-bottom: 8px;
         margin-bottom: 14px;
     }
+    .st-key-bdg_auto_fmt_hidden {
+        position: fixed !important;
+        width: 0 !important;
+        height: 0 !important;
+        overflow: hidden !important;
+        pointer-events: none !important;
+    }
 </style>
 """, unsafe_allow_html=True)
+mount_auto_input_formatter()
 
 cid = str(st.query_params.get("contract_id", "")).strip()
 raw_store_param = str(st.query_params.get("store", "")).strip()
@@ -386,9 +401,9 @@ ALLOWED_DOC_EXT = ["jpg", "jpeg", "png", "webp", "pdf"]
 with st.form("contract_sign_submit_form"):
     col1, col2 = st.columns(2)
     with col1:
-        rrn = st.text_input("주민등록번호 (급여·세무신고용)", value=pre_rrn, placeholder="앞 6자리 - 뒤 7자리 입력")
+        rrn = st.text_input("주민등록번호 (급여·세무신고용)", value=pre_rrn, placeholder="숫자 13자리만 입력 (자동 '-' 변환)")
         bank = st.selectbox("입금 은행명", BANK_OPTIONS, index=bank_idx)
-        account = st.text_input("계좌번호 (숫자만 또는 하이픈 포함)", value=pre_account, placeholder="예: 123456-01-123456")
+        account = st.text_input("계좌번호 (숫자만 입력)", value=clean_account_digits(pre_account), placeholder="하이픈(-) 없이 숫자만 입력")
         if has_health_now:
             health_date = st.date_input(
                 "보건증 '검진일(판정일)' (유효기간 1년 자동 계산)",
@@ -401,7 +416,7 @@ with st.form("contract_sign_submit_form"):
             st.info("⏳ 보건증 발급 후 휴대폰 링크(bdgrill.kr/docs)로 사진만 찍어 올려주시면 됩니다.")
 
     with col2:
-        phone = st.text_input("연락처 (휴대폰 · 계약서 교부 알림톡 수신용)*", value=pre_phone, placeholder="예: 010-1234-5678")
+        phone = st.text_input("연락처 (휴대폰 · 계약서 교부 알림톡 수신용)*", value=pre_phone, placeholder="숫자만 입력 (예: 01012345678)")
         email = st.text_input("이메일 주소 (선택 · 입력 시 PDF 추가 발송)", value=pre_email, placeholder="예: hong@naver.com")
         addr = st.text_input("거주지 주소*", value=pre_addr, placeholder="예: 경기도 성남시 분당구 ...")
         cctv_agree = st.radio("위 16조 개인영상정보(CCTV) 수집 및 이용에 동의하십니까?", ["동의함", "동의하지 않음"], horizontal=True)
@@ -452,11 +467,11 @@ with st.form("contract_sign_submit_form"):
         st.caption("부모님(친권자)께서 아래 인적사항을 직접 입력하고 서명해 주세요.")
         gc1, gc2, gc3 = st.columns([1.1, 1.1, 0.9])
         g_name = gc1.text_input("친권자(부모님) 성명*", placeholder="예: 홍판서")
-        g_birth = gc2.text_input("친권자 생년월일*", placeholder="예: 1978.05.12")
+        g_birth = gc2.text_input("친권자 생년월일*", placeholder="숫자 8자리 (예: 19780512)")
         g_rel = gc3.selectbox("연소근로자와의 관계*", ["부", "모", "후견인"])
 
         gc4, gc5 = st.columns([1.0, 1.6])
-        g_phone = gc4.text_input("친권자 연락처*", placeholder="예: 010-9876-5432")
+        g_phone = gc4.text_input("친권자 연락처*", placeholder="숫자만 입력 (예: 01098765432)")
         g_addr = gc5.text_input("친권자 주소* (근로자와 같으면 동일하게 입력)", value=pre_addr, placeholder="예: 경기도 성남시 분당구 ...")
 
         if sign_method.startswith("✍️"):
@@ -532,18 +547,18 @@ if submitted:
                 else "추후제출"
             )
             emp_inputs = {
-                "주민번호": rrn.strip(),
+                "주민번호": format_kr_rrn(rrn),
                 "은행명": bank,
-                "계좌번호": account.strip(),
+                "계좌번호": clean_account_digits(account),
                 "주소": addr.strip(),
-                "연락처": phone.strip(),
+                "연락처": format_kr_phone(phone),
                 "이메일": email.strip(),
                 "CCTV동의": cctv_agree,
                 "보건증제출일": health_submit_val,
                 "친권자성명": g_name.strip() if is_minor else "",
-                "친권자생년월일": g_birth.strip() if is_minor else "",
+                "친권자생년월일": format_iso_date8(g_birth) if is_minor else "",
                 "친권자주소": g_addr.strip() if is_minor else "",
-                "친권자연락처": g_phone.strip() if is_minor else "",
+                "친권자연락처": format_kr_phone(g_phone) if is_minor else "",
                 "친권자관계": g_rel if is_minor else "",
             }
             pdf_bytes, filename, drive_link, email_ok, email_msg = complete_employee_signature(

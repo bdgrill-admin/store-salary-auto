@@ -30,6 +30,7 @@ from store_registry import (
     load_all_stores,
     load_store_settings,
 )
+from ui_styles import mount_auto_input_formatter
 
 st.markdown(
     """
@@ -64,10 +65,18 @@ st.markdown(
             margin-top: 4px;
             line-height: 1.45;
         }
+        .st-key-bdg_auto_fmt_hidden {
+            position: fixed !important;
+            width: 0 !important;
+            height: 0 !important;
+            overflow: hidden !important;
+            pointer-events: none !important;
+        }
     </style>
     """,
     unsafe_allow_html=True,
 )
+mount_auto_input_formatter()
 
 
 def _resolve_store() -> tuple[str, dict]:

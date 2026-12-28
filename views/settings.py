@@ -31,6 +31,8 @@ from store_registry import (
 )
 from ui_styles import (
     apply_base_theme,
+    format_hhmm4,
+    format_kr_phone,
     render_auth_gate,
     render_page_header,
     render_section_banner,
@@ -191,7 +193,7 @@ if active_section == "보안 · 매장 기본":
             c1, c2, c3 = st.columns([1.2, 1.0, 1.2])
             in_store_title = c1.text_input("사업체명 (계약서 · 웨이팅 표기)", value=current_cfg.get("store_title", selected_store))
             in_owner_name = c2.text_input("대표자 성명", value=current_cfg.get("owner_name", "이용석"))
-            in_store_phone = c3.text_input("매장 전화번호", value=current_cfg.get("store_phone", "031-713-0342"))
+            in_store_phone = c3.text_input("매장 전화번호", value=current_cfg.get("store_phone", "031-713-0342"), placeholder="숫자만 입력 (예: 0317130342)")
 
             in_store_addr = st.text_input(
                 "사업장 소재지 (근무장소)",
@@ -199,8 +201,8 @@ if active_section == "보안 · 매장 기본":
             )
 
             c4, c5, c6 = st.columns(3)
-            in_w_start = c4.text_input("기본 소정근로 시작시간", value=current_cfg.get("default_work_start", "17:00"))
-            in_w_end = c5.text_input("기본 소정근로 종료시간", value=current_cfg.get("default_work_end", "22:00"))
+            in_w_start = c4.text_input("기본 소정근로 시작시간", value=current_cfg.get("default_work_start", "17:00"), placeholder="숫자 4자리 (예: 1700)")
+            in_w_end = c5.text_input("기본 소정근로 종료시간", value=current_cfg.get("default_work_end", "22:00"), placeholder="숫자 4자리 (예: 2200)")
             in_break_m = c6.number_input(
                 "기본 휴게시간 (분)",
                 min_value=0,
@@ -228,10 +230,10 @@ if active_section == "보안 · 매장 기본":
                         "health_alert_days": str(int(in_health_days)),
                         "store_title": in_store_title.strip() or selected_store,
                         "owner_name": in_owner_name.strip(),
-                        "store_phone": in_store_phone.strip(),
+                        "store_phone": format_kr_phone(in_store_phone),
                         "store_address": in_store_addr.strip(),
-                        "default_work_start": in_w_start.strip(),
-                        "default_work_end": in_w_end.strip(),
+                        "default_work_start": format_hhmm4(in_w_start),
+                        "default_work_end": format_hhmm4(in_w_end),
                         "default_break_min": str(int(in_break_m)),
                         "default_job_desc": in_job_desc.strip(),
                     },
@@ -344,7 +346,7 @@ elif active_section == "웨이팅 · 입금":
             in_solapi_sender = wc3.text_input(
                 "솔라피 발신번호 (비우면 미니PC 기본값 사용)",
                 value=str(current_cfg.get("solapi_sender_phone", "") or ""),
-                placeholder="예: 031-713-0342",
+                placeholder="숫자만 입력 (예: 0317130342)",
             )
 
             in_wait_notice = st.text_area(
@@ -458,7 +460,7 @@ elif active_section == "웨이팅 · 입금":
                 {
                     "waiting_open": "TRUE" if in_waiting_open else "FALSE",
                     "waiting_sms_enabled": "TRUE" if in_waiting_sms else "FALSE",
-                    "solapi_sender_phone": in_solapi_sender.strip(),
+                    "solapi_sender_phone": format_kr_phone(in_solapi_sender),
                     "waiting_alimtalk_enabled": "TRUE" if in_ata_on else "FALSE",
                     "solapi_kakao_pfid": in_kakao_pfid.strip(),
                     "solapi_tpl_wait_reg": in_tpl_reg.strip(),
@@ -471,12 +473,12 @@ elif active_section == "웨이팅 · 입금":
                     "payment_webhook_secret": in_pay_webhook_secret.strip(),
                     "show_payment_board": "TRUE" if in_show_pay_board else "FALSE",
                     "payment_biz_hours_only": "TRUE" if in_pay_biz_only else "FALSE",
-                    "payment_biz_start": in_pay_biz_start.strip() or "16:00",
-                    "payment_biz_end": in_pay_biz_end.strip() or "22:00",
-                    "payment_wknd_biz_start": in_pay_wknd_start.strip() or "12:00",
-                    "payment_wknd_biz_end": in_pay_wknd_end.strip() or "22:00",
-                    "payment_wknd_break_start": in_pay_wknd_brk_start.strip(),
-                    "payment_wknd_break_end": in_pay_wknd_brk_end.strip(),
+                    "payment_biz_start": format_hhmm4(in_pay_biz_start) or "16:00",
+                    "payment_biz_end": format_hhmm4(in_pay_biz_end) or "22:00",
+                    "payment_wknd_biz_start": format_hhmm4(in_pay_wknd_start) or "12:00",
+                    "payment_wknd_biz_end": format_hhmm4(in_pay_wknd_end) or "22:00",
+                    "payment_wknd_break_start": format_hhmm4(in_pay_wknd_brk_start),
+                    "payment_wknd_break_end": format_hhmm4(in_pay_wknd_brk_end),
                     "payment_excluded_senders": in_pay_excluded_senders.strip(),
                 },
                 f"✅ [{selected_store}] 웨이팅 · 입금 설정을 저장했습니다.",
@@ -661,6 +663,7 @@ elif active_section == "알림 · 발주 · 소모품":
             in_hds_phone = hds_c2.text_input(
                 "식자재 발주 문자 수신번호",
                 value=str(current_cfg.get("haedamsun_phone", "010-3299-9461") or "010-3299-9461"),
+                placeholder="숫자만 입력 (예: 01032999461)",
             )
             in_ledger_email = hds_c3.text_input(
                 "거래원장 수신 공용 이메일",
@@ -677,7 +680,7 @@ elif active_section == "알림 · 발주 · 소모품":
                 value=(current_cfg.get("receipt_paper_enabled", "TRUE").upper() == "TRUE"),
             )
             rp_c1, rp_c2, rp_c3 = st.columns([1.2, 1.1, 0.9])
-            in_rp_vendor = rp_c1.text_input("포스사 주문 전화번호", value=current_cfg.get("receipt_paper_vendor_phone", "1544-4549"))
+            in_rp_vendor = rp_c1.text_input("포스사 주문 전화번호", value=current_cfg.get("receipt_paper_vendor_phone", "1544-4549"), placeholder="숫자만 입력 (예: 15444549)")
             in_rp_sales_th = rp_c2.number_input(
                 "주문 알림 누적매출 기준 (원)",
                 min_value=10000000,
@@ -732,12 +735,12 @@ elif active_section == "알림 · 발주 · 소모품":
                     "tg_alert_reg_change": "FALSE" if in_target_reg_change == "끄기" else "TRUE",
                     "tg_alert_wage_change": "FALSE" if in_target_wage_change == "끄기" else "TRUE",
                     "haedamsun_contact": in_hds_contact.strip(),
-                    "haedamsun_phone": in_hds_phone.strip() or "010-3299-9461",
+                    "haedamsun_phone": format_kr_phone(in_hds_phone) or "010-3299-9461",
                     "ledger_email": in_ledger_email.strip() or "bdgrill0524@gmail.com",
                     "drive_webapp_url": in_webapp_url.strip(),
                     "sender_email": in_sender_email.strip(),
                     "receipt_paper_enabled": "TRUE" if in_rp_enabled else "FALSE",
-                    "receipt_paper_vendor_phone": in_rp_vendor.strip() or "1544-4549",
+                    "receipt_paper_vendor_phone": format_kr_phone(in_rp_vendor) or "1544-4549",
                     "receipt_paper_sales_threshold": str(int(in_rp_sales_th)),
                     "receipt_paper_days_threshold": str(int(in_rp_days_th)),
                     "bot_poll_interval_sec": str(int(in_bot_poll_sec)),
