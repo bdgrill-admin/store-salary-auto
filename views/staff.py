@@ -8,9 +8,15 @@
 from __future__ import annotations
 
 import datetime
+import importlib
 import re
 import pandas as pd
 import streamlit as st
+
+import staff_alimtalk_utils as _sau_mod
+
+if not hasattr(_sau_mod, "enqueue_docs_request_notify"):
+    _sau_mod = importlib.reload(_sau_mod)
 
 from contract_utils import (
     create_new_contract,

@@ -13,6 +13,7 @@
 
 import io
 import html
+import importlib
 import re
 import time
 import json
@@ -27,6 +28,11 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.mime.base import MIMEBase
 from email import encoders
+
+import staff_alimtalk_utils as _sau_mod
+
+if not hasattr(_sau_mod, "enqueue_docs_request_notify"):
+    _sau_mod = importlib.reload(_sau_mod)
 
 from contract_utils import create_new_contract
 from store_registry import (

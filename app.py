@@ -14,7 +14,42 @@
 ================================================================================
 """
 
+import importlib
+import os
+import sys
+
 import streamlit as st
+
+
+def _sync_hot_reloaded_modules() -> None:
+    """
+    Streamlit Cloud에서 git push 직후 페이지(views/*.py)만 재실행되고
+    기존 메모리의 공용 유틸 모듈(sys.modules)이 구버전으로 남아 ImportError가 나는 현상을 자동 복구합니다.
+    """
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    pure_backend_mods = (
+        "bot_hub_utils",
+        "ui_styles",
+        "waiting_utils",
+        "staff_doc_utils",
+        "staff_alimtalk_utils",
+        "contract_utils",
+    )
+    for mod_name in pure_backend_mods:
+        mod_obj = sys.modules.get(mod_name)
+        if mod_obj is None:
+            continue
+        mod_file = os.path.join(base_dir, f"{mod_name}.py")
+        try:
+            disk_mtime = os.stat(mod_file).st_mtime_ns
+        except OSError:
+            continue
+        if getattr(mod_obj, "__bdgrill_mtime_ns__", None) != disk_mtime:
+            mod_obj = importlib.reload(mod_obj)
+            setattr(mod_obj, "__bdgrill_mtime_ns__", disk_mtime)
+
+
+_sync_hot_reloaded_modules()
 
 st.set_page_config(
     page_title="분당그릴 통합 관리 시스템",
