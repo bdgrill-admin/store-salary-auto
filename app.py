@@ -36,6 +36,7 @@ def _sync_hot_reloaded_modules() -> None:
         "staff_alimtalk_utils",
         "contract_utils",
         "schedule_utils",
+        "schedule_board_component",
         "ingredients_ui",
     )
     for mod_name in pure_backend_mods:

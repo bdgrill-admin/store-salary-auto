@@ -9,6 +9,7 @@
 """
 
 import io
+import json
 import os
 import re
 import datetime
@@ -31,6 +32,16 @@ WEEKLY_HEADERS = ["주차", "구분", "이름", "월", "화", "수", "목", "금
 WEEKDAY_TIME_PRESETS = ["휴무", "16:00", "17:00", "17:30", "18:00", "직접입력"]
 WEEKEND_TIME_PRESETS = ["휴무", "11:30", "12:00", "17:00", "17:30", "18:00", "12:00/17:00", "직접입력"]
 OFF_REQUEST_TOKEN = "❌휴무요청"
+
+DEFAULT_TARGET_TO = {
+    "월": {"lunch": 0, "dinner": 3},
+    "화": {"lunch": 0, "dinner": 3},
+    "수": {"lunch": 0, "dinner": 3},
+    "목": {"lunch": 0, "dinner": 3},
+    "금": {"lunch": 0, "dinner": 4},
+    "토": {"lunch": 2, "dinner": 4},
+    "일": {"lunch": 2, "dinner": 4},
+}
 
 
 def kst_now() -> datetime.datetime:
@@ -70,12 +81,23 @@ def get_selectable_weeks(ref_date: datetime.date = None) -> tuple:
     return options, default_idx
 
 
-def _extract_active_part_names(rows: list) -> list:
-    """'파트타임' 탭 원본 행에서 재직 중 실근무자명 목록을 추출합니다."""
+def _clean_int_val(val) -> int:
+    s = re.sub(r"[^\d.-]", "", str(val or "").strip())
+    if not s or s in ("-", ".", "-."):
+        return 0
+    try:
+        return max(0, int(round(float(s))))
+    except Exception:
+        return 0
+
+
+def _extract_active_part_info(rows: list) -> tuple[list[str], dict[str, int]]:
+    """'파트타임' 탭 원본 행에서 재직 중 실근무자명 목록과 {실근무자명: 시급} 맵을 함께 추출합니다."""
     if len(rows) < 2:
-        return []
+        return [], {}
     headers = [c.strip() for c in rows[0]]
-    names = []
+    names: list[str] = []
+    wage_map: dict[str, int] = {}
     for r in rows[1:]:
         d = {headers[j]: (r[j].strip() if j < len(r) else "") for j in range(len(headers)) if headers[j]}
         reg_nm = d.get("이름", "").strip()
@@ -87,27 +109,66 @@ def _extract_active_part_names(rows: list) -> list:
         real_nm = act_nm or (memo_nm if (memo_nm and "퇴사" not in memo_nm and len(memo_nm) <= 5) else reg_nm)
         if real_nm not in names:
             names.append(real_nm)
+        w_val = _clean_int_val(d.get("시급", 0))
+        if w_val > 0:
+            wage_map[real_nm] = w_val
+    return names, wage_map
+
+
+def _extract_active_reg_list(rows: list) -> list[dict]:
+    """'정규직' 탭에서 재직 중인 정규직 직원 목록({'name', 'memo'})을 추출합니다."""
+    if len(rows) < 2:
+        return []
+    headers = [c.strip() for c in rows[0]]
+    out: list[dict] = []
+    seen: set[str] = set()
+    for r in rows[1:]:
+        d = {headers[j]: (r[j].strip() if j < len(r) else "") for j in range(len(headers)) if headers[j]}
+        reg_nm = d.get("이름", "").strip()
+        act_nm = d.get("실근무자", "").strip()
+        st_val = d.get("상태", "재직").strip()
+        if not reg_nm or st_val == "퇴사":
+            continue
+        real_nm = act_nm or reg_nm
+        if real_nm not in seen:
+            seen.add(real_nm)
+            out.append({"name": real_nm, "memo": d.get("메모", "").strip()})
+    return out
+
+
+def _extract_active_part_names(rows: list) -> list:
+    names, _ = _extract_active_part_info(rows)
     return names
 
 
 @st.cache_data(ttl=20, show_spinner="주간 스케줄 데이터를 불러오는 중...")
-def load_schedule_bundle(db_id: str, cache_ver: int = 0):
+def load_schedule_rich_bundle(db_id: str, cache_ver: int = 0):
     """
-    1회의 values_batch_get으로 파트타임 명부, 주간스케줄_고정, 주간스케줄을 한 번에 로드합니다.
-    반환: (active_part_names: list, df_fixed: DataFrame, df_weekly: DataFrame)
+    단 1회 values_batch_get으로 파트타임(시급 포함), 정규직, 주간스케줄_고정, 주간스케줄, 정규직근태변동을 통합 로드합니다.
+    반환: (active_part_names, df_fixed, df_weekly, part_wage_map, active_reg_list, reg_change_records)
     """
     _ = cache_ver
     ss = get_cached_spreadsheet(db_id)
     titles = [ws.title.strip() for ws in ss.worksheets()]
 
-    target_tabs = [t for t in ["파트타임", "주간스케줄_고정", "주간스케줄"] if t in titles]
+    reg_chg_tab = (
+        "정규직근태변동"
+        if "정규직근태변동" in titles
+        else ("정직원근태변동" if "정직원근태변동" in titles else "")
+    )
+    base_candidates = ["파트타임", "정규직", "주간스케줄_고정", "주간스케줄"]
+    if reg_chg_tab:
+        base_candidates.append(reg_chg_tab)
+    target_tabs = [t for t in base_candidates if t in titles]
+
     values_map = {}
     if target_tabs:
-        res = ss.values_batch_get([f"'{t}'!A:P" for t in target_tabs])
+        res = ss.values_batch_get([f"'{t}'!A:Q" for t in target_tabs])
         for tab_name, vr in zip(target_tabs, res.get("valueRanges", [])):
             values_map[tab_name] = vr.get("values", [])
 
-    active_part_names = _extract_active_part_names(values_map.get("파트타임", []))
+    active_part_names, part_wage_map = _extract_active_part_info(values_map.get("파트타임", []))
+    active_reg_list = _extract_active_reg_list(values_map.get("정규직", []))
 
     def _to_df(rows: list, expected_cols: list):
         out = []
@@ -138,6 +199,22 @@ def load_schedule_bundle(db_id: str, cache_ver: int = 0):
             (df_weekly["주차"].str.strip() != "") & (df_weekly["이름"].str.strip() != "")
         ].copy()
 
+    reg_change_records: list[dict] = []
+    if reg_chg_tab and reg_chg_tab in values_map:
+        rc_rows = values_map[reg_chg_tab]
+        if len(rc_rows) >= 2:
+            rc_hdr = [c.strip() for c in rc_rows[0]]
+            for r in rc_rows[1:]:
+                rec = {rc_hdr[j]: (_clean_text_cell(r[j]) if j < len(r) else "") for j in range(len(rc_hdr)) if rc_hdr[j]}
+                if rec.get("발생일") and rec.get("이름"):
+                    reg_change_records.append(rec)
+
+    return active_part_names, df_fixed, df_weekly, part_wage_map, active_reg_list, reg_change_records
+
+
+def load_schedule_bundle(db_id: str, cache_ver: int = 0):
+    """기존 호출부 하위 호환용 래퍼 (동일 캐시 공유)."""
+    active_part_names, df_fixed, df_weekly, _, _, _ = load_schedule_rich_bundle(db_id, cache_ver=cache_ver)
     return active_part_names, df_fixed, df_weekly
 
 
@@ -599,3 +676,200 @@ def generate_schedule_png(store_title: str, monday: datetime.date, df_confirmed:
         tuple(rows_list),
         counts_tuple,
     )
+
+
+def clear_schedule_caches() -> None:
+    load_schedule_rich_bundle.clear()
+
+
+def parse_target_to_config(app_cfg: dict | None) -> dict[str, dict[str, int]]:
+    """환경설정의 'sched_target_to_json'에서 요일·타임별 목표 인원(T/O)을 파싱합니다."""
+    out = {d: dict(DEFAULT_TARGET_TO[d]) for d in DAY_NAMES}
+    raw = str((app_cfg or {}).get("sched_target_to_json") or "").strip()
+    if not raw:
+        return out
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            for d in DAY_NAMES:
+                item = parsed.get(d)
+                if isinstance(item, dict):
+                    out[d]["lunch"] = max(0, min(20, int(item.get("lunch", out[d]["lunch"]) or 0)))
+                    out[d]["dinner"] = max(0, min(20, int(item.get("dinner", out[d]["dinner"]) or 0)))
+    except Exception:
+        pass
+    return out
+
+
+def parse_reg_off_config(app_cfg: dict | None, active_reg_list: list[dict] | None = None) -> dict[str, list[str]]:
+    """
+    환경설정의 'sched_reg_off_json'에서 정규직별 주간 고정 휴무요일({이름: ['월']})을 파싱합니다.
+    저장된 설정이 없는 정규직은 명부 메모(예: '월휴무', '화요일 휴무')에서 자동 추론합니다.
+    """
+    saved: dict[str, list[str]] = {}
+    raw = str((app_cfg or {}).get("sched_reg_off_json") or "").strip()
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                for k, v in parsed.items():
+                    if isinstance(v, list):
+                        saved[str(k).strip()] = [d for d in v if d in DAY_NAMES]
+                    elif isinstance(v, str) and v in DAY_NAMES:
+                        saved[str(k).strip()] = [v]
+        except Exception:
+            pass
+
+    for emp in (active_reg_list or []):
+        nm = str(emp.get("name") or "").strip()
+        if not nm or nm in saved:
+            continue
+        memo = str(emp.get("memo") or "").strip()
+        inferred = []
+        for d in DAY_NAMES:
+            if re.search(rf"(?<!요){d}(?:요일)?\s*휴무", memo):
+                inferred.append(d)
+        saved[nm] = inferred
+    return saved
+
+
+def resolve_weekly_reg_offs(
+    monday: datetime.date,
+    active_reg_list: list[dict],
+    reg_off_cfg: dict[str, list[str]],
+    reg_change_records: list[dict] | None = None,
+) -> dict[str, list[str]]:
+    """
+    선택 주차의 요일별 정규직 휴무자 명단을 반환합니다.
+    - 기본 고정 휴무요일(reg_off_cfg) + 해당 주 '정규직근태변동'(대체휴무·기타휴무 추가 / 추가출근 제외) 반영
+    """
+    dates = get_week_dates(monday)
+    date_to_day = {dt.strftime("%Y-%m-%d"): DAY_NAMES[i] for i, dt in enumerate(dates)}
+    active_names = {str(x.get("name") or "").strip() for x in (active_reg_list or []) if str(x.get("name") or "").strip()}
+
+    day_offs: dict[str, list[str]] = {d: [] for d in DAY_NAMES}
+    for nm, days in (reg_off_cfg or {}).items():
+        if active_names and nm not in active_names:
+            continue
+        for d in days:
+            if d in day_offs and nm not in day_offs[d]:
+                day_offs[d].append(nm)
+
+    for rec in (reg_change_records or []):
+        raw_dt = str(rec.get("발생일") or "").strip()[:10].replace(".", "-").replace("/", "-")
+        d_col = date_to_day.get(raw_dt)
+        nm = str(rec.get("이름") or "").strip()
+        gubun = str(rec.get("구분") or "").strip()
+        if not d_col or not nm or (active_names and nm not in active_names):
+            continue
+        if any(k in gubun for k in ("휴무", "결근", "차감", "대체", "➖", "🔄")):
+            tag = f"{nm}(대휴)" if "대체" in gubun else f"{nm}(휴무)"
+            if nm not in day_offs[d_col] and tag not in day_offs[d_col]:
+                day_offs[d_col].append(tag)
+        elif "추가" in gubun or "➕" in gubun:
+            day_offs[d_col] = [x for x in day_offs[d_col] if x != nm]
+
+    return day_offs
+
+
+def _hhmm_str_to_hours(hhmm: str, default_h: float) -> float:
+    m = re.match(r"^(\d{1,2})\s*:\s*(\d{2})", str(hhmm or "").strip())
+    if not m:
+        return default_h
+    return int(m.group(1)) + int(m.group(2)) / 60.0
+
+
+def estimate_shift_hours(
+    time_str: str,
+    close_hhmm: str = "22:00",
+    lunch_end_hhmm: str = "15:00",
+) -> float:
+    """
+    스케줄 셀 문자열('17:00', '12:00/17:00', '17:00~21:30' 등)로부터 예상 근무시간(시간 단위)을 계산합니다.
+    """
+    clean = normalize_time_cell(time_str)
+    if not clean:
+        return 0.0
+    close_h = _hhmm_str_to_hours(close_hhmm, 22.0)
+    if close_h <= 6.0:
+        close_h += 24.0
+    lunch_end_h = _hhmm_str_to_hours(lunch_end_hhmm, 15.0)
+
+    total_h = 0.0
+    tokens = [tok.strip() for tok in re.split(r"[/,]+", clean) if tok.strip()]
+    for tok in tokens:
+        m_rng = re.match(r"^(\d{1,2}):(\d{2})\s*[~-]\s*(\d{1,2}):(\d{2})$", tok)
+        if m_rng:
+            sh = int(m_rng.group(1)) + int(m_rng.group(2)) / 60.0
+            eh = int(m_rng.group(3)) + int(m_rng.group(4)) / 60.0
+            if eh <= sh:
+                eh += 24.0
+            total_h += min(14.0, max(0.5, eh - sh))
+            continue
+        m_st = re.match(r"^(\d{1,2}):(\d{2})", tok)
+        if m_st:
+            sh = int(m_st.group(1)) + int(m_st.group(2)) / 60.0
+            if sh < 15.0:
+                dur = lunch_end_h - sh if lunch_end_h > sh else 3.0
+                total_h += min(10.0, max(2.0, dur))
+            else:
+                dur = close_h - sh if close_h > sh else 4.5
+                total_h += min(12.0, max(2.0, dur))
+    return round(total_h, 2)
+
+
+def estimate_weekly_labor_stats(
+    df_week: pd.DataFrame,
+    part_wage_map: dict[str, int],
+    close_hhmm: str = "22:00",
+    lunch_end_hhmm: str = "15:00",
+    fallback_wage: int = 12000,
+) -> dict:
+    """
+    [관리자 전용] 주간 배정표 기준 직원별 예상 근무시간 · 주 15시간 초과 여부 · 예상 주간 파트 인건비를 계산합니다.
+    """
+    per_emp: dict[str, dict] = {}
+    total_shifts = 0
+    total_hours = 0.0
+    total_pay = 0
+    over_15h_names: list[str] = []
+
+    if df_week is not None and not df_week.empty:
+        for _, r in df_week.iterrows():
+            nm = _clean_text_cell(r.get("이름", ""))
+            if not nm:
+                continue
+            emp_shifts = 0
+            emp_hours = 0.0
+            for d in DAY_NAMES:
+                t_val = normalize_time_cell(r.get(d, ""))
+                if not t_val:
+                    continue
+                h = estimate_shift_hours(t_val, close_hhmm=close_hhmm, lunch_end_hhmm=lunch_end_hhmm)
+                if h > 0:
+                    emp_shifts += 1
+                    emp_hours += h
+            emp_hours = round(emp_hours, 2)
+            wage = int(part_wage_map.get(nm) or fallback_wage)
+            est_pay = int(round(emp_hours * wage))
+            is_over = emp_hours >= 15.0
+            if is_over:
+                over_15h_names.append(nm)
+            per_emp[nm] = {
+                "shifts": emp_shifts,
+                "hours": emp_hours,
+                "over_15h": is_over,
+                "wage": wage,
+                "est_pay": est_pay,
+            }
+            total_shifts += emp_shifts
+            total_hours += emp_hours
+            total_pay += est_pay
+
+    return {
+        "per_emp": per_emp,
+        "total_shifts": total_shifts,
+        "total_hours": round(total_hours, 1),
+        "total_pay": total_pay,
+        "over_15h_names": over_15h_names,
+    }

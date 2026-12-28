@@ -937,7 +937,6 @@ export default function (component) {
 """
 
 
-@st.cache_resource
 def _get_roster_component():
     return st.components.v2.component(
         "bdgrill_staff_roster_table_v4",

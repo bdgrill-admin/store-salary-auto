@@ -1657,7 +1657,6 @@ export default function (component) {
 }
 """
 
-@st.cache_resource
 def _get_kiosk_component():
     return st.components.v2.component(
         "bdgrill_waiting_kiosk_v2",
