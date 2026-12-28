@@ -65,12 +65,14 @@ export default function (component) {
 }
 """
 
-_LITE_POST_COMPONENT = st.components.v2.component(
-    "bdgrill_lite_ticket_post",
-    html="<div></div>",
-    css=":host { display:none; width:0; height:0; }",
-    js=_LITE_POST_JS,
-)
+@st.cache_resource
+def _get_lite_post_component():
+    return st.components.v2.component(
+        "bdgrill_lite_ticket_post",
+        html="<div></div>",
+        css=":host { display:none; width:0; height:0; }",
+        js=_LITE_POST_JS,
+    )
 
 
 def _resolve_store_fast() -> tuple[str, dict]:
@@ -156,7 +158,7 @@ if _is_lite_sync or _is_lite_cancel:
             "ticket": tk_payload,
             "nonce": f"{now_dt.timestamp()}",
         }
-        _LITE_POST_COMPONENT(data={"payload": sync_msg}, key=f"lite_post_{_l_raw_ticket}")
+        _get_lite_post_component()(data={"payload": sync_msg}, key=f"lite_post_{_l_raw_ticket}")
 
     _run_lite_sync_fragment()
     st.stop()
@@ -551,7 +553,7 @@ ticket_param = str(st.query_params.get("ticket", "") or "").split("~")[0].strip(
 
 _pending_standalone_tok = st.session_state.pop("_switch_standalone_tok", "")
 if _pending_standalone_tok:
-    _LITE_POST_COMPONENT(
+    _get_lite_post_component()(
         data={
             "payload": {
                 "type": "BDGRILL_SWITCH_TO_STANDALONE",
@@ -615,7 +617,7 @@ def render_live_ticket_view(wait_id: str):
     now_hm = kst_now().strftime("%H:%M:%S")
 
     if ticket is None:
-        st.markdown(
+        _md_html(
             """
             <div class="bg-slip">
                 <div class="bg-slip-kicker bg-slip-kicker-muted">TICKET EXPIRED</div>
@@ -626,8 +628,7 @@ def render_live_ticket_view(wait_id: str):
                     전일 대기표는 영업 종료 후 개인정보 보호를 위해 자동 파기됩니다.
                 </div>
             </div>
-            """,
-            unsafe_allow_html=True,
+            """
         )
         if st.button("새로 웨이팅 등록하기", type="primary", width="stretch"):
             st.query_params.pop("ticket", None)
@@ -652,7 +653,7 @@ def render_live_ticket_view(wait_id: str):
     )
 
     if status == STATUS_CALLED:
-        st.markdown(
+        _md_html(
             f"""
             <div class="bg-slip bg-slip-called">
                 <div class="bg-slip-kicker">NOW CALLING · 입장 안내</div>
@@ -667,14 +668,13 @@ def render_live_ticket_view(wait_id: str):
                     호출 시각 {call_t or now_hm[:5]} · 매장 문의 <a href="tel:{html.escape(store_phone)}" target="_top" style="color:#1C1A17;font-weight:700;">{html.escape(store_phone)}</a>
                 </div>
             </div>
-            """,
-            unsafe_allow_html=True,
+            """
         )
     elif status == STATUS_WAITING:
         hero_label = "바로 다음 순서입니다" if teams_ahead == 0 else f"내 앞 대기 {teams_ahead}팀"
         notice_rich = _format_wait_notice_html(wait_notice)
         flow_signal = html.escape(compute_recent_seating_signal(df_today, today_str, kst_now()))
-        st.markdown(
+        _md_html(
             f"""
             <div class="bg-slip">
                 <div class="bg-slip-kicker">WAITING · 대기 접수됨</div>
@@ -696,11 +696,10 @@ def render_live_ticket_view(wait_id: str):
                     접수 {reg_t} ({waited_min}분 경과) · 현재 전체 대기 {total_active}팀
                 </div>
             </div>
-            """,
-            unsafe_allow_html=True,
+            """
         )
     elif status == STATUS_SEATED:
-        st.markdown(
+        _md_html(
             f"""
             <div class="bg-slip">
                 <div class="bg-slip-kicker bg-slip-kicker-muted">SEATED · 입장 완료</div>
@@ -709,20 +708,18 @@ def render_live_ticket_view(wait_id: str):
                     입장이 완료되었습니다.<br/>분당그릴에서 따뜻하고 편안한 식사 시간 되시기 바랍니다.
                 </div>
             </div>
-            """,
-            unsafe_allow_html=True,
+            """
         )
     else:
         lbl = "미입장(노쇼)으로 대기가 종료되었습니다" if status == STATUS_NOSHOW else "웨이팅이 취소되었습니다"
-        st.markdown(
+        _md_html(
             f"""
             <div class="bg-slip">
                 <div class="bg-slip-kicker bg-slip-kicker-muted">CLOSED · 대기 종료</div>
                 <div class="bg-slip-call-pill" style="margin-top:0.6rem;"><span>호출번호 <b>{num:02d}번</b> · {name} ({party}명)</span></div>
                 <div style="font-size:0.86rem;color:#7A7369;">{lbl}</div>
             </div>
-            """,
-            unsafe_allow_html=True,
+            """
         )
 
     if status in ACTIVE_STATUSES:
@@ -840,7 +837,7 @@ if not waiting_open:
             or "현재 현장 웨이팅 접수가 마감되었습니다. 입장 가능 여부는 매장 직원에게 문의해 주세요."
         ).strip()
     )
-    st.markdown(
+    _md_html(
         f"""
         <div class="bg-slip">
             <div class="bg-slip-kicker">WAITING CLOSED</div>
@@ -850,8 +847,7 @@ if not waiting_open:
             <div style="font-size:0.86rem;color:#4A453E;line-height:1.6;">{close_msg}</div>
             <div class="bg-slip-meta">매장 문의: <a href="tel:{html.escape(store_phone)}" target="_top" style="color:#1C1A17;font-weight:700;">{html.escape(store_phone)}</a></div>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
     st.stop()
 
@@ -861,7 +857,7 @@ active_perk_banner_html = (
     else ""
 )
 
-st.markdown(
+_md_html(
     f"""
     <div class="bg-pub-ledger">
         <div class="bg-pub-ledger-top">
@@ -873,8 +869,7 @@ st.markdown(
             <div class="bg-pub-notice">{_format_wait_notice_html(wait_notice)}</div>
         </div>
     </div>
-    """,
-    unsafe_allow_html=True,
+    """
 )
 
 with st.container(border=True):

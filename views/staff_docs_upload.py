@@ -135,12 +135,12 @@ raw_tok = str(st.query_params.get("tok", "") or "").strip()
 focus_type = unquote(str(st.query_params.get("type", "") or "")).strip()
 
 st.markdown(
-    f"""
-    <div class="bg-doc-hdr">
-        <div class="bg-doc-title">{store_title} · 직원 보건증 및 인사서류 제출</div>
-        <div class="bg-doc-sub">별도 로그인 없이 스마트폰 카메라로 촬영하거나 사진·PDF 파일을 선택해 바로 제출하실 수 있습니다.</div>
-    </div>
-    """,
+    (
+        '<div class="bg-doc-hdr">'
+        f'<div class="bg-doc-title">{store_title} · 직원 보건증 및 인사서류 제출</div>'
+        '<div class="bg-doc-sub">별도 로그인 없이 스마트폰 카메라로 촬영하거나 사진·PDF 파일을 선택해 바로 제출하실 수 있습니다.</div>'
+        '</div>'
+    ),
     unsafe_allow_html=True,
 )
 
