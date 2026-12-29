@@ -185,90 +185,97 @@ _BOARD_CSS = r"""
   color: #FFFFFF;
 }
 
-/* ---- 3) 요일별 목표 T/O 구멍 신호등 + 정규직 휴무일 카드 바 ---- */
-.sb-days-strip {
+/* ---- 3) 모바일 '요일별' 모드 전용 슬림 1줄 요일 탭 ('7일표' 모드에서는 완전 숨김) ---- */
+.sb-slim-daytabs {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
-}
-.sb-day-card {
+  gap: 4px;
+  background: #F1F5F9;
+  padding: 4px;
   border-radius: 9px;
-  padding: 7px 6px;
-  text-align: center;
-  border: 1.5px solid #CBD5E1;
-  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+}
+.sb-sdt-btn {
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  padding: 5px 2px;
   cursor: pointer;
-  transition: transform 0.08s ease, box-shadow 0.1s ease;
+  font-family: inherit;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 3px;
+  gap: 1px;
+  color: #334155;
 }
-.sb-day-card:hover {
-  transform: translateY(-1px);
-}
-.sb-day-card.sel {
-  outline: 2.5px solid #0F172A;
-  outline-offset: 1px;
-}
-.sb-day-card.short {
-  background: #FFF1F2;
-  border-color: #FDA4AF;
-}
-.sb-day-card.ok {
-  background: #F0FDF4;
-  border-color: #86EFAC;
-}
-.sb-day-card.over {
-  background: #FFFBEB;
-  border-color: #FCD34D;
-}
-.sb-d-top {
-  font-size: 0.8rem;
+.sb-sdt-btn .d-nm {
+  font-size: 0.78rem;
   font-weight: 800;
-  color: #1E293B;
-  white-space: nowrap;
 }
-.sb-d-top .dt {
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: #64748B;
-}
-.sb-d-top.sat { color: #1D4ED8; }
-.sb-d-top.sun { color: #DC2626; }
-.sb-d-cnt {
-  font-size: 0.92rem;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.15;
-}
-.sb-day-card.short .sb-d-cnt { color: #BE123C; }
-.sb-day-card.ok .sb-d-cnt { color: #15803D; }
-.sb-day-card.over .sb-d-cnt { color: #B45309; }
-.sb-d-st {
+.sb-sdt-btn .d-nm.sat { color: #1D4ED8; }
+.sb-sdt-btn .d-nm.sun { color: #DC2626; }
+.sb-sdt-btn .d-cnt {
   font-size: 0.69rem;
-  font-weight: 800;
+  font-weight: 700;
+  color: #64748B;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.sb-day-card.short .sb-d-st { color: #BE123C; }
-.sb-day-card.ok .sb-d-st { color: #166534; }
-.sb-day-card.over .sb-d-st { color: #92400E; }
+.sb-sdt-btn.sel {
+  background: #0F172A;
+  color: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
+}
+.sb-sdt-btn.sel .d-nm,
+.sb-sdt-btn.sel .d-cnt {
+  color: #FFFFFF;
+}
+
 .sb-reg-off {
-  font-size: 0.67rem;
+  display: inline-block;
+  font-size: 0.66rem;
   font-weight: 800;
   color: #4338CA;
   background: #EEF2FF;
   border: 1px solid #C7D2FE;
   border-radius: 4px;
   padding: 1px 5px;
+  margin-top: 2px;
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* ---- 4) 7일 전체 터치 격자 뷰 (PC 기본 · 좌측 이름 Sticky 고정) ---- */
+/* ---- 4) 7일 전체 터치 격자 뷰 (요일 헤더 안 담백한 인원수 표시 · 좌측 이름 Sticky 고정) ---- */
+.sb-th-top {
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.sb-th-dt {
+  font-weight: 600;
+  font-size: 0.72rem;
+  color: #64748B;
+  margin-left: 2px;
+}
+.sb-th-cnt {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #1E293B;
+  background: #E2E8F0;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+.sb-th-cnt.zero {
+  color: #94A3B8;
+  background: #F1F5F9;
+  font-weight: 600;
+}
 .sb-grid-wrap {
   width: 100%;
   overflow-x: auto;
@@ -719,17 +726,6 @@ table.sb-tbl tbody tr:hover td.sticky-nm {
 }
 
 @media (max-width: 768px) {
-  .sb-days-strip {
-    grid-template-columns: repeat(7, minmax(64px, 1fr));
-    overflow-x: auto;
-    padding-bottom: 2px;
-  }
-  .sb-day-card {
-    padding: 6px 4px;
-  }
-  .sb-d-cnt {
-    font-size: 0.82rem;
-  }
   .sb-save-actions {
     width: 100%;
   }
@@ -895,7 +891,7 @@ export default function (component) {
   function computeDayStats() {
     const hdrs = Array.isArray(st.data.day_headers) ? st.data.day_headers : [];
     return DAYS.map((dayKey, idx) => {
-      const h = hdrs[idx] || { day: dayKey, date: "", is_weekend: idx >= 5, target_lunch: 0, target_dinner: 3, reg_offs: [] };
+      const h = hdrs[idx] || { day: dayKey, date: "", is_weekend: idx >= 5, reg_offs: [] };
       let total = 0;
       let lunch = 0;
       let dinner = 0;
@@ -913,46 +909,25 @@ export default function (component) {
           dinner += 1;
         }
       });
-      const tL = Number(h.target_lunch || 0);
-      const tD = Number(h.target_dinner || 0);
-      let status = "ok";
-      let cntTxt = "";
-      let stTxt = "✅ 적정";
 
-      if (h.is_weekend && tL > 0) {
-        cntTxt = `점심${lunch}/${tL} · 저녁${dinner}/${tD}`;
-        const shortL = Math.max(0, tL - lunch);
-        const shortD = Math.max(0, tD - dinner);
-        if (shortL > 0 || shortD > 0) {
-          status = "short";
-          stTxt = `🚨 ${shortL + shortD}명 부족`;
-        } else if (lunch > tL || dinner > tD) {
-          status = "over";
-          stTxt = `⚠️ ${Math.max(0, lunch - tL) + Math.max(0, dinner - tD)}명 초과`;
-        }
-      } else {
-        cntTxt = `${total}/${tD}명`;
-        if (total < tD) {
-          status = "short";
-          stTxt = `🚨 ${tD - total}명 부족`;
-        } else if (total > tD) {
-          status = "over";
-          stTxt = `⚠️ ${total - tD}명 초과`;
-        }
+      const isWknd = Boolean(h.is_weekend || idx >= 5);
+      let cntTxt = `${total}명`;
+      let mobileTabCnt = `${total}명`;
+      if (total > 0 && (isWknd || lunch > 0)) {
+        cntTxt = `점심${lunch} · 저녁${dinner}`;
+        mobileTabCnt = isWknd ? `${lunch}·${dinner}` : `${total}명`;
       }
+
       return {
         day: dayKey,
         date: h.date || "",
-        is_weekend: Boolean(h.is_weekend),
+        is_weekend: isWknd,
         reg_offs: Array.isArray(h.reg_offs) ? h.reg_offs : [],
         total,
         lunch,
         dinner,
-        tL,
-        tD,
-        status,
         cntTxt,
-        stTxt,
+        mobileTabCnt,
       };
     });
   }
@@ -1000,7 +975,7 @@ export default function (component) {
   function render() {
     const showCost = Boolean(st.data.show_cost_guardrail) && isWeekly;
     const costStats = showCost ? computeCostStats() : null;
-    const dayStats = isWeekly ? computeDayStats() : [];
+    const dayStats = computeDayStats();
 
     /* 1) 관리자 전용 인건비 가드레일 바 */
     let costBarHtml = "";
@@ -1074,39 +1049,22 @@ export default function (component) {
       </div>
     `;
 
-    /* 3) 7일 T/O 신호등 + 정규직 휴무일 카드 */
+    /* 3) 상단 큰 카드 줄 제거 — 모바일 '요일별' 모드일 때만 슬림 1줄 요일 탭 표시 */
     let daysStripHtml = "";
-    if (isWeekly) {
-      const dCards = dayStats
+    if (st.viewMode === "day") {
+      const slimBtns = dayStats
         .map((ds, idx) => {
           const dayColorCls = idx === 5 ? "sat" : idx === 6 ? "sun" : "";
-          const selCls = st.viewMode === "day" && st.activeDayIdx === idx ? "sel" : "";
-          const regHtml = ds.reg_offs.length > 0
-            ? `<div class="sb-reg-off" title="정규직 휴무: ${esc(ds.reg_offs.join(", "))}">정규휴무: ${esc(ds.reg_offs.join("·"))}</div>`
-            : "";
+          const selCls = st.activeDayIdx === idx ? "sel" : "";
           return `
-            <div class="sb-day-card ${ds.status} ${selCls}" data-day-tab="${idx}">
-              <div class="sb-d-top ${dayColorCls}">${ds.day} <span class="dt">${esc(ds.date)}</span></div>
-              <div class="sb-d-cnt">${esc(ds.cntTxt)}</div>
-              <div class="sb-d-st">${esc(ds.stTxt)}</div>
-              ${regHtml}
-            </div>
+            <button type="button" class="sb-sdt-btn ${selCls}" data-day-tab="${idx}">
+              <span class="d-nm ${dayColorCls}">${ds.day}</span>
+              <span class="d-cnt">${esc(ds.mobileTabCnt)}</span>
+            </button>
           `;
         })
         .join("");
-      daysStripHtml = `<div class="sb-days-strip">${dCards}</div>`;
-    } else {
-      const tplTabs = DAYS.map((dk, idx) => {
-        const selCls = st.viewMode === "day" && st.activeDayIdx === idx ? "sel" : "";
-        const cnt = st.rows.filter((r) => String(r.days[dk] || "").trim() !== "").length;
-        return `
-          <div class="sb-day-card ok ${selCls}" data-day-tab="${idx}">
-            <div class="sb-d-top">${dk}요일</div>
-            <div class="sb-d-cnt">${cnt}명</div>
-          </div>
-        `;
-      }).join("");
-      daysStripHtml = `<div class="sb-days-strip">${tplTabs}</div>`;
+      daysStripHtml = `<div class="sb-slim-daytabs">${slimBtns}</div>`;
     }
 
     /* 요청 배지 헬퍼 */
@@ -1139,14 +1097,13 @@ export default function (component) {
     if (st.viewMode === "day") {
       const dIdx = st.activeDayIdx;
       const dayKey = DAYS[dIdx];
-      const ds = isWeekly ? dayStats[dIdx] : null;
-      const titleTxt = isWeekly ? `${dayKey}요일 (${ds.date}) 배정 현황` : `${dayKey}요일 기본 템플릿`;
-      const headRight = isWeekly
-        ? `<div class="sb-df-badges">
-             <span class="sb-gubun-tag">${esc(ds.cntTxt)} · ${esc(ds.stTxt)}</span>
-             ${ds.reg_offs.length > 0 ? `<span class="sb-reg-off">정규직 휴무: ${esc(ds.reg_offs.join(", "))}</span>` : ""}
-           </div>`
-        : "";
+      const ds = dayStats[dIdx];
+      const titleTxt = isWeekly ? `${dayKey}요일 (${ds.date})` : `${dayKey}요일 기본 템플릿`;
+      const headRight = `
+        <div class="sb-df-badges">
+          <span class="sb-gubun-tag fix">${esc(ds.cntTxt)}</span>
+          ${isWeekly && ds.reg_offs.length > 0 ? `<span class="sb-reg-off">정규휴무: ${esc(ds.reg_offs.join(", "))}</span>` : ""}
+        </div>`;
 
       const rowsHtml = st.rows
         .map((r, rIdx) => {
@@ -1200,8 +1157,14 @@ export default function (component) {
     } else {
       const thDays = DAYS.map((dk, idx) => {
         const cls = idx === 5 ? "sat" : idx === 6 ? "sun" : "";
-        const dtSub = isWeekly && dayStats[idx] && dayStats[idx].date ? `<br/><span style="font-weight:600;font-size:0.69rem;color:#64748B;">${esc(dayStats[idx].date)}</span>` : "";
-        return `<th class="${cls}">${dk}${dtSub}</th>`;
+        const ds = dayStats[idx];
+        const dtSpan = isWeekly && ds && ds.date ? `<span class="sb-th-dt">${esc(ds.date)}</span>` : "";
+        const zeroCls = ds.total === 0 ? "zero" : "";
+        const cntPill = `<div class="sb-th-cnt ${zeroCls}">${esc(ds.cntTxt)}</div>`;
+        const regSub = isWeekly && ds.reg_offs.length > 0
+          ? `<div><span class="sb-reg-off" title="정규직 휴무: ${esc(ds.reg_offs.join(", "))}">정규휴무: ${esc(ds.reg_offs.join("·"))}</span></div>`
+          : "";
+        return `<th class="${cls}"><div class="sb-th-top">${dk}${dtSpan}</div>${cntPill}${regSub}</th>`;
       }).join("");
 
       const trs = st.rows
@@ -1615,7 +1578,7 @@ export default function (component) {
 
 def _get_schedule_board_component():
     return st.components.v2.component(
-        "bdgrill_touch_schedule_v1",
+        "bdgrill_touch_schedule_v2",
         html=_BOARD_HTML,
         css=_BOARD_CSS,
         js=_BOARD_JS,

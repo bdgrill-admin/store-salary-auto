@@ -326,55 +326,28 @@ def _open_owner_unlock_dialog():
 
 
 # ==============================================================================
-# 모달 2: 요일별 목표 인원(T/O) & 정규직 주간 고정휴무 설정
+# 모달 2: 정규직 주간 고정휴무 설정 (표 요일 헤더에 함께 표시)
 # ==============================================================================
-@st.dialog("요일별 기준 인원(T/O) · 정규직 고정 휴무일 설정", width="large")
+@st.dialog("정규직 주간 고정 휴무일 설정")
 def _open_schedule_config_dialog():
-    st.caption("한 번 저장해 두면 매주 스케줄 보드 상단에서 **부족/초과 신호등**과 **정규직 휴무일**을 자동으로 대조해 줍니다.")
+    st.caption("정규직 직원의 고정 휴무요일을 지정해 두면 스케줄 표 상단 요일 칸에 함께 표시됩니다. *(정규직근태변동의 대휴·특근도 자동 반영)*")
     with st.form(f"sched_cfg_form_{selected_store}", border=False):
-        st.markdown("**1. 요일별 파트타임 목표 인원 (T/O)**")
-        wd_cols = st.columns(5)
-        new_to: dict[str, dict[str, int]] = {}
-        for i, d in enumerate(DAY_NAMES[:5]):
-            with wd_cols[i]:
-                d_val = st.number_input(
-                    f"{d}요일 저녁",
-                    min_value=0,
-                    max_value=15,
-                    value=int(target_to_cfg[d]["dinner"]),
-                    step=1,
-                    key=f"cfg_to_wd_{d}",
-                )
-                new_to[d] = {"lunch": 0, "dinner": int(d_val)}
-
-        wk1, wk2, wk3, wk4 = st.columns(4)
-        sat_l = wk1.number_input("토요일 점심", min_value=0, max_value=15, value=int(target_to_cfg["토"]["lunch"]), step=1)
-        sat_d = wk2.number_input("토요일 저녁", min_value=0, max_value=15, value=int(target_to_cfg["토"]["dinner"]), step=1)
-        sun_l = wk3.number_input("일요일 점심", min_value=0, max_value=15, value=int(target_to_cfg["일"]["lunch"]), step=1)
-        sun_d = wk4.number_input("일요일 저녁", min_value=0, max_value=15, value=int(target_to_cfg["일"]["dinner"]), step=1)
-        new_to["토"] = {"lunch": int(sat_l), "dinner": int(sat_d)}
-        new_to["일"] = {"lunch": int(sun_l), "dinner": int(sun_d)}
-
-        st.divider()
-        st.markdown("**2. 정규직 직원 주간 고정 휴무요일** *(정규직근태변동의 대휴/특근도 매주 자동 합산됩니다)*")
         new_reg_offs: dict[str, list[str]] = {}
         if not active_reg_list:
             st.caption("등록된 재직 정규직 직원이 없습니다.")
         else:
-            r_cols = st.columns(min(3, len(active_reg_list)))
-            for idx_r, remp in enumerate(active_reg_list):
+            for remp in active_reg_list:
                 r_nm = remp["name"]
-                with r_cols[idx_r % len(r_cols)]:
-                    picked_days = st.multiselect(
-                        f"{r_nm} 고정 휴무요일",
-                        options=DAY_NAMES,
-                        default=[x for x in reg_off_cfg.get(r_nm, []) if x in DAY_NAMES],
-                        key=f"cfg_roff_{r_nm}",
-                    )
-                    new_reg_offs[r_nm] = picked_days
+                picked_days = st.multiselect(
+                    f"{r_nm} 고정 휴무요일",
+                    options=DAY_NAMES,
+                    default=[x for x in reg_off_cfg.get(r_nm, []) if x in DAY_NAMES],
+                    key=f"cfg_roff_{r_nm}",
+                )
+                new_reg_offs[r_nm] = picked_days
 
         b1, b2 = st.columns([2.0, 1.0])
-        save_cfg = b1.form_submit_button("기준 설정 저장", type="primary", width="stretch")
+        save_cfg = b1.form_submit_button("저장", type="primary", width="stretch")
         cancel_cfg = b2.form_submit_button("닫기", width="stretch")
 
     if cancel_cfg:
@@ -382,14 +355,11 @@ def _open_schedule_config_dialog():
     if save_cfg:
         update_store_setting_keys(
             db_id,
-            {
-                "sched_target_to_json": json.dumps(new_to, ensure_ascii=False),
-                "sched_reg_off_json": json.dumps(new_reg_offs, ensure_ascii=False),
-            },
+            {"sched_reg_off_json": json.dumps(new_reg_offs, ensure_ascii=False)},
             store_name=selected_store,
         )
         load_store_settings.clear()
-        st.session_state["sched_kakao_banner"] = "✅ 요일별 기준 인원(T/O) 및 정규직 고정 휴무일이 저장되었습니다."
+        st.session_state["sched_kakao_banner"] = "✅ 정규직 고정 휴무일이 저장되었습니다."
         st.rerun()
 
 
@@ -735,7 +705,7 @@ def _render_tab_plan():
                 st.session_state[draft_nonce_key] += 1
                 st.rerun()
         with c4:
-            if st.button("⚙️ 기준인원 · 정규휴무", width="stretch", key=f"btn_to_cfg_{selected_store}") and not _dialog_opened:
+            if st.button("⚙️ 정규직 휴무", width="stretch", key=f"btn_to_cfg_{selected_store}") and not _dialog_opened:
                 _dialog_opened = True
                 _open_schedule_config_dialog()
         with c5:
