@@ -18,6 +18,13 @@
   <meta property="og:description" content="공식 한돈인증점 · 아기의자 구비 · 성남사랑상품권(chak)·성남시 아동수당 카드 가맹점 · 주말 12시 오픈" />
   <meta property="og:url" content="https://bdgrill.kr/family-dining.html" />
   <meta property="og:image" content="https://bdgrill.kr/img/family-dining.jpg" />
+  <meta property="og:image:width" content="1400" />
+  <meta property="og:image:height" content="1050" />
+  <meta property="og:image:alt" content="분당그릴 미금역 가족 외식 분위기" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="미금역 가족 외식·한돈인증점 고기집 — 분당그릴" />
+  <meta name="twitter:description" content="공식 한돈인증점 · 아기의자 구비 · 성남사랑상품권(chak)·성남시 아동수당 카드 가맹점 · 주말 12시 오픈" />
+  <meta name="twitter:image" content="https://bdgrill.kr/img/family-dining.jpg" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -48,9 +55,14 @@
     {
       "@type": "WebPage",
       "@id": "https://bdgrill.kr/family-dining.html",
+      "url": "https://bdgrill.kr/family-dining.html",
       "name": "미금역 가족 외식·한돈인증점 고기집 — 분당그릴",
       "description": "공식 한돈인증점 분당그릴의 아기의자, 성남사랑상품권(chak) 및 성남시 아동수당 카드 결제, 주말 점심 영업시간 및 가족 추천 메뉴 안내 페이지입니다.",
+      "inLanguage": "ko",
       "isPartOf": {
+        "@id": "https://bdgrill.kr/#website"
+      },
+      "about": {
         "@id": "https://bdgrill.kr/#restaurant"
       }
     },
@@ -75,10 +87,10 @@
         },
         {
           "@type": "Question",
-          "name": "주말 점심에도 영업하나요?",
+          "name": "주말 점심에도 영업하나요? 영업시간과 라스트오더가 궁금합니다.",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "네, 주말(토·일)에는 12:00 – 22:00 운영합니다. 15:00 – 17:00은 브레이크타임이며 라스트오더는 21:30입니다."
+            "text": "네, 주말(토·일)에는 12:00 – 22:00(브레이크타임 15:00 – 17:00), 평일은 16:00 – 22:00 운영하며 라스트오더는 21:30입니다."
           }
         },
         {
@@ -87,6 +99,14 @@
           "acceptedAnswer": {
             "@type": "Answer",
             "text": "100% 국내산 한돈 특숙성 삼겹살·목살 외에 테이블당 계란찜·된장국이 각 1개씩 기본 무료 제공되며, 달콤하고 부드러운 수제양념갈비(300g 내외, 20,000원), 추가 계란찜(4,000원), 시골동치미막국수(6,000원)가 가족 외식 손님께 인기가 높습니다."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "가족 외식 방문 시 주차는 어떻게 이용하나요?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "매장 앞 약 3대 주차가 가능하나 피크 시간대에는 만석인 경우가 많습니다. 만석 시 인근 주변 도로 주차 또는 파크존 미금 더 프라자 주차장·투루파킹 분당프라자 주차장·금곡동 공영주차장 등 외부 주차장을 이용해 주시기 바랍니다."
           }
         }
       ]
@@ -100,6 +120,7 @@
     * { box-sizing:border-box; }
     body { margin:0; background:var(--bg); color:var(--ink); font-family:var(--sans); line-height:1.72; word-break:keep-all; -webkit-font-smoothing:antialiased; }
     img { display:block; max-width:100%; height:auto; }
+    picture { display:contents; }
     a { color:inherit; text-decoration:none; }
     .container { max-width:1020px; margin:0 auto; padding:0 24px; }
     .topbar { position:sticky; top:0; z-index:40; background:rgba(250,248,244,0.94); backdrop-filter:blur(10px); border-bottom:1px solid var(--line); }
@@ -155,14 +176,15 @@
   <nav class="topbar" aria-label="주요 메뉴">
     <div class="container topbar-inner">
       <a class="brand" href="./">
-        <img class="brand-seal-img" src="./img/logo-seal.png" alt="분당그릴 공식 로고" width="34" height="34" />
+        <picture><source srcset="./img/logo-seal.webp" type="image/webp" /><img class="brand-seal-img" src="./img/logo-seal.png" alt="분당그릴 공식 로고" width="34" height="34" /></picture>
         <span class="brand-name">분당그릴</span>
       </a>
       <div class="nav-links">
         <a href="./">홈·차림표</a>
+        <a href="./menu-guide.html">메뉴 가이드</a>
         <a href="./group-dining.html">단체 회식</a>
         <a href="./family-dining.html" class="active">가족 외식</a>
-        <a href="./#visit">오시는 길</a>
+        <a href="./location-parking.html">오시는 길·주차</a>
       </div>
       <a class="nav-tel" href="tel:031-713-0342">031-713-0342</a>
     </div>
@@ -186,7 +208,7 @@
       </div>
 
       <div class="handon-banner">
-        <img src="./img/handon.png" alt="한돈자조금관리위원회 공식 한돈인증점 마크" width="58" height="58" />
+        <picture><source srcset="./img/handon.webp" type="image/webp" /><img src="./img/handon.png" alt="한돈자조금관리위원회 공식 한돈인증점 마크" width="58" height="58" /></picture>
         <div>
           <div class="handon-banner-title">한돈자조금관리위원회 공식 한돈인증점 (ESTD 2018)</div>
           <div class="handon-banner-sub">엄격한 심사를 통과한 100% 국내산 한돈만을 특숙성하여 참숯 화로로 제공합니다.</div>
@@ -194,13 +216,16 @@
       </div>
 
       <figure class="hero-photo" style="margin:0 0 18px 0;">
-        <img src="./img/family-dining.jpg" alt="분당그릴 미금역 매장에서 3대 가족이 한돈과 계란찜·된장국을 즐기는 가족 외식 분위기" width="1400" height="1050" />
+        <picture>
+          <source srcset="./img/family-dining.webp" type="image/webp" />
+          <img src="./img/family-dining.jpg" alt="분당그릴 미금역 매장에서 3대 가족이 한돈과 계란찜·된장국을 즐기는 가족 외식 분위기" width="1400" height="1050" fetchpriority="high" />
+        </picture>
       </figure>
 
       <div class="photo-row">
-        <div class="photo-box"><img src="./img/signboard.jpg" alt="분당그릴 미금역 매장 낮 외관 간판" width="800" height="600" /></div>
-        <div class="photo-box"><img src="./img/meat-cuts.jpg" alt="분당그릴 특숙성 한돈 삼겹살과 목살 원육" width="1400" height="1866" /></div>
-        <div class="photo-box"><img src="./img/fried-rice.jpg" alt="분당그릴 인기 식사 메뉴 제주젓갈볶음밥" width="800" height="600" /></div>
+        <div class="photo-box"><picture><source srcset="./img/signboard.webp" type="image/webp" /><img src="./img/signboard.jpg" alt="분당그릴 미금역 매장 낮 외관 간판" width="800" height="600" loading="lazy" /></picture></div>
+        <div class="photo-box"><picture><source srcset="./img/meat-cuts.webp" type="image/webp" /><img src="./img/meat-cuts.jpg" alt="분당그릴 특숙성 한돈 삼겹살과 목살 원육" width="1400" height="1866" loading="lazy" /></picture></div>
+        <div class="photo-box"><picture><source srcset="./img/fried-rice.webp" type="image/webp" /><img src="./img/fried-rice.jpg" alt="분당그릴 인기 식사 메뉴 제주젓갈볶음밥" width="800" height="600" loading="lazy" /></picture></div>
       </div>
     </div>
   </header>
@@ -234,16 +259,24 @@
         <h2>가족 외식 자주 묻는 질문</h2>
         <div class="faq-wrap">
           <details class="faq" open>
-            <summary>아기의자와 주차 공간이 있나요?</summary>
-            <p class="faq-body">아기의자가 구비되어 있습니다. 주차는 매장 앞 3대 가능하며, 피크 시간대 만석 시 매장 인근 주변 도로 주차 공간을 이용해 주셔야 합니다.</p>
+            <summary>분당그릴에 아기의자가 구비되어 있나요?</summary>
+            <p class="faq-body">네, 어린 아이와 함께 방문하시는 가족 손님을 위해 아기의자가 구비되어 있습니다. 주말 점심·저녁 피크 시간대에는 네이버 예약 또는 전화(031-713-0342)로 미리 알려주시면 편안한 자리를 안내해 드립니다.</p>
           </details>
           <details class="faq">
-            <summary>성남사랑상품권(chak)과 성남시 아동수당 카드가 되나요?</summary>
-            <p class="faq-body">네, 두 결제 수단 모두 공식 가맹점으로 정상 결제 가능합니다.</p>
+            <summary>성남사랑상품권(chak)과 성남시 아동수당 카드 결제가 가능한가요?</summary>
+            <p class="faq-body">네, 분당그릴은 성남사랑상품권(chak) 및 성남시 아동수당 카드 공식 가맹점으로 모두 정상 결제 가능합니다.</p>
           </details>
           <details class="faq">
-            <summary>주말 영업시간과 라스트오더는 몇 시인가요?</summary>
-            <p class="faq-body">주말(토·일)은 12:00 – 22:00(브레이크타임 15:00 – 17:00), 평일은 16:00 – 22:00 운영하며 라스트오더는 21:30입니다.</p>
+            <summary>주말 점심에도 영업하나요? 영업시간과 라스트오더가 궁금합니다.</summary>
+            <p class="faq-body">네, 주말(토·일)에는 12:00 – 22:00(브레이크타임 15:00 – 17:00), 평일은 16:00 – 22:00 운영하며 라스트오더는 21:30입니다.</p>
+          </details>
+          <details class="faq">
+            <summary>아이와 함께 먹기 좋은 추천 메뉴가 있나요?</summary>
+            <p class="faq-body">100% 국내산 한돈 특숙성 삼겹살·목살 외에 테이블당 계란찜·된장국이 각 1개씩 기본 무료 제공되며, 달콤하고 부드러운 수제양념갈비(300g 내외, 20,000원), 추가 계란찜(4,000원), 시골동치미막국수(6,000원)가 가족 외식 손님께 인기가 높습니다.</p>
+          </details>
+          <details class="faq">
+            <summary>가족 외식 방문 시 주차는 어떻게 이용하나요?</summary>
+            <p class="faq-body">매장 앞 약 3대 주차가 가능하나 피크 시간대에는 만석인 경우가 많습니다. 만석 시 인근 주변 도로 주차 또는 파크존 미금 더 프라자 주차장·투루파킹 분당프라자 주차장·금곡동 공영주차장 등 외부 주차장을 이용해 주시기 바랍니다. (<a href="./location-parking.html" style="text-decoration:underline;">주차·길찾기 자세히 보기</a>)</p>
           </details>
         </div>
       </div>
@@ -255,7 +288,9 @@
       <div><strong>분당그릴</strong> · 경기도 성남시 분당구 미금일로 74번길 13-3, 1층 · Tel. 031-713-0342</div>
       <div>
         <a href="./" style="text-decoration:underline;">공식 홈</a> ·
-        <a href="./group-dining.html" style="text-decoration:underline;">미금역 단체 회식 안내</a>
+        <a href="./menu-guide.html" style="text-decoration:underline;">메뉴 가이드</a> ·
+        <a href="./group-dining.html" style="text-decoration:underline;">미금역 단체 회식 안내</a> ·
+        <a href="./location-parking.html" style="text-decoration:underline;">오시는 길·주차 안내</a>
       </div>
     </div>
   </footer>

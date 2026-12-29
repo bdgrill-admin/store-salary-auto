@@ -12,13 +12,20 @@
   <link rel="icon" type="image/png" href="./img/favicon.png" />
   <link rel="apple-touch-icon" href="./img/favicon.png" />
 
-  <meta property="og:type" content="restaurant.restaurant" />
+  <meta property="og:type" content="website" />
   <meta property="og:locale" content="ko_KR" />
   <meta property="og:site_name" content="분당그릴" />
   <meta property="og:title" content="분당그릴 — 프리미엄 숙성돼지 · 미금역" />
   <meta property="og:description" content="경기도 성남시 분당구 미금일로 74번길 13-3, 1층 · 한돈인증점 · 참숯 특숙성 돼지고기 · 네이버 예약 가능" />
   <meta property="og:url" content="https://bdgrill.kr/" />
   <meta property="og:image" content="https://bdgrill.kr/img/hero-exterior.jpg" />
+  <meta property="og:image:width" content="1600" />
+  <meta property="og:image:height" content="1194" />
+  <meta property="og:image:alt" content="분당그릴 미금역 매장 저녁 전경" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="분당그릴 — 프리미엄 숙성돼지 · 미금역" />
+  <meta name="twitter:description" content="경기도 성남시 분당구 미금일로 74번길 13-3, 1층 · 공식 한돈인증점 · 참숯 특숙성 돼지고기 · 네이버 예약 가능" />
+  <meta name="twitter:image" content="https://bdgrill.kr/img/hero-exterior.jpg" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -29,6 +36,31 @@
 {
   "@context": "https://schema.org",
   "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://bdgrill.kr/#website",
+      "url": "https://bdgrill.kr/",
+      "name": "분당그릴",
+      "alternateName": "Bundang Grill",
+      "inLanguage": "ko",
+      "publisher": {
+        "@id": "https://bdgrill.kr/#restaurant"
+      }
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://bdgrill.kr/#webpage",
+      "url": "https://bdgrill.kr/",
+      "name": "분당그릴 — 프리미엄 숙성돼지 · 미금역",
+      "description": "경기도 성남시 분당구 미금일로 74번길 13-3, 1층 공식 한돈인증점 · 프리미엄 숙성 돼지고기 참숯 구이 전문점 분당그릴 공식 웹페이지입니다.",
+      "inLanguage": "ko",
+      "isPartOf": {
+        "@id": "https://bdgrill.kr/#website"
+      },
+      "about": {
+        "@id": "https://bdgrill.kr/#restaurant"
+      }
+    },
     {
       "@type": "Restaurant",
       "@id": "https://bdgrill.kr/#restaurant",
@@ -76,7 +108,7 @@
         "https://bdgrill.kr/img/family-dining.jpg"
       ],
       "telephone": "+82-31-713-0342",
-      "priceRange": "₩₩ (18,000원~20,000원 / 1인분)",
+      "priceRange": "₩₩",
       "servesCuisine": [
         "한국식 바비큐",
         "숙성 돼지고기",
@@ -160,6 +192,15 @@
             "Sunday"
           ],
           "opens": "17:00",
+          "closes": "22:00"
+        }
+      ],
+      "specialOpeningHoursSpecification": [
+        {
+          "@type": "OpeningHoursSpecification",
+          "validFrom": "2027-01-01",
+          "validThrough": "2027-01-01",
+          "opens": "16:00",
           "closes": "22:00"
         }
       ],
@@ -447,18 +488,18 @@
         },
         {
           "@type": "Question",
-          "name": "분당그릴 주차는 가능한가요?",
+          "name": "분당그릴 주차는 어떻게 이용하나요?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "매장 앞에 3대 주차 공간이 마련되어 있으나 피크 시간대에는 만석인 경우가 많아, 인근 주변 도로 주차 공간을 이용해 주셔야 합니다."
+            "text": "매장 앞에 약 3대 주차가 가능하나 피크 시간대에는 만석인 경우가 많아, 인근 주변 도로 주차 또는 파크존 미금 더 프라자 주차장·투루파킹 분당프라자 주차장·금곡동 공영주차장 등 외부 유료·공영주차장 이용을 권장합니다."
           }
         },
         {
           "@type": "Question",
-          "name": "단체 회식 최대 인원과 아기의자 여부, 결제 수단이 궁금합니다.",
+          "name": "단체 회식 최대 인원 · 아기의자 · 결제 수단이 궁금합니다.",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "단체 회식은 최대 50명까지 수용 가능하며, 가족 외식을 위한 아기의자도 구비되어 있습니다. 네이버 예약 또는 매장 전화(031-713-0342)로 사전 문의해 주세요. 신용카드·현금·계좌이체 외에 성남사랑상품권(chak) 및 성남시 아동수당 카드 결제도 가능합니다."
+            "text": "단체 회식은 최대 50명까지 수용 가능하며, 아기의자도 구비되어 있습니다. 네이버 예약 또는 매장 전화(031-713-0342)로 사전 문의해 주세요. 신용카드(법인카드 포함)·현금·계좌이체 외에 성남사랑상품권(chak)과 성남시 아동수당 카드 결제도 가능합니다."
           }
         }
       ]
@@ -493,6 +534,7 @@
       -webkit-font-smoothing: antialiased;
     }
     img { display: block; max-width: 100%; height: auto; }
+    picture { display: contents; }
     a { color: inherit; text-decoration: none; }
     .container { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
     .notice-strip {
@@ -650,17 +692,17 @@
   <nav class="topbar" aria-label="주요 메뉴">
     <div class="container topbar-inner">
       <a class="brand" href="#">
-        <img class="brand-seal-img" src="./img/logo-seal.png" alt="분당그릴 공식 로고" width="34" height="34" />
+        <picture><source srcset="./img/logo-seal.webp" type="image/webp" /><img class="brand-seal-img" src="./img/logo-seal.png" alt="분당그릴 공식 로고" width="34" height="34" /></picture>
         <span class="brand-name">분당그릴</span>
         <span class="brand-en">Bundang Grill</span>
       </a>
       <div class="nav-links">
         <a href="#story">이야기</a>
         <a href="#menu">차림표</a>
-        <a href="#space">공간</a>
+        <a href="./menu-guide.html">메뉴 가이드</a>
         <a href="./group-dining.html">단체 회식</a>
         <a href="./family-dining.html">가족 외식</a>
-        <a href="#visit">오시는 길</a>
+        <a href="./location-parking.html">오시는 길·주차</a>
       </div>
       <a class="nav-tel" href="tel:031-713-0342">031-713-0342</a>
     </div>
@@ -688,7 +730,10 @@
       </div>
 
       <figure class="hero-photo-wrap" style="margin:0;">
-        <img src="./img/hero-exterior.jpg" alt="분당그릴 저녁 매장 전경" width="1600" height="1194" fetchpriority="high" />
+        <picture>
+          <source srcset="./img/hero-exterior.webp" type="image/webp" />
+          <img src="./img/hero-exterior.jpg" alt="분당그릴 저녁 매장 전경" width="1600" height="1194" fetchpriority="high" />
+        </picture>
       </figure>
 
       <div class="hero-meta-bar">
@@ -722,7 +767,10 @@
         <div class="craft-grid">
           <div>
             <div class="craft-photo-tall">
-              <img src="./img/meat-cuts.jpg" alt="분당그릴 특숙성목살과 특숙성삼겹살 원육 단면" width="1400" height="1866" loading="lazy" />
+              <picture>
+                <source srcset="./img/meat-cuts.webp" type="image/webp" />
+                <img src="./img/meat-cuts.jpg" alt="분당그릴 특숙성목살과 특숙성삼겹살 원육 단면" width="1400" height="1866" loading="lazy" />
+              </picture>
             </div>
             <div class="photo-cap">두툼하게 손질한 분당그릴 시그니처 특숙성 원육</div>
           </div>
@@ -730,7 +778,10 @@
           <div class="craft-right">
             <div>
               <div class="craft-photo-sq">
-                <img src="./img/charcoal.jpg" alt="분당그릴 테이블 화로에 담긴 참숯" width="1200" height="1214" loading="lazy" />
+                <picture>
+                  <source srcset="./img/charcoal.webp" type="image/webp" />
+                  <img src="./img/charcoal.jpg" alt="분당그릴 테이블 화로에 담긴 참숯" width="1200" height="1214" loading="lazy" />
+                </picture>
               </div>
               <div class="photo-cap">화력과 은은한 향이 살아있는 참숯 화로</div>
             </div>
@@ -741,7 +792,7 @@
                 <h3>한돈인증점 · 최상급 특숙성 원육</h3>
                 <p>육즙이 풍부한 특숙성목살과 특숙성삼겹살부터 가브리살·통갈매기살·갈비사잇살·꼬들살까지, 매일 선별한 최상의 국내산 한돈만을 상에 올립니다.</p>
                 <div class="handon-strip">
-                  <img src="./img/handon.png" alt="우리돼지 한돈 공식 인증점 마크" width="52" height="52" loading="lazy" />
+                  <picture><source srcset="./img/handon.webp" type="image/webp" /><img src="./img/handon.png" alt="우리돼지 한돈 공식 인증점 마크" width="52" height="52" loading="lazy" /></picture>
                   <div>
                     <div class="handon-strip-title">한돈자조금관리위원회 공식 한돈인증점</div>
                     <div class="handon-strip-sub">엄격한 심사를 통과한 100% 국내산 한돈 전문 매장입니다.</div>
@@ -780,7 +831,7 @@
             <ul class="menu-list">
               <li class="menu-row has-thumb">
                 <button type="button" class="menu-thumb-btn" onclick="openMenuLightbox('./img/menu/samgyeop-set.jpg', '특숙성삼겹세트(삼겹+목살) · 49,000원')" aria-label="특숙성삼겹세트(삼겹+목살) 사진 크게 보기">
-                  <img class="menu-thumb" src="./img/menu/samgyeop-set.jpg" alt="특숙성삼겹세트(삼겹+목살)" width="72" height="72" loading="lazy" />
+                  <picture><source srcset="./img/menu/thumbs/samgyeop-set.webp" type="image/webp" /><img class="menu-thumb" src="./img/menu/samgyeop-set.jpg" alt="특숙성삼겹세트(삼겹+목살)" width="72" height="72" loading="lazy" /></picture>
                 </button>
                 <div class="menu-row-left">
                   <div class="menu-item-name">특숙성삼겹세트(삼겹+목살)<span class="menu-item-wt">500g</span><span class="tag-rec">사장님 추천</span></div>
@@ -790,7 +841,7 @@
               </li>
               <li class="menu-row has-thumb">
                 <button type="button" class="menu-thumb-btn" onclick="openMenuLightbox('./img/menu/special-set.jpg', '특수모듬세트(가브리+갈매기+늑간살) · 51,000원')" aria-label="특수모듬세트(가브리+갈매기+늑간살) 사진 크게 보기">
-                  <img class="menu-thumb" src="./img/menu/special-set.jpg" alt="특수모듬세트(가브리+갈매기+늑간살)" width="72" height="72" loading="lazy" />
+                  <picture><source srcset="./img/menu/thumbs/special-set.webp" type="image/webp" /><img class="menu-thumb" src="./img/menu/special-set.jpg" alt="특수모듬세트(가브리+갈매기+늑간살)" width="72" height="72" loading="lazy" /></picture>
                 </button>
                 <div class="menu-row-left">
                   <div class="menu-item-name">특수모듬세트(가브리+갈매기+늑간살)<span class="menu-item-wt">500g</span><span class="tag-rec">사장님 추천</span></div>
@@ -800,7 +851,7 @@
               </li>
               <li class="menu-row has-thumb">
                 <button type="button" class="menu-thumb-btn" onclick="openMenuLightbox('./img/menu/moksal.jpg', '특숙성목살 · 18,000원')" aria-label="특숙성목살 사진 크게 보기">
-                  <img class="menu-thumb" src="./img/menu/moksal.jpg" alt="특숙성목살" width="72" height="72" loading="lazy" />
+                  <picture><source srcset="./img/menu/thumbs/moksal.webp" type="image/webp" /><img class="menu-thumb" src="./img/menu/moksal.jpg" alt="특숙성목살" width="72" height="72" loading="lazy" /></picture>
                 </button>
                 <div class="menu-row-left">
                   <div class="menu-item-name">특숙성목살<span class="menu-item-wt">180g</span><span class="tag-rec">사장님 추천</span></div>
@@ -810,7 +861,7 @@
               </li>
               <li class="menu-row has-thumb">
                 <button type="button" class="menu-thumb-btn" onclick="openMenuLightbox('./img/menu/samgyeopsal.jpg', '특숙성삼겹살 · 18,000원')" aria-label="특숙성삼겹살 사진 크게 보기">
-                  <img class="menu-thumb" src="./img/menu/samgyeopsal.jpg" alt="특숙성삼겹살" width="72" height="72" loading="lazy" />
+                  <picture><source srcset="./img/menu/thumbs/samgyeopsal.webp" type="image/webp" /><img class="menu-thumb" src="./img/menu/samgyeopsal.jpg" alt="특숙성삼겹살" width="72" height="72" loading="lazy" /></picture>
                 </button>
                 <div class="menu-row-left">
                   <div class="menu-item-name">특숙성삼겹살<span class="menu-item-wt">180g</span></div>
@@ -820,7 +871,7 @@
               </li>
               <li class="menu-row has-thumb">
                 <button type="button" class="menu-thumb-btn" onclick="openMenuLightbox('./img/menu/galbi.jpg', '수제양념갈비 · 20,000원')" aria-label="수제양념갈비 사진 크게 보기">
-                  <img class="menu-thumb" src="./img/menu/galbi.jpg" alt="수제양념갈비" width="72" height="72" loading="lazy" />
+                  <picture><source srcset="./img/menu/thumbs/galbi.webp" type="image/webp" /><img class="menu-thumb" src="./img/menu/galbi.jpg" alt="수제양념갈비" width="72" height="72" loading="lazy" /></picture>
                 </button>
                 <div class="menu-row-left">
                   <div class="menu-item-name">수제양념갈비<span class="menu-item-wt">300g 내외</span></div>
@@ -830,7 +881,7 @@
               </li>
               <li class="menu-row has-thumb">
                 <button type="button" class="menu-thumb-btn" onclick="openMenuLightbox('./img/menu/gabri.jpg', '가브리살 · 20,000원')" aria-label="가브리살 사진 크게 보기">
-                  <img class="menu-thumb" src="./img/menu/gabri.jpg" alt="가브리살" width="72" height="72" loading="lazy" />
+                  <picture><source srcset="./img/menu/thumbs/gabri.webp" type="image/webp" /><img class="menu-thumb" src="./img/menu/gabri.jpg" alt="가브리살" width="72" height="72" loading="lazy" /></picture>
                 </button>
                 <div class="menu-row-left">
                   <div class="menu-item-name">가브리살<span class="menu-item-wt">180g</span></div>
@@ -840,7 +891,7 @@
               </li>
               <li class="menu-row has-thumb">
                 <button type="button" class="menu-thumb-btn" onclick="openMenuLightbox('./img/menu/galmaegi.jpg', '통갈매기살 · 19,000원')" aria-label="통갈매기살 사진 크게 보기">
-                  <img class="menu-thumb" src="./img/menu/galmaegi.jpg" alt="통갈매기살" width="72" height="72" loading="lazy" />
+                  <picture><source srcset="./img/menu/thumbs/galmaegi.webp" type="image/webp" /><img class="menu-thumb" src="./img/menu/galmaegi.jpg" alt="통갈매기살" width="72" height="72" loading="lazy" /></picture>
                 </button>
                 <div class="menu-row-left">
                   <div class="menu-item-name">통갈매기살<span class="menu-item-wt">180g</span></div>
@@ -850,7 +901,7 @@
               </li>
               <li class="menu-row has-thumb">
                 <button type="button" class="menu-thumb-btn" onclick="openMenuLightbox('./img/menu/galbisait.jpg', '갈비사잇살 · 19,000원')" aria-label="갈비사잇살 사진 크게 보기">
-                  <img class="menu-thumb" src="./img/menu/galbisait.jpg" alt="갈비사잇살" width="72" height="72" loading="lazy" />
+                  <picture><source srcset="./img/menu/thumbs/galbisait.webp" type="image/webp" /><img class="menu-thumb" src="./img/menu/galbisait.jpg" alt="갈비사잇살" width="72" height="72" loading="lazy" /></picture>
                 </button>
                 <div class="menu-row-left">
                   <div class="menu-item-name">갈비사잇살<span class="menu-item-wt">180g</span></div>
@@ -860,7 +911,7 @@
               </li>
               <li class="menu-row has-thumb">
                 <button type="button" class="menu-thumb-btn" onclick="openMenuLightbox('./img/menu/kkodeul.jpg', '꼬들살 · 18,000원')" aria-label="꼬들살 사진 크게 보기">
-                  <img class="menu-thumb" src="./img/menu/kkodeul.jpg" alt="꼬들살" width="72" height="72" loading="lazy" />
+                  <picture><source srcset="./img/menu/thumbs/kkodeul.webp" type="image/webp" /><img class="menu-thumb" src="./img/menu/kkodeul.jpg" alt="꼬들살" width="72" height="72" loading="lazy" /></picture>
                 </button>
                 <div class="menu-row-left">
                   <div class="menu-item-name">꼬들살<span class="menu-item-wt">180g</span></div>
@@ -876,7 +927,7 @@
             <ul class="menu-list">
               <li class="menu-row has-thumb">
                 <button type="button" class="menu-thumb-btn" onclick="openMenuLightbox('./img/menu/fried-rice.jpg', '제주젓갈볶음밥 · 9,000원')" aria-label="제주젓갈볶음밥 사진 크게 보기">
-                  <img class="menu-thumb" src="./img/menu/fried-rice.jpg" alt="제주젓갈볶음밥" width="72" height="72" loading="lazy" />
+                  <picture><source srcset="./img/menu/thumbs/fried-rice.webp" type="image/webp" /><img class="menu-thumb" src="./img/menu/fried-rice.jpg" alt="제주젓갈볶음밥" width="72" height="72" loading="lazy" /></picture>
                 </button>
                 <div class="menu-row-left">
                   <div class="menu-item-name">제주젓갈볶음밥<span class="tag-rec">사장님 추천</span></div>
@@ -886,7 +937,7 @@
               </li>
               <li class="menu-row has-thumb">
                 <button type="button" class="menu-thumb-btn" onclick="openMenuLightbox('./img/menu/kimchi-jjigae.jpg', '등뼈김치찌개 · 9,000원')" aria-label="등뼈김치찌개 사진 크게 보기">
-                  <img class="menu-thumb" src="./img/menu/kimchi-jjigae.jpg" alt="등뼈김치찌개" width="72" height="72" loading="lazy" />
+                  <picture><source srcset="./img/menu/thumbs/kimchi-jjigae.webp" type="image/webp" /><img class="menu-thumb" src="./img/menu/kimchi-jjigae.jpg" alt="등뼈김치찌개" width="72" height="72" loading="lazy" /></picture>
                 </button>
                 <div class="menu-row-left">
                   <div class="menu-item-name">등뼈김치찌개</div>
@@ -896,7 +947,7 @@
               </li>
               <li class="menu-row has-thumb">
                 <button type="button" class="menu-thumb-btn" onclick="openMenuLightbox('./img/menu/bibim-makguksu.jpg', '명태회비빔막국수 · 6,000원')" aria-label="명태회비빔막국수 사진 크게 보기">
-                  <img class="menu-thumb" src="./img/menu/bibim-makguksu.jpg" alt="명태회비빔막국수" width="72" height="72" loading="lazy" />
+                  <picture><source srcset="./img/menu/thumbs/bibim-makguksu.webp" type="image/webp" /><img class="menu-thumb" src="./img/menu/bibim-makguksu.jpg" alt="명태회비빔막국수" width="72" height="72" loading="lazy" /></picture>
                 </button>
                 <div class="menu-row-left">
                   <div class="menu-item-name">명태회비빔막국수</div>
@@ -906,7 +957,7 @@
               </li>
               <li class="menu-row has-thumb">
                 <button type="button" class="menu-thumb-btn" onclick="openMenuLightbox('./img/menu/dongchimi-makguksu.jpg', '시골동치미막국수 · 6,000원')" aria-label="시골동치미막국수 사진 크게 보기">
-                  <img class="menu-thumb" src="./img/menu/dongchimi-makguksu.jpg" alt="시골동치미막국수" width="72" height="72" loading="lazy" />
+                  <picture><source srcset="./img/menu/thumbs/dongchimi-makguksu.webp" type="image/webp" /><img class="menu-thumb" src="./img/menu/dongchimi-makguksu.jpg" alt="시골동치미막국수" width="72" height="72" loading="lazy" /></picture>
                 </button>
                 <div class="menu-row-left">
                   <div class="menu-item-name">시골동치미막국수</div>
@@ -916,7 +967,7 @@
               </li>
               <li class="menu-row has-thumb">
                 <button type="button" class="menu-thumb-btn" onclick="openMenuLightbox('./img/menu/steamed-egg.jpg', '계란찜 · 4,000원')" aria-label="계란찜 사진 크게 보기">
-                  <img class="menu-thumb" src="./img/menu/steamed-egg.jpg" alt="계란찜" width="72" height="72" loading="lazy" />
+                  <picture><source srcset="./img/menu/thumbs/steamed-egg.webp" type="image/webp" /><img class="menu-thumb" src="./img/menu/steamed-egg.jpg" alt="계란찜" width="72" height="72" loading="lazy" /></picture>
                 </button>
                 <div class="menu-row-left">
                   <div class="menu-item-name">계란찜</div>
@@ -938,8 +989,11 @@
             </div>
 
             <figure class="menu-side-photo" style="margin:24px 0 0;">
-              <img src="./img/fried-rice.jpg" alt="분당그릴 시그니처 식사 메뉴 제주젓갈볶음밥" width="800" height="600" loading="lazy" />
-              <figcaption class="photo-cap">식사 주문 1순위, 제주젓갈볶음밥</figcaption>
+              <picture>
+                <source srcset="./img/fried-rice.webp" type="image/webp" />
+                <img src="./img/fried-rice.jpg" alt="분당그릴 시그니처 식사 메뉴 제주젓갈볶음밥" width="800" height="600" loading="lazy" />
+              </picture>
+              <figcaption class="photo-cap">식사 주문 1순위, 제주젓갈볶음밥 · <a href="./menu-guide.html" style="text-decoration:underline;">부위별·조합 메뉴 가이드 보기</a></figcaption>
             </figure>
           </div>
         </div>
@@ -959,13 +1013,19 @@
         <div class="space-grid">
           <figure style="margin:0;">
             <div class="space-box">
-              <img src="./img/interior.jpg" alt="분당그릴 매장 내부 원목 테이블과 깔끔한 홀 전경" width="993" height="712" loading="lazy" />
+              <picture>
+                <source srcset="./img/interior.webp" type="image/webp" />
+                <img src="./img/interior.jpg" alt="분당그릴 매장 내부 원목 테이블과 깔끔한 홀 전경" width="993" height="712" loading="lazy" />
+              </picture>
             </div>
             <figcaption class="photo-cap">여유로운 테이블 간격의 분당그릴 홀 내부</figcaption>
           </figure>
           <figure style="margin:0;">
             <div class="space-box">
-              <img src="./img/exterior-sign.jpg" alt="분당그릴 미금역 매장 외관 및 세로 간판" width="1000" height="1105" loading="lazy" />
+              <picture>
+                <source srcset="./img/exterior-sign.webp" type="image/webp" />
+                <img src="./img/exterior-sign.jpg" alt="분당그릴 미금역 매장 외관 및 세로 간판" width="1000" height="1105" loading="lazy" />
+              </picture>
             </div>
             <figcaption class="photo-cap">미금일로 74번길 13-3, 분당그릴 매장 입구</figcaption>
           </figure>
@@ -1004,7 +1064,7 @@
               </div>
               <div class="info-row">
                 <dt>주차 안내</dt>
-                <dd>매장 앞 3대 가능 (피크 시간대 만석 시 인근 주변 도로 주차 이용)</dd>
+                <dd>매장 앞 약 3대 가능 (만석 시 인근 주변 도로·외부 유료·공영주차장 이용 · <a href="./location-parking.html" style="text-decoration:underline; text-underline-offset:3px;">주차·길찾기 자세히 보기</a>)</dd>
               </div>
               <div class="info-row">
                 <dt>전화번호</dt>
@@ -1050,17 +1110,19 @@
               </p>
             </details>
             <details class="faq">
-              <summary>주차는 어떻게 이용하나요?</summary>
+              <summary>분당그릴 주차는 어떻게 이용하나요?</summary>
               <p class="faq-body">
-                매장 앞에 3대 주차가 가능하나 피크 시간대에는 만석인 경우가 많아, 인근 주변 도로 주차 공간을 이용해 주셔야 합니다.
+                매장 앞에 약 3대 주차가 가능하나 피크 시간대에는 만석인 경우가 많아, 인근 주변 도로 주차 또는
+                파크존 미금 더 프라자 주차장·투루파킹 분당프라자 주차장·금곡동 공영주차장 등 외부 유료·공영주차장 이용을 권장합니다.
+                (<a href="./location-parking.html" style="text-decoration:underline; text-underline-offset:3px;">오시는 길·주차 안내 자세히 보기</a>)
               </p>
             </details>
             <details class="faq">
-              <summary>단체 회식(최대 인원) · 아기의자 · 결제 수단이 궁금합니다.</summary>
+              <summary>단체 회식 최대 인원 · 아기의자 · 결제 수단이 궁금합니다.</summary>
               <p class="faq-body">
                 단체 회식은 <strong>최대 50명까지</strong> 수용 가능하며, <strong>아기의자</strong>도 구비되어 있습니다.
                 네이버 예약 또는 매장 전화(031-713-0342)로 사전 문의해 주세요.
-                성남사랑상품권(chak)과 성남시 아동수당 카드 가맹점으로 모두 정상 결제 가능합니다.
+                신용카드(법인카드 포함)·현금·계좌이체 외에 성남사랑상품권(chak)과 성남시 아동수당 카드 결제도 가능합니다.
               </p>
             </details>
           </div>
@@ -1072,14 +1134,16 @@
   <footer>
     <div class="container foot-inner">
       <div class="foot-brand-wrap">
-        <img class="foot-seal" src="./img/logo-seal.png" alt="분당그릴 로고" width="32" height="32" />
+        <picture><source srcset="./img/logo-seal.webp" type="image/webp" /><img class="foot-seal" src="./img/logo-seal.png" alt="분당그릴 로고" width="32" height="32" /></picture>
         <div class="foot-brand">분당그릴 · BUNDANG GRILL <span style="font-weight:500; color:var(--muted); font-size:0.8rem;">ESTD 2018</span></div>
-        <img class="foot-handon" src="./img/handon.png" alt="한돈인증점" width="34" height="34" />
+        <picture><source srcset="./img/handon.webp" type="image/webp" /><img class="foot-handon" src="./img/handon.png" alt="한돈인증점" width="34" height="34" /></picture>
       </div>
       <div>
         경기도 성남시 분당구 미금일로 74번길 13-3, 1층 · Tel. 031-713-0342 ·
+        <a href="./menu-guide.html" style="text-decoration:underline; text-underline-offset:3px;">숙성 한돈·메뉴 가이드</a> ·
         <a href="./group-dining.html" style="text-decoration:underline; text-underline-offset:3px;">미금역 단체 회식 안내</a> ·
-        <a href="./family-dining.html" style="text-decoration:underline; text-underline-offset:3px;">미금역 가족 외식·한돈 안내</a>
+        <a href="./family-dining.html" style="text-decoration:underline; text-underline-offset:3px;">미금역 가족 외식·한돈 안내</a> ·
+        <a href="./location-parking.html" style="text-decoration:underline; text-underline-offset:3px;">오시는 길·주차 안내</a>
       </div>
     </div>
   </footer>
