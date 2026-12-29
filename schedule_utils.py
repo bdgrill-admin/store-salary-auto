@@ -680,6 +680,67 @@ def generate_schedule_png(store_title: str, monday: datetime.date, df_confirmed:
 
 def clear_schedule_caches() -> None:
     load_schedule_rich_bundle.clear()
+    load_part_identity_hints.clear()
+
+
+@st.cache_data(ttl=45, show_spinner=False)
+def load_part_identity_hints(db_id: str, cache_ver: int = 0) -> dict[str, dict[str, str]]:
+    """
+    공용 링크(bdgrill.kr/schedule) 본인 확인용으로 서버 메모리에서만 대조할
+    {실근무자명: {'phone_tail4': '3086', 'birth6': '830612'}} 힌트 맵을 반환합니다.
+    (절대 전체 번호·주민번호·시급을 화면에 노출하지 않습니다.)
+    """
+    _ = cache_ver
+    if not db_id:
+        return {}
+    hints: dict[str, dict[str, str]] = {}
+    try:
+        ss = get_cached_spreadsheet(db_id)
+        titles = {ws.title.strip() for ws in ss.worksheets()}
+        ranges, keys = [], []
+        if "파트타임" in titles:
+            ranges.append("'파트타임'!A:Q")
+            keys.append("파트타임")
+        if "근로계약서" in titles:
+            ranges.append("'근로계약서'!A:AI")
+            keys.append("근로계약서")
+        if not ranges:
+            return {}
+        res = ss.values_batch_get(ranges)
+        vmap = {k: vr.get("values", []) for k, vr in zip(keys, res.get("valueRanges", []))}
+
+        con_phone_tail: dict[str, str] = {}
+        con_rows = vmap.get("근로계약서", [])
+        if len(con_rows) >= 2:
+            ch = [str(c).strip() for c in con_rows[0]]
+            nm_i = ch.index("직원명") if "직원명" in ch else -1
+            ph_i = ch.index("연락처") if "연로처" in ch else (ch.index("연락처") if "연락처" in ch else -1)
+            if nm_i >= 0 and ph_i >= 0:
+                for r in con_rows[1:]:
+                    nm = r[nm_i].strip() if len(r) > nm_i else ""
+                    ph_d = re.sub(r"\D", "", r[ph_i] if len(r) > ph_i else "")
+                    if nm and len(ph_d) >= 8:
+                        con_phone_tail[nm] = ph_d[-4:]
+
+        part_rows = vmap.get("파트타임", [])
+        if len(part_rows) >= 2:
+            phdr = [str(c).strip() for c in part_rows[0]]
+            for r in part_rows[1:]:
+                d = {phdr[j]: (r[j].strip() if j < len(r) else "") for j in range(len(phdr)) if phdr[j]}
+                reg_nm = d.get("이름", "").strip()
+                act_nm = d.get("실근무자", "").strip()
+                memo_nm = d.get("메모", "").strip()
+                if not reg_nm or d.get("상태", "재직").strip() == "퇴사":
+                    continue
+                real_nm = act_nm or (memo_nm if (memo_nm and "퇴사" not in memo_nm and len(memo_nm) <= 5) else reg_nm)
+                ph_d = re.sub(r"\D", "", d.get("연락처", ""))
+                tail4 = ph_d[-4:] if len(ph_d) >= 8 else (con_phone_tail.get(real_nm) or con_phone_tail.get(reg_nm) or "")
+                rrn_d = re.sub(r"\D", "", d.get("주민번호", ""))
+                birth6 = rrn_d[:6] if len(rrn_d) >= 6 else ""
+                hints[real_nm] = {"phone_tail4": tail4, "birth6": birth6}
+    except Exception:
+        pass
+    return hints
 
 
 def parse_target_to_config(app_cfg: dict | None) -> dict[str, dict[str, int]]:

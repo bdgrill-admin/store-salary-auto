@@ -62,12 +62,16 @@
       var store = params.get("store") || params.get("schedule") || "분당그릴";
       var emp = params.get("emp") || "";
       var week = params.get("week") || "";
+      var tok = params.get("tok") || "";
+      var mode = params.get("mode") || "";
       var spBrand = document.getElementById("spBrand");
       if (spBrand) spBrand.textContent = store + " 주간 스케줄 신청";
 
       var target = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app/?schedule=" + encodeURIComponent(store);
       if (emp) target += "&emp=" + encodeURIComponent(emp);
       if (week) target += "&week=" + encodeURIComponent(week);
+      if (tok) target += "&tok=" + encodeURIComponent(tok);
+      if (mode) target += "&mode=" + encodeURIComponent(mode);
       target += "&embed=true&embed_options=light_theme,hide_loading_screen";
 
       var frame = document.getElementById("schFrame");

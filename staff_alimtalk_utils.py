@@ -27,10 +27,11 @@ from bot_hub_utils import AGENT_BOT_ID, enqueue_bot_command, enqueue_bot_command
 from staff_doc_utils import (
     build_brand_docs_query,
     build_brand_docs_url,
+    make_staff_doc_token,
     record_staff_doc_requests,
     record_staff_doc_requests_batch,
 )
-from store_registry import get_cached_spreadsheet
+from store_registry import MASTER_DB_ID, get_cached_spreadsheet
 
 BRAND_CONTRACT_URL = "https://bdgrill.kr/contract"
 BRAND_SCHEDULE_URL = "https://bdgrill.kr/schedule"
@@ -154,20 +155,32 @@ def build_brand_contract_url(contract_id: str, store_name: str = "분당그릴")
     return f"{BRAND_CONTRACT_URL}?{urlencode({'id': cid})}"
 
 
-def build_brand_schedule_query(store_name: str = "분당그릴", emp_name: str = "", week_str: str = "") -> str:
+def build_brand_schedule_query(
+    store_name: str = "분당그릴",
+    emp_name: str = "",
+    week_str: str = "",
+    db_id: str = "",
+) -> str:
     params: dict[str, str] = {}
     sname = str(store_name or "분당그릴").strip()
     if sname and sname != "분당그릴":
         params["store"] = sname
-    if str(emp_name or "").strip():
-        params["emp"] = str(emp_name).strip()
+    clean_emp = str(emp_name or "").strip()
+    if clean_emp:
+        params["emp"] = clean_emp
+        params["tok"] = make_staff_doc_token(str(db_id or MASTER_DB_ID).strip(), clean_emp)
     if str(week_str or "").strip():
         params["week"] = str(week_str).strip()
     return urlencode(params)
 
 
-def build_brand_schedule_url(store_name: str = "분당그릴", emp_name: str = "", week_str: str = "") -> str:
-    q = build_brand_schedule_query(store_name=store_name, emp_name=emp_name, week_str=week_str)
+def build_brand_schedule_url(
+    store_name: str = "분당그릴",
+    emp_name: str = "",
+    week_str: str = "",
+    db_id: str = "",
+) -> str:
+    q = build_brand_schedule_query(store_name=store_name, emp_name=emp_name, week_str=week_str, db_id=db_id)
     return f"{BRAND_SCHEDULE_URL}?{q}" if q else BRAND_SCHEDULE_URL
 
 
@@ -495,7 +508,7 @@ def enqueue_schedule_request_notify(
     app_cfg: dict | None = None,
 ) -> tuple[bool, str]:
     s_title = str((app_cfg or {}).get("store_title") or store_name or "분당그릴").strip()
-    sched_query = build_brand_schedule_query(store_name=store_name, emp_name=emp_name, week_str=week_str)
+    sched_query = build_brand_schedule_query(store_name=store_name, emp_name=emp_name, week_str=week_str, db_id=db_id)
     sched_url = f"{BRAND_SCHEDULE_URL}?{sched_query}" if sched_query else BRAND_SCHEDULE_URL
 
     sms_text = (
@@ -706,7 +719,7 @@ def enqueue_schedule_request_notify_batch(
     fail_notes: list[str] = []
     for t in targets:
         emp_nm = str(t.get("emp_name") or "").strip()
-        sched_query = build_brand_schedule_query(store_name=store_name, emp_name=emp_nm, week_str=week_str)
+        sched_query = build_brand_schedule_query(store_name=store_name, emp_name=emp_nm, week_str=week_str, db_id=db_id)
         sched_url = f"{BRAND_SCHEDULE_URL}?{sched_query}" if sched_query else BRAND_SCHEDULE_URL
         sms_text = (
             f"[{s_title}] 주간 근무 스케줄 신청 안내\n\n"

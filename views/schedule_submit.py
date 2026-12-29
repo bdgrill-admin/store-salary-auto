@@ -12,9 +12,17 @@ from __future__ import annotations
 
 import datetime
 import html
+import importlib
+import re
 from urllib.parse import unquote
 import streamlit as st
 
+import schedule_utils as _su_sub_mod
+
+if not hasattr(_su_sub_mod, "load_part_identity_hints"):
+    _su_sub_mod = importlib.reload(_su_sub_mod)
+
+from staff_doc_utils import verify_staff_doc_token
 from store_registry import (
     MASTER_DB_ID,
     get_db_cache_version,
@@ -30,6 +38,7 @@ from schedule_utils import (
     clear_schedule_caches,
     get_selectable_weeks,
     get_week_dates,
+    load_part_identity_hints,
     load_schedule_bundle,
     normalize_time_cell,
     summarize_daily_staff,
@@ -203,11 +212,19 @@ if not active_part_names:
     st.warning("현재 등록된 재직 파트타임 직원이 없습니다. 매니저에게 문의해 주세요.")
     st.stop()
 
-# ---- URL 파라미터 파싱 (?emp=이름&week=YYYY-MM-DD&mode=view) ----
+# ---- URL 파라미터 파싱 (?emp=이름&tok=HMAC토큰&week=YYYY-MM-DD&mode=view) ----
 week_options, default_w_idx = get_selectable_weeks()
 qp_week = unquote(str(st.query_params.get("week", "") or "")).strip()
 qp_emp = unquote(str(st.query_params.get("emp", "") or "")).strip()
+qp_tok = str(st.query_params.get("tok", "") or "").strip()
 qp_mode = unquote(str(st.query_params.get("mode", "") or "")).strip().lower()
+
+is_token_locked = bool(
+    qp_emp
+    and qp_emp in active_part_names
+    and qp_tok
+    and verify_staff_doc_token(target_db_id, qp_emp, qp_tok)
+)
 
 full_week_labels = list(week_options.keys())
 short_week_labels = []
@@ -271,26 +288,104 @@ prev_week_str = (sel_monday - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
 week_dates = get_week_dates(sel_monday)
 sel_week_period_txt = f"{week_dates[0].strftime('%m/%d')}(월) ~ {week_dates[-1].strftime('%m/%d')}(일)"
 
-# ---- 3) 본인 이름 선택 (드롭다운·키보드 팝업 ZERO — 카톡 개별 링크는 자동 고정 + 칩 선택기) ----
-if "emp_sched_selected_name" not in st.session_state:
-    st.session_state["emp_sched_selected_name"] = qp_emp if (qp_emp and qp_emp in active_part_names) else ""
-if "emp_sched_picker_open" not in st.session_state:
-    st.session_state["emp_sched_picker_open"] = not bool(st.session_state["emp_sched_selected_name"])
+# ---- 3) 본인 확인 및 타인 스케줄 수정 원천 차단 ----
+#   - 개인 카톡 알림톡 링크(is_token_locked=True): 본인 이름으로 완전 고정, [이름 변경] 버튼 제거
+#   - 공용 링크(is_token_locked=False): 이름 칩 선택 후 본인 휴대폰 뒤 4자리(미등록 시 생년월일 6자리) 인증 필수
+authed_session_key = f"emp_sched_verified_{target_db_id}"
 
-sel_emp = st.session_state["emp_sched_selected_name"]
-if sel_emp and sel_emp not in active_part_names:
-    sel_emp = ""
-    st.session_state["emp_sched_selected_name"] = ""
-    st.session_state["emp_sched_picker_open"] = True
+if is_token_locked:
+    sel_emp = qp_emp
+    st.session_state["emp_sched_selected_name"] = qp_emp
+    st.session_state["emp_sched_picker_open"] = False
+    is_emp_verified = True
+else:
+    if "emp_sched_selected_name" not in st.session_state:
+        st.session_state["emp_sched_selected_name"] = qp_emp if (qp_emp and qp_emp in active_part_names) else ""
+    if "emp_sched_picker_open" not in st.session_state:
+        st.session_state["emp_sched_picker_open"] = not bool(st.session_state["emp_sched_selected_name"])
 
+    sel_emp = st.session_state["emp_sched_selected_name"]
+    if sel_emp and sel_emp not in active_part_names:
+        sel_emp = ""
+        st.session_state["emp_sched_selected_name"] = ""
+        st.session_state["emp_sched_picker_open"] = True
+
+    is_emp_verified = bool(sel_emp and st.session_state.get(authed_session_key) == sel_emp)
+
+df_conf_week = (
+    df_weekly[(df_weekly["주차"].str.strip() == week_str) & (df_weekly["구분"].str.strip() == "확정")].copy()
+    if not df_weekly.empty
+    else df_weekly.iloc[0:0]
+)
+
+# [탭 B] 📅 확정 시간표 확인 모드 — 매장 전체 확정 시간표는 공용 열람 허용
+if active_mode == MODE_VIEW:
+    if df_conf_week.empty:
+        st.info(
+            f"⏳ **{sel_week_period_txt}** 주차는 아직 매니저가 시간표를 확정하기 전입니다.\n\n"
+            f"상단 **[📝 희망 스케줄 신청]** 탭에서 희망 출근시간을 제출해 주세요."
+        )
+    else:
+        if sel_emp and is_emp_verified:
+            my_conf_rows = df_conf_week[df_conf_week["이름"].str.strip() == sel_emp]
+            my_shifts = []
+            if not my_conf_rows.empty:
+                my_r = my_conf_rows.iloc[-1]
+                for d_i, d_nm in enumerate(DAY_NAMES):
+                    tv = normalize_time_cell(my_r.get(d_nm, ""))
+                    if tv:
+                        my_shifts.append((d_nm, week_dates[d_i].strftime("%m/%d"), tv))
+
+            if my_shifts:
+                chips_html = "".join(
+                    f'<span class="emp-shift-chip">{html.escape(d_nm)}({html.escape(md)}) {html.escape(tv)} 출근</span>'
+                    for d_nm, md, tv in my_shifts
+                )
+                st.markdown(
+                    f'<div class="emp-conf-box">'
+                    f'<div style="font-size:0.92rem;font-weight:800;color:#065F46;margin-bottom:5px;">'
+                    f'✅ {html.escape(sel_emp)} 님의 확정 출근 일정 (주 {len(my_shifts)}회)</div>'
+                    f'<div>{chips_html}</div>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.markdown(
+                    f'<div class="emp-conf-box" style="background:#F8FAFC;border-color:#CBD5E1;">'
+                    f'<div style="font-size:0.9rem;font-weight:800;color:#334155;">'
+                    f'📅 {sel_week_period_txt} 확정 근무표: 배정된 출근 일정이 없습니다 (휴무)</div>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+
+        with st.container(border=True):
+            st.markdown(f"**📋 {store_title} 전체 확정 시간표 ({sel_week_period_txt})**")
+            daily_sum = summarize_daily_staff(df_conf_week)
+            for d_i, d_nm in enumerate(DAY_NAMES):
+                info = daily_sum[d_nm]
+                md = week_dates[d_i].strftime("%m/%d")
+                if info["count"] == 0:
+                    st.markdown(f"- **{d_nm}({md})**: 배정 없음")
+                else:
+                    crew_txt = ", ".join(
+                        f"**🟦{n}({t})**" if (is_emp_verified and n == sel_emp) else f"{n}({t})"
+                        for n, t in info["all"]
+                    )
+                    st.markdown(f"- **{d_nm}({md})** `[{info['count']}명]`: {crew_txt}")
+    st.stop()
+
+
+# ---- [탭 A] 📝 희망 스케줄 신청 모드: 이름 선택 및 본인 인증 ----
 def _on_emp_pill_picked():
     picked = st.session_state.get("emp_name_pills_widget")
     if picked and picked in active_part_names:
+        if picked != st.session_state.get("emp_sched_selected_name"):
+            st.session_state.pop(authed_session_key, None)
         st.session_state["emp_sched_selected_name"] = picked
         st.session_state["emp_sched_picker_open"] = False
 
 
-if st.session_state["emp_sched_picker_open"] or not sel_emp:
+if not is_token_locked and (st.session_state["emp_sched_picker_open"] or not sel_emp):
     with st.container(border=True):
         st.markdown("**🙋 본인 이름을 터치해 선택하세요** *(키보드 입력 불필요)*")
         st.pills(
@@ -303,7 +398,7 @@ if st.session_state["emp_sched_picker_open"] or not sel_emp:
             on_change=_on_emp_pill_picked,
         )
     if not sel_emp:
-        st.caption(f"선택 주차: **{sel_week_period_txt}** · 위에서 본인 이름을 터치하면 바로 열립니다.")
+        st.caption(f"선택 주차: **{sel_week_period_txt}** · 위에서 본인 이름을 터치하면 본인 확인 후 신청창이 열립니다.")
         st.stop()
 
 # 고정 스케줄 템플릿 조회
@@ -315,85 +410,79 @@ if not df_fixed.empty:
         emp_fixed_row = matched_f.iloc[0].to_dict()
         is_fixed_emp = str(emp_fixed_row.get("구분", "")).strip() == "고정"
 
-# 선택된 직원 1줄 컴팩트 바 (키보드 팝업 ZERO)
-with st.container(border=True, key="emp_id_bar"):
-    id_c1, id_c2 = st.columns([2.3, 0.9], vertical_alignment="center")
-    with id_c1:
-        tp_txt = "고정 스케줄" if is_fixed_emp else "유동 스케줄"
+tp_txt = "고정 스케줄" if is_fixed_emp else "유동 스케줄"
+if is_token_locked:
+    with st.container(border=True):
         st.markdown(
             f'<div class="emp-who-badge">'
-            f'<span>🙋 {html.escape(sel_emp)} 님</span>'
-            f'<span class="emp-type-pill">{tp_txt}</span>'
+            f'<span>🔒 {html.escape(sel_emp)} 님</span>'
+            f'<span class="emp-type-pill">{tp_txt} · 본인 전용</span>'
             f'</div>'
             f'<div style="font-size:0.76rem;color:#64748B;font-weight:600;margin-top:1px;">대상 기간: {sel_week_period_txt}</div>',
             unsafe_allow_html=True,
         )
-    with id_c2:
-        if st.button("이름 변경", width="stretch", key="btn_change_emp_nm"):
-            st.session_state["emp_sched_picker_open"] = True
-            st.rerun()
-
-# ==============================================================================
-# [탭 B] 📅 확정 시간표 확인 모드
-# ==============================================================================
-df_conf_week = (
-    df_weekly[(df_weekly["주차"].str.strip() == week_str) & (df_weekly["구분"].str.strip() == "확정")].copy()
-    if not df_weekly.empty
-    else df_weekly.iloc[0:0]
-)
-
-if active_mode == MODE_VIEW:
-    if df_conf_week.empty:
-        st.info(
-            f"⏳ **{sel_week_period_txt}** 주차는 아직 매니저가 시간표를 확정하기 전입니다.\n\n"
-            f"상단 **[📝 희망 스케줄 신청]** 탭에서 희망 출근시간을 제출해 주세요."
-        )
-    else:
-        my_conf_rows = df_conf_week[df_conf_week["이름"].str.strip() == sel_emp]
-        my_shifts = []
-        if not my_conf_rows.empty:
-            my_r = my_conf_rows.iloc[-1]
-            for d_i, d_nm in enumerate(DAY_NAMES):
-                tv = normalize_time_cell(my_r.get(d_nm, ""))
-                if tv:
-                    my_shifts.append((d_nm, week_dates[d_i].strftime("%m/%d"), tv))
-
-        if my_shifts:
-            chips_html = "".join(
-                f'<span class="emp-shift-chip">{html.escape(d_nm)}({html.escape(md)}) {html.escape(tv)} 출근</span>'
-                for d_nm, md, tv in my_shifts
-            )
+else:
+    with st.container(border=True, key="emp_id_bar"):
+        id_c1, id_c2 = st.columns([2.3, 0.9], vertical_alignment="center")
+        with id_c1:
+            lock_ico = "🔒" if is_emp_verified else "🙋"
             st.markdown(
-                f'<div class="emp-conf-box">'
-                f'<div style="font-size:0.92rem;font-weight:800;color:#065F46;margin-bottom:5px;">'
-                f'✅ {html.escape(sel_emp)} 님의 확정 출근 일정 (주 {len(my_shifts)}회)</div>'
-                f'<div>{chips_html}</div>'
-                f'</div>',
+                f'<div class="emp-who-badge">'
+                f'<span>{lock_ico} {html.escape(sel_emp)} 님</span>'
+                f'<span class="emp-type-pill">{tp_txt}</span>'
+                f'</div>'
+                f'<div style="font-size:0.76rem;color:#64748B;font-weight:600;margin-top:1px;">대상 기간: {sel_week_period_txt}</div>',
                 unsafe_allow_html=True,
             )
+        with id_c2:
+            if st.button("이름 변경", width="stretch", key="btn_change_emp_nm"):
+                st.session_state.pop(authed_session_key, None)
+                st.session_state["emp_sched_picker_open"] = True
+                st.rerun()
+
+# 공용 링크(또는 토큰 미포함 링크) 접속 시 본인 휴대폰 뒤 4자리(미등록 시 생년월일 6자리) 확인 게이트
+if not is_emp_verified:
+    hints_map = load_part_identity_hints(target_db_id, cache_ver=get_db_cache_version(target_db_id))
+    emp_hint = hints_map.get(sel_emp, {})
+    exp_tail4 = str(emp_hint.get("phone_tail4") or "").strip()
+    exp_birth6 = str(emp_hint.get("birth6") or "").strip()
+
+    with st.container(border=True):
+        if not exp_tail4 and not exp_birth6:
+            st.warning(
+                f"**{sel_emp}** 님은 아직 명부에 본인 확인용 연락처가 등록되어 있지 않습니다. "
+                "매니저에게 카카오톡 개인 신청 링크를 요청해 주세요."
+            )
+            st.stop()
+
+        if exp_tail4:
+            prompt_lbl = f"🔐 **{sel_emp}** 님 본인 확인 — 휴대폰 번호 **뒤 4자리**를 입력해 주세요"
+            ph_txt = "숫자 4자리 (예: 5678)"
+            max_len = 4
         else:
-            st.markdown(
-                f'<div class="emp-conf-box" style="background:#F8FAFC;border-color:#CBD5E1;">'
-                f'<div style="font-size:0.9rem;font-weight:800;color:#334155;">'
-                f'📅 {sel_week_period_txt} 확정 근무표: 배정된 출근 일정이 없습니다 (휴무)</div>'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
+            prompt_lbl = f"🔐 **{sel_emp}** 님 본인 확인 — 생년월일 **6자리(YYMMDD)**를 입력해 주세요"
+            ph_txt = "숫자 6자리 (예: 070628)"
+            max_len = 6
 
-        with st.container(border=True):
-            st.markdown(f"**📋 {store_title} 전체 확정 시간표 ({sel_week_period_txt})**")
-            daily_sum = summarize_daily_staff(df_conf_week)
-            for d_i, d_nm in enumerate(DAY_NAMES):
-                info = daily_sum[d_nm]
-                md = week_dates[d_i].strftime("%m/%d")
-                if info["count"] == 0:
-                    st.markdown(f"- **{d_nm}({md})**: 배정 없음")
-                else:
-                    crew_txt = ", ".join(
-                        f"**🟦{n}({t})**" if n == sel_emp else f"{n}({t})"
-                        for n, t in info["all"]
-                    )
-                    st.markdown(f"- **{d_nm}({md})** `[{info['count']}명]`: {crew_txt}")
+        st.markdown(prompt_lbl)
+        with st.form(f"emp_verify_form_{sel_emp}", border=False):
+            pin_in = st.text_input(
+                "본인 확인 번호",
+                type="password",
+                max_chars=max_len,
+                placeholder=ph_txt,
+                label_visibility="collapsed",
+            )
+            v_ok = st.form_submit_button("본인 확인 후 신청창 열기", type="primary", width="stretch")
+
+        if v_ok:
+            digits_in = re.sub(r"\D", "", pin_in or "")
+            matched_ok = (exp_tail4 and digits_in == exp_tail4) or (not exp_tail4 and exp_birth6 and digits_in == exp_birth6)
+            if matched_ok:
+                st.session_state[authed_session_key] = sel_emp
+                st.rerun()
+            else:
+                st.error("입력하신 확인 번호가 일치하지 않습니다. 본인 정보로 다시 확인해 주세요.")
     st.stop()
 
 
