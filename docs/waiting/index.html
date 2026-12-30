@@ -6,6 +6,8 @@
   <meta name="robots" content="noindex, nofollow" />
   <meta name="theme-color" content="#FAF8F4" />
   <title>분당그릴 실시간 웨이팅</title>
+  <link rel="preconnect" href="https://docs.google.com" crossorigin />
+  <link rel="preconnect" href="https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
@@ -214,8 +216,27 @@
       letter-spacing: -0.02em;
     }
     .bg-slip-hero.syncing {
-      font-size: 1.55rem;
+      font-size: 1.48rem;
       color: var(--ink);
+    }
+    .bg-sync-bar {
+      width: 112px;
+      height: 2.5px;
+      background: #EAE3D7;
+      overflow: hidden;
+      margin: 0 auto 12px auto;
+      position: relative;
+      border-radius: 2px;
+    }
+    .bg-sync-bar::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: -45%;
+      width: 48%;
+      height: 100%;
+      background: var(--seal);
+      animation: slideBar 1.05s ease-in-out infinite;
     }
     .bg-slip-num {
       font-family: var(--serif);
@@ -693,13 +714,20 @@
         return { waitId: cleanId, waitNum: parsedNum, snap: snap };
       }
 
+      function extractSheetId(raw) {
+        var s = String(raw || "").trim();
+        if (!s) return "";
+        var m = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+        return m ? m[1] : s;
+      }
+
       /* =====================================================================
        * 단독 손님 대기표 엔진 (Streamlit 화면 미로드 · 0.03초 즉시 표시)
        * ===================================================================== */
       var state = {
         active: false,
         waitId: "",
-        mirrorId: params.get("m") || "",
+        mirrorId: extractSheetId(params.get("m") || ""),
         storeTitle: store,
         storePhone: "031-713-0342",
         waitNotice: DEFAULT_NOTICE,
@@ -726,17 +754,18 @@
 
       function readCachedMirrorId() {
         try {
-          return localStorage.getItem("bdg_wait_mirror_id") || "";
+          return extractSheetId(localStorage.getItem("bdg_wait_mirror_id") || "");
         } catch (_) {
           return "";
         }
       }
 
       function saveCachedMirrorId(mid) {
-        if (!mid) return;
-        state.mirrorId = mid;
+        var cleanMid = extractSheetId(mid);
+        if (!cleanMid) return;
+        state.mirrorId = cleanMid;
         try {
-          localStorage.setItem("bdg_wait_mirror_id", mid);
+          localStorage.setItem("bdg_wait_mirror_id", cleanMid);
         } catch (_) {}
       }
 
@@ -792,9 +821,11 @@
         } else if (state.status === "대기중") {
           var heroCls = "bg-slip-hero";
           var heroTxt = "";
+          var syncBarHtml = "";
           if (state.teamsAhead === null) {
             heroCls = "bg-slip-hero syncing";
             heroTxt = "실시간 순서 확인 중...";
+            syncBarHtml = '<div class="bg-sync-bar"></div>';
           } else if (state.teamsAhead <= 0) {
             heroTxt = "바로 다음 순서입니다";
           } else {
@@ -815,6 +846,7 @@
             '<div class="bg-slip">' +
               '<div class="bg-slip-kicker">WAITING · 대기 접수됨</div>' +
               '<div class="' + heroCls + '">' + esc(heroTxt) + '</div>' +
+              syncBarHtml +
               '<div class="bg-slip-call-pill">' +
                 '<span>호출번호 <b>' + esc(numStr) + '번</b></span>' +
                 guestInfoHtml +
@@ -901,7 +933,12 @@
 
             rows.forEach(function (rw) {
               var c = rw.c || [];
-              var val = function (idx) { return (c[idx] && c[idx].v != null) ? String(c[idx].v).trim() : ""; };
+              var val = function (idx) {
+                var cell = c[idx];
+                if (!cell) return "";
+                var rawV = (cell.f != null && String(cell.f).trim() !== "") ? cell.f : cell.v;
+                return rawV != null ? String(rawV).trim() : "";
+              };
               var wid = val(0);
               var dt = val(1);
               if (!wid || wid === "wait_id") return;
@@ -1127,9 +1164,16 @@
         }
       });
 
+      var dismissQrSplash = null;
+
       window.addEventListener("message", function (ev) {
         if (ev.origin !== STREAMLIT_ORIGIN) return;
         var d = ev.data || {};
+
+        if (d.type === "BDGRILL_QR_READY") {
+          if (typeof dismissQrSplash === "function") dismissQrSplash();
+          return;
+        }
 
         if (d.type === "BDGRILL_SWITCH_TO_STANDALONE" && d.ticket_token) {
           try {
@@ -1214,9 +1258,9 @@
             if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
           }, 350);
         }
+        dismissQrSplash = hideSplash;
         if (frame) {
-          frame.addEventListener("load", function () { setTimeout(hideSplash, 180); });
-          setTimeout(hideSplash, 2800);
+          setTimeout(hideSplash, 3400);
           frame.src = target;
         }
       }

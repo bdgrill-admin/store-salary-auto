@@ -20,7 +20,6 @@ from urllib.parse import unquote
 import pandas as pd
 import streamlit as st
 
-from menu_utils import get_default_menu_history_df, load_menu_history
 from store_registry import MASTER_DB_ID, load_all_stores, load_store_settings
 from ui_styles import apply_base_theme
 from waiting_utils import (
@@ -36,12 +35,14 @@ from waiting_utils import (
     elapsed_minutes_since,
     encode_ticket_url_token,
     enqueue_waiting_sms,
+    extract_spreadsheet_id,
     format_perk_promise_notice,
     get_waiting_ticket_url,
     is_valid_mobile_digits,
     kst_now,
     kst_today_str,
     load_seal_logo_b64,
+    load_waiting_public_bundle_fast,
     load_waiting_today,
     normalize_phone,
     parse_waiting_memo,
@@ -65,7 +66,6 @@ export default function (component) {
 }
 """
 
-@st.cache_resource
 def _get_lite_post_component():
     return st.components.v2.component(
         "bdgrill_lite_ticket_post",
@@ -103,19 +103,19 @@ _is_lite_cancel = str(st.query_params.get("lite_cancel", "")).strip() == "1"
 if _is_lite_sync or _is_lite_cancel:
     _l_store, _l_info = _resolve_store_fast()
     _l_db_id = str(_l_info.get("db_id") or MASTER_DB_ID).strip()
-    _l_cfg = load_store_settings(_l_db_id, _l_store)
     _l_raw_ticket = str(st.query_params.get("ticket", "") or "").split("~")[0].strip()
     _l_cancel_ts = str(st.query_params.get("ts", "") or "")
 
     if _is_lite_cancel and _l_raw_ticket:
         _done_key = f"_lite_cancelled_{_l_raw_ticket}_{_l_cancel_ts}"
         if not st.session_state.get(_done_key):
+            _c_cfg = load_store_settings(_l_db_id, _l_store)
             update_waiting_status(
                 _l_db_id,
                 _l_raw_ticket,
                 STATUS_CANCELLED,
                 sms_note="손님 직접 취소",
-                app_cfg=_l_cfg,
+                app_cfg=_c_cfg,
             )
             st.session_state[_done_key] = True
 
@@ -124,7 +124,7 @@ if _is_lite_sync or _is_lite_cancel:
         now_dt = kst_now()
         tdy = now_dt.strftime("%Y-%m-%d")
         try:
-            df_tdy = load_waiting_today(_l_db_id, tdy)
+            _l_cfg, df_tdy = load_waiting_public_bundle_fast(_l_db_id, _l_store, tdy)
         except Exception:
             return
         tk, ahead, total_act = compute_ticket_position(df_tdy, _l_raw_ticket)
@@ -150,7 +150,7 @@ if _is_lite_sync or _is_lite_cancel:
             "store_title": str(_l_cfg.get("store_title") or _l_store).strip(),
             "store_phone": str(_l_cfg.get("store_phone") or "031-713-0342").strip(),
             "wait_notice": str(_l_cfg.get("waiting_time_notice") or DEFAULT_WAIT_TIME_NOTICE).strip(),
-            "mirror_id": str(_l_cfg.get("waiting_public_mirror_id") or "").strip(),
+            "mirror_id": extract_spreadsheet_id(_l_cfg.get("waiting_public_mirror_id", "")),
             "teams_ahead": int(ahead),
             "total_active": int(total_act),
             "flow_signal": compute_recent_seating_signal(df_tdy, tdy, now_dt),
@@ -538,7 +538,14 @@ st.markdown(
 
 store_name, store_info = _resolve_store_fast()
 db_id = str(store_info.get("db_id") or MASTER_DB_ID).strip()
-app_cfg = load_store_settings(db_id, store_name)
+today_str = kst_today_str()
+ticket_param = str(st.query_params.get("ticket", "") or "").split("~")[0].strip()
+
+try:
+    app_cfg, df_today_init = load_waiting_public_bundle_fast(db_id, store_name, today_str)
+except Exception:
+    app_cfg = load_store_settings(db_id, store_name)
+    df_today_init = pd.DataFrame()
 
 store_title = str(app_cfg.get("store_title") or store_name).strip()
 store_phone = str(app_cfg.get("store_phone") or "031-713-0342").strip()
@@ -549,7 +556,6 @@ wait_notice = str(app_cfg.get("waiting_time_notice") or DEFAULT_WAIT_TIME_NOTICE
 _, active_perk_short, active_perk_notice = resolve_waiting_perk(app_cfg)
 
 logo_seal_b64 = load_seal_logo_b64()
-ticket_param = str(st.query_params.get("ticket", "") or "").split("~")[0].strip()
 
 _pending_standalone_tok = st.session_state.pop("_switch_standalone_tok", "")
 if _pending_standalone_tok:
@@ -768,6 +774,8 @@ def render_live_ticket_view(wait_id: str):
 
 def render_inline_menu_preview():
     """대기표 하단(15초 자동갱신 영역 바깥)에 열림 상태가 유지되는 분당그릴 차림표 미리보기를 렌더링합니다."""
+    from menu_utils import get_default_menu_history_df, load_menu_history
+
     with st.expander("기다리시는 동안 차림표 · 대표 메뉴 미리보기", expanded=False):
         try:
             df_m = load_menu_history(db_id)
@@ -821,14 +829,10 @@ if ticket_param:
 # ==============================================================================
 # 분기 2: 입구 QR 신규 웨이팅 접수 화면 (2인 이상)
 # ==============================================================================
+_get_lite_post_component()(data={"payload": {"type": "BDGRILL_QR_READY"}}, key="qr_ready_post")
 _render_compact_brand_header(use_full_logo=True)
 
-today_str = kst_today_str()
-try:
-    df_today_init = load_waiting_today(db_id, today_str)
-    active_cnt = int(df_today_init["상태"].isin(ACTIVE_STATUSES).sum()) if not df_today_init.empty else 0
-except Exception:
-    active_cnt = 0
+active_cnt = int(df_today_init["상태"].isin(ACTIVE_STATUSES).sum()) if not df_today_init.empty else 0
 
 if not waiting_open:
     close_msg = html.escape(

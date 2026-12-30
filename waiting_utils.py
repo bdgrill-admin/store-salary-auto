@@ -27,6 +27,7 @@ import html
 import io
 import json
 import re
+import threading
 import uuid
 from pathlib import Path
 from urllib.parse import quote, urlencode
@@ -36,7 +37,7 @@ import requests
 import streamlit as st
 
 from bot_hub_utils import AGENT_BOT_ID, enqueue_bot_command
-from store_registry import get_cached_spreadsheet
+from store_registry import get_cached_spreadsheet, load_store_settings
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
 
@@ -136,6 +137,17 @@ def parse_waiting_memo(raw_memo: str) -> tuple[str, str]:
     return perk_short, cleaned
 
 
+def extract_spreadsheet_id(raw_val: str) -> str:
+    """스프레드시트 전체 URL 또는 순수 ID 문자열에서 시트 ID만 안전하게 추출합니다."""
+    s = str(raw_val or "").strip()
+    if not s:
+        return ""
+    m = re.search(r"/spreadsheets/d/([a-zA-Z0-9-_]+)", s)
+    if m:
+        return m.group(1).strip()
+    return s
+
+
 def encode_ticket_url_token(
     wait_id: str,
     ticket: dict | None = None,
@@ -152,7 +164,7 @@ def encode_ticket_url_token(
         return clean_id
     try:
         perk_short, _ = parse_waiting_memo(str(ticket.get("비고", "") or ""))
-        mirror_id = str((app_cfg or {}).get("waiting_public_mirror_id", "") or "").strip()
+        mirror_id = extract_spreadsheet_id((app_cfg or {}).get("waiting_public_mirror_id", ""))
         snap = {
             "n": str(ticket.get("성함", "") or "").strip()[:12],
             "p": int(ticket.get("인원수", 2) or 2),
@@ -451,13 +463,54 @@ def compute_recent_seating_signal(
     return f"오늘 대기 {seated_cnt}팀 입장 완료 · 자리가 나는 대로 바로 안내해 드립니다"
 
 
+def load_waiting_public_bundle_fast(
+    db_id: str,
+    store_name: str = "분당그릴",
+    today_str: str | None = None,
+) -> tuple[dict, pd.DataFrame]:
+    """
+    손님 대기표(lite_sync) 및 모바일 QR 접수 화면 전용 초고속 번들 로더:
+    환경설정과 당일 웨이팅현황을 단일 values_batch_get(1회 왕복)으로 조회하여 콜드 로딩 지연을 절반으로 줄입니다.
+    """
+    tdy = today_str or kst_today_str()
+    if not db_id:
+        return {}, pd.DataFrame(columns=WAITING_HEADERS + ["_sheet_row"])
+    snap_key = f"{db_id}:{tdy}"
+    snap_map = _waiting_last_good_map()
+    try:
+        ss = get_cached_spreadsheet(db_id)
+        batch_res = ss.values_batch_get(["'환경설정'!A:B", f"'{TAB_WAITING}'!A:M"])
+        vrs = batch_res.get("valueRanges", [])
+        cfg_rows = vrs[0].get("values", []) if len(vrs) > 0 else []
+        wait_rows = vrs[1].get("values", []) if len(vrs) > 1 else []
+
+        base_cfg = dict(load_store_settings(db_id, store_name))
+        for r in cfg_rows[1:]:
+            if len(r) >= 2 and str(r[0]).strip():
+                base_cfg[str(r[0]).strip()] = str(r[1]).strip()
+
+        auto_purge_old_waiting_phones(db_id, today_str=tdy, _raw_vals=wait_rows)
+        df_all = _rows_to_df(wait_rows)
+        if df_all.empty:
+            sub = df_all
+        else:
+            sub = df_all[df_all["날짜"] == tdy].sort_values(["대기번호", "_sheet_row"]).reset_index(drop=True)
+        snap_map[snap_key] = sub
+        return base_cfg, sub
+    except Exception:
+        cfg_fallback = load_store_settings(db_id, store_name)
+        df_fallback = load_waiting_today(db_id, tdy)
+        return cfg_fallback, df_fallback
+
+
 def sync_waiting_public_mirror(db_id: str, app_cfg: dict | None = None, _raw_vals: list | None = None) -> bool:
     """
     선택적 초경량 공개 캐시 시트(waiting_public_mirror_id)가 연결된 경우,
-    연락처를 완전히 제거한 당일 비식별 대기 현황만 동기화하여 gviz CDN(0.15초) 조회를 지원합니다.
+    연락처를 완전히 제거한 당일 비식별 대기 현황만 단일 원자적 values_update로 동기화하여
+    빈 화면 깜빡임(clear 레이스) 없이 gviz CDN(0.15초) 조회를 지원합니다.
     """
     cfg = app_cfg or {}
-    mirror_id = str(cfg.get("waiting_public_mirror_id", "") or "").strip()
+    mirror_id = extract_spreadsheet_id(cfg.get("waiting_public_mirror_id", ""))
     if not db_id or not mirror_id or mirror_id == db_id:
         return False
     try:
@@ -506,13 +559,37 @@ def sync_waiting_public_mirror(db_id: str, app_cfg: dict | None = None, _raw_val
                 "__META__", tdy, "0", "", "0", "N", "META", "", "", "", "",
                 store_title, store_phone, wait_notice, flow_sig,
             ])
+
+        target_slots = max(120, len(out_rows) + 5)
+        blank_row = [""] * 15
+        padded_rows = out_rows + [blank_row for _ in range(target_slots - len(out_rows))]
+
         mss = get_cached_spreadsheet(mirror_id)
-        mws = mss.get_worksheet(0)
-        mws.clear()
-        mws.update(range_name="A1", values=out_rows, value_input_option="RAW")
+        mss.values_update(
+            f"A1:O{target_slots}",
+            params={"valueInputOption": "RAW"},
+            body={"values": padded_rows},
+        )
         return True
     except Exception:
         return False
+
+
+def sync_waiting_public_mirror_async(
+    db_id: str,
+    app_cfg: dict | None = None,
+    _raw_vals: list | None = None,
+) -> None:
+    """버튼 클릭 응답을 블로킹하지 않도록 백그라운드 데몬 스레드에서 공개 캐시 시트를 즉시 갱신합니다."""
+    cfg = dict(app_cfg or {})
+    if not extract_spreadsheet_id(cfg.get("waiting_public_mirror_id", "")):
+        return
+    raw_copy = list(_raw_vals) if _raw_vals is not None else None
+    threading.Thread(
+        target=sync_waiting_public_mirror,
+        kwargs={"db_id": db_id, "app_cfg": cfg, "_raw_vals": raw_copy},
+        daemon=True,
+    ).start()
 
 
 def register_waiting_entry(
@@ -593,8 +670,8 @@ def register_waiting_entry(
     ]
     ws.append_row(row_vals, value_input_option="RAW")
     load_waiting_today.clear()
-    if app_cfg and str(app_cfg.get("waiting_public_mirror_id", "") or "").strip():
-        sync_waiting_public_mirror(db_id, app_cfg=app_cfg, _raw_vals=(raw_vals + [row_vals]))
+    if app_cfg and extract_spreadsheet_id(app_cfg.get("waiting_public_mirror_id", "")):
+        sync_waiting_public_mirror_async(db_id, app_cfg=app_cfg, _raw_vals=(raw_vals + [row_vals]))
 
     active_before = int(df_today["상태"].isin(ACTIVE_STATUSES).sum()) if not df_today.empty else 0
     ticket = {col: row_vals[i] for i, col in enumerate(WAITING_HEADERS)}
@@ -662,8 +739,8 @@ def update_waiting_status(
     ss.values_batch_update({"valueInputOption": "RAW", "data": updates})
     target_row["상태"] = new_status
     load_waiting_today.clear()
-    if app_cfg and str(app_cfg.get("waiting_public_mirror_id", "") or "").strip():
-        sync_waiting_public_mirror(db_id, app_cfg=app_cfg)
+    if app_cfg and extract_spreadsheet_id(app_cfg.get("waiting_public_mirror_id", "")):
+        sync_waiting_public_mirror_async(db_id, app_cfg=app_cfg)
     return target_row
 
 

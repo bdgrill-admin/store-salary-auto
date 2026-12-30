@@ -309,7 +309,6 @@ export default function () {}
 """
 
 
-@st.cache_resource
 def _get_auto_input_formatter_component():
     return st.components.v2.component(
         "bdgrill_auto_input_formatter",

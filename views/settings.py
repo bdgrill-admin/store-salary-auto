@@ -38,7 +38,11 @@ from ui_styles import (
     render_page_header,
     render_section_banner,
 )
-from waiting_utils import DEFAULT_WAIT_TIME_NOTICE
+from waiting_utils import (
+    DEFAULT_WAIT_TIME_NOTICE,
+    extract_spreadsheet_id,
+    sync_waiting_public_mirror,
+)
 from staff_alimtalk_utils import STAFF_ALIMTALK_TEMPLATE_SPECS
 
 TG_TARGET_OPTIONS = ["대표", "매니저", "모두", "끄기"]
@@ -386,9 +390,14 @@ elif active_section == "웨이팅 · 입금":
                 value=str(current_cfg.get("solapi_tpl_wait_recall", "KA01TP2612250638003748ck0Y2rF6Ll") or ""),
             )
             in_mirror_id = st.text_input(
-                "초경량 단독 대기표 공개 캐시 시트 ID (선택 · 비워두면 기본 단독 HTML + 백그라운드 경량 동기화 사용)",
+                "초경량 단독 대기표 공개 캐시 시트 URL 또는 ID (연결 시 카톡 대기표 0.15초 즉시 조회)",
                 value=str(current_cfg.get("waiting_public_mirror_id", "") or ""),
-                placeholder="비식별 공개 미러 스프레드시트 ID 입력 시 구글 서울 CDN(0.15초) 직결",
+                placeholder="빈 구글 스프레드시트 주소(URL) 또는 ID 붙여넣기",
+            )
+            st.caption(
+                "💡 0.15초 초고속 모드 연결 방법: 내 구글 드라이브에서 **빈 스프레드시트 1개 생성** → "
+                "`bdgrill-app@project-bcfe9dda-aea6-40b5-89f.iam.gserviceaccount.com` **편집자 공유** + "
+                "**링크가 있는 모든 사용자(뷰어)** 설정 후 시트 주소를 위에 붙여넣고 저장하세요. (연락처 등 개인정보는 0% 저장됩니다)"
             )
 
         render_section_banner("실시간 계좌입금 · 지역화폐 모니터링", badge="영업시간 · 잔액제거", accent="emerald")
@@ -456,33 +465,38 @@ elif active_section == "웨이팅 · 입금":
             )
 
         if st.form_submit_button(f"[{selected_store}] 웨이팅 · 입금 설정 저장", type="primary", width="stretch"):
+            clean_mirror_id = extract_spreadsheet_id(in_mirror_id)
+            new_wait_cfg = {
+                "waiting_open": "TRUE" if in_waiting_open else "FALSE",
+                "waiting_sms_enabled": "TRUE" if in_waiting_sms else "FALSE",
+                "solapi_sender_phone": format_kr_phone(in_solapi_sender),
+                "waiting_alimtalk_enabled": "TRUE" if in_ata_on else "FALSE",
+                "solapi_kakao_pfid": in_kakao_pfid.strip(),
+                "solapi_tpl_wait_reg": in_tpl_reg.strip(),
+                "solapi_tpl_wait_call": in_tpl_call.strip(),
+                "solapi_tpl_wait_recall": in_tpl_recall.strip(),
+                "waiting_time_notice": in_wait_notice.strip() or DEFAULT_WAIT_TIME_NOTICE,
+                "waiting_close_msg": in_wait_close_msg.strip(),
+                "waiting_public_mirror_id": clean_mirror_id,
+                "payment_telegram_chat_id": in_pay_tg_chat_id.strip(),
+                "payment_webhook_secret": in_pay_webhook_secret.strip(),
+                "show_payment_board": "TRUE" if in_show_pay_board else "FALSE",
+                "payment_biz_hours_only": "TRUE" if in_pay_biz_only else "FALSE",
+                "payment_biz_start": format_hhmm4(in_pay_biz_start) or "16:00",
+                "payment_biz_end": format_hhmm4(in_pay_biz_end) or "22:00",
+                "payment_wknd_biz_start": format_hhmm4(in_pay_wknd_start) or "12:00",
+                "payment_wknd_biz_end": format_hhmm4(in_pay_wknd_end) or "22:00",
+                "payment_wknd_break_start": format_hhmm4(in_pay_wknd_brk_start),
+                "payment_wknd_break_end": format_hhmm4(in_pay_wknd_brk_end),
+                "payment_excluded_senders": in_pay_excluded_senders.strip(),
+            }
+            if clean_mirror_id and clean_mirror_id != db_id:
+                merged_for_sync = {**current_cfg, **new_wait_cfg}
+                sync_waiting_public_mirror(db_id, app_cfg=merged_for_sync)
             _save_partial(
                 db_id,
                 selected_store,
-                {
-                    "waiting_open": "TRUE" if in_waiting_open else "FALSE",
-                    "waiting_sms_enabled": "TRUE" if in_waiting_sms else "FALSE",
-                    "solapi_sender_phone": format_kr_phone(in_solapi_sender),
-                    "waiting_alimtalk_enabled": "TRUE" if in_ata_on else "FALSE",
-                    "solapi_kakao_pfid": in_kakao_pfid.strip(),
-                    "solapi_tpl_wait_reg": in_tpl_reg.strip(),
-                    "solapi_tpl_wait_call": in_tpl_call.strip(),
-                    "solapi_tpl_wait_recall": in_tpl_recall.strip(),
-                    "waiting_time_notice": in_wait_notice.strip() or DEFAULT_WAIT_TIME_NOTICE,
-                    "waiting_close_msg": in_wait_close_msg.strip(),
-                    "waiting_public_mirror_id": in_mirror_id.strip(),
-                    "payment_telegram_chat_id": in_pay_tg_chat_id.strip(),
-                    "payment_webhook_secret": in_pay_webhook_secret.strip(),
-                    "show_payment_board": "TRUE" if in_show_pay_board else "FALSE",
-                    "payment_biz_hours_only": "TRUE" if in_pay_biz_only else "FALSE",
-                    "payment_biz_start": format_hhmm4(in_pay_biz_start) or "16:00",
-                    "payment_biz_end": format_hhmm4(in_pay_biz_end) or "22:00",
-                    "payment_wknd_biz_start": format_hhmm4(in_pay_wknd_start) or "12:00",
-                    "payment_wknd_biz_end": format_hhmm4(in_pay_wknd_end) or "22:00",
-                    "payment_wknd_break_start": format_hhmm4(in_pay_wknd_brk_start),
-                    "payment_wknd_break_end": format_hhmm4(in_pay_wknd_brk_end),
-                    "payment_excluded_senders": in_pay_excluded_senders.strip(),
-                },
+                new_wait_cfg,
                 f"✅ [{selected_store}] 웨이팅 · 입금 설정을 저장했습니다.",
             )
 
