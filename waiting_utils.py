@@ -28,6 +28,7 @@ import io
 import json
 import re
 import threading
+import time
 import uuid
 from pathlib import Path
 from urllib.parse import quote, urlencode
@@ -294,6 +295,11 @@ def _waiting_last_good_map() -> dict[str, pd.DataFrame]:
     return {}
 
 
+@st.cache_resource
+def _waiting_optimistic_map() -> dict[str, tuple[float, pd.DataFrame]]:
+    return {}
+
+
 def _ensure_waiting_ws(ss, force: bool = False):
     db_key = str(getattr(ss, "id", "") or "")
     ws_map = _waiting_ws_map()
@@ -379,11 +385,18 @@ def _fetch_waiting_rows_fast(db_id: str) -> tuple[object, list[list[str]]]:
 
 @st.cache_data(ttl=15, show_spinner=False)
 def load_waiting_today(db_id: str, today_str: str | None = None) -> pd.DataFrame:
-    """오늘 날짜의 웨이팅 목록을 단 1회 Read 요청으로 로드합니다 (429 발생 시 직전 정상 데이터 유지)."""
+    """오늘 날짜의 웨이팅 목록을 단 1회 Read 요청으로 로드합니다 (직전 버튼 상태변경 시 2초간 메모리 스냅샷 즉시 반환)."""
     if not db_id:
         return pd.DataFrame(columns=WAITING_HEADERS + ["_sheet_row"])
     tdy = today_str or kst_today_str()
     snap_key = f"{db_id}:{tdy}"
+    opt_map = _waiting_optimistic_map()
+    opt_hit = opt_map.get(snap_key)
+    if opt_hit is not None:
+        if (time.monotonic() - opt_hit[0]) < 2.2:
+            return opt_hit[1].copy()
+        opt_map.pop(snap_key, None)
+
     snap_map = _waiting_last_good_map()
     try:
         _, raw_vals = _fetch_waiting_rows_fast(db_id)
@@ -503,28 +516,42 @@ def load_waiting_public_bundle_fast(
         return cfg_fallback, df_fallback
 
 
-def sync_waiting_public_mirror(db_id: str, app_cfg: dict | None = None, _raw_vals: list | None = None) -> bool:
+def sync_waiting_public_mirror(
+    db_id: str,
+    app_cfg: dict | None = None,
+    _raw_vals: list | None = None,
+    _df_tdy: pd.DataFrame | None = None,
+) -> bool:
     """
     선택적 초경량 공개 캐시 시트(waiting_public_mirror_id)가 연결된 경우,
     연락처를 완전히 제거한 당일 비식별 대기 현황만 단일 원자적 values_update로 동기화하여
     빈 화면 깜빡임(clear 레이스) 없이 gviz CDN(0.15초) 조회를 지원합니다.
     """
-    cfg = app_cfg or {}
+    cfg = dict(app_cfg or {})
+    if db_id and not cfg.get("waiting_time_notice"):
+        try:
+            live_cfg = load_store_settings(db_id, str(cfg.get("store_title") or "분당그릴"))
+            cfg = {**live_cfg, **{k: v for k, v in cfg.items() if v}}
+        except Exception:
+            pass
     mirror_id = extract_spreadsheet_id(cfg.get("waiting_public_mirror_id", ""))
     if not db_id or not mirror_id or mirror_id == db_id:
         return False
     try:
         tdy = kst_today_str()
-        if _raw_vals is None:
-            _, raw_vals = _fetch_waiting_rows_fast(db_id)
+        if _df_tdy is not None:
+            df_tdy = _df_tdy.sort_values(["대기번호", "_sheet_row"]).reset_index(drop=True) if not _df_tdy.empty else pd.DataFrame(columns=WAITING_HEADERS)
         else:
-            raw_vals = _raw_vals
-        df_all = _rows_to_df(raw_vals)
-        df_tdy = (
-            df_all[df_all["날짜"] == tdy].sort_values(["대기번호", "_sheet_row"]).reset_index(drop=True)
-            if not df_all.empty
-            else pd.DataFrame(columns=WAITING_HEADERS)
-        )
+            if _raw_vals is None:
+                _, raw_vals = _fetch_waiting_rows_fast(db_id)
+            else:
+                raw_vals = _raw_vals
+            df_all = _rows_to_df(raw_vals)
+            df_tdy = (
+                df_all[df_all["날짜"] == tdy].sort_values(["대기번호", "_sheet_row"]).reset_index(drop=True)
+                if not df_all.empty
+                else pd.DataFrame(columns=WAITING_HEADERS)
+            )
         store_title = str(cfg.get("store_title", "분당그릴") or "분당그릴").strip()
         store_phone = str(cfg.get("store_phone", "031-713-0342") or "031-713-0342").strip()
         wait_notice = str(cfg.get("waiting_time_notice", "") or DEFAULT_WAIT_TIME_NOTICE).strip()
@@ -579,15 +606,17 @@ def sync_waiting_public_mirror_async(
     db_id: str,
     app_cfg: dict | None = None,
     _raw_vals: list | None = None,
+    _df_tdy: pd.DataFrame | None = None,
 ) -> None:
     """버튼 클릭 응답을 블로킹하지 않도록 백그라운드 데몬 스레드에서 공개 캐시 시트를 즉시 갱신합니다."""
     cfg = dict(app_cfg or {})
     if not extract_spreadsheet_id(cfg.get("waiting_public_mirror_id", "")):
         return
-    raw_copy = list(_raw_vals) if _raw_vals is not None else None
+    raw_copy = [list(r) for r in _raw_vals] if _raw_vals is not None else None
+    df_copy = _df_tdy.copy() if _df_tdy is not None else None
     threading.Thread(
         target=sync_waiting_public_mirror,
-        kwargs={"db_id": db_id, "app_cfg": cfg, "_raw_vals": raw_copy},
+        kwargs={"db_id": db_id, "app_cfg": cfg, "_raw_vals": raw_copy, "_df_tdy": df_copy},
         daemon=True,
     ).start()
 
@@ -669,6 +698,7 @@ def register_waiting_entry(
         "접수문자 대기" if digits else "번호없음",
     ]
     ws.append_row(row_vals, value_input_option="RAW")
+    _waiting_optimistic_map().pop(f"{db_id}:{today_str}", None)
     load_waiting_today.clear()
     if app_cfg and extract_spreadsheet_id(app_cfg.get("waiting_public_mirror_id", "")):
         sync_waiting_public_mirror(db_id, app_cfg=app_cfg, _raw_vals=(raw_vals + [row_vals]))
@@ -699,6 +729,7 @@ def update_waiting_status(
 
     target_row_num: int | None = None
     target_row: dict | None = None
+    fetched_raw_vals: list[list[str]] | None = None
     ss = get_cached_spreadsheet(db_id)
 
     if known_sheet_row and int(known_sheet_row) >= 2 and isinstance(known_ticket, dict):
@@ -714,7 +745,8 @@ def update_waiting_status(
 
     if target_row_num is None or target_row is None:
         ss, raw_vals = _fetch_waiting_rows_fast(db_id)
-        for idx, row in enumerate(raw_vals[1:], start=2):
+        fetched_raw_vals = [list(r) for r in raw_vals]
+        for idx, row in enumerate(fetched_raw_vals[1:], start=2):
             rid = str(row[0]).strip() if len(row) > 0 else ""
             if rid == clean_id:
                 target_row_num = idx
@@ -739,8 +771,48 @@ def update_waiting_status(
     ss.values_batch_update({"valueInputOption": "RAW", "data": updates})
     target_row["상태"] = new_status
     load_waiting_today.clear()
+
+    # 메모리 스냅샷 및 raw_vals 즉시 반영 -> 공개 캐시 미러 갱신 시 불필요한 시트 재조회 제거
+    tdy = kst_today_str()
+    snap_map = _waiting_last_good_map()
+    snap_df = snap_map.get(f"{db_id}:{tdy}")
+    updated_snap_df: pd.DataFrame | None = None
+    if fetched_raw_vals is not None and 2 <= target_row_num <= len(fetched_raw_vals):
+        padded_mut = list(fetched_raw_vals[target_row_num - 1][: len(WAITING_HEADERS)]) + [""] * max(
+            0, len(WAITING_HEADERS) - len(fetched_raw_vals[target_row_num - 1])
+        )
+        for col_i, col_nm in enumerate(WAITING_HEADERS):
+            padded_mut[col_i] = str(target_row.get(col_nm, ""))
+        fetched_raw_vals[target_row_num - 1] = padded_mut
+        df_mut = _rows_to_df(fetched_raw_vals)
+        updated_snap_df = (
+            df_mut[df_mut["날짜"] == tdy].sort_values(["대기번호", "_sheet_row"]).reset_index(drop=True)
+            if not df_mut.empty
+            else df_mut
+        )
+        snap_map[f"{db_id}:{tdy}"] = updated_snap_df
+        _waiting_optimistic_map()[f"{db_id}:{tdy}"] = (time.monotonic(), updated_snap_df)
+    elif snap_df is not None and not snap_df.empty and "대기ID" in snap_df.columns:
+        mask = snap_df["대기ID"] == clean_id
+        if mask.any():
+            updated_snap_df = snap_df.copy()
+            updated_snap_df.loc[mask, "상태"] = new_status
+            if new_status == STATUS_CALLED:
+                updated_snap_df.loc[mask, "호출시각"] = now_hms
+            elif new_status in (STATUS_SEATED, STATUS_NOSHOW, STATUS_CANCELLED):
+                updated_snap_df.loc[mask, "완료시각"] = now_hms
+            if sms_note:
+                updated_snap_df.loc[mask, "문자상태"] = sms_note
+            snap_map[f"{db_id}:{tdy}"] = updated_snap_df
+            _waiting_optimistic_map()[f"{db_id}:{tdy}"] = (time.monotonic(), updated_snap_df)
+
     if app_cfg and extract_spreadsheet_id(app_cfg.get("waiting_public_mirror_id", "")):
-        sync_waiting_public_mirror_async(db_id, app_cfg=app_cfg)
+        sync_waiting_public_mirror_async(
+            db_id,
+            app_cfg=app_cfg,
+            _raw_vals=fetched_raw_vals,
+            _df_tdy=updated_snap_df,
+        )
     return target_row
 
 

@@ -35,6 +35,7 @@ from waiting_utils import (
     STATUS_SEATED,
     STATUS_WAITING,
     WAITING_PERK_PRESETS,
+    _waiting_optimistic_map,
     elapsed_minutes_since,
     enqueue_waiting_sms,
     get_waiting_qr_url,
@@ -1381,17 +1382,87 @@ def _render_waiting_top_header():
                 st.rerun()
         with hc5:
             if st.button("갱신", icon=":material/refresh:", width="stretch", key="wait_refresh_btn"):
+                _waiting_optimistic_map().clear()
                 load_waiting_today.clear()
                 load_payment_log_only.clear()
                 load_store_settings.clear()
                 st.rerun()
 
 
+def _handle_board_row_action(
+    *,
+    act: str,
+    wid: str,
+    num: int,
+    name_nim: str,
+    row_sr: int,
+    row_dict: dict,
+) -> None:
+    if act == "call":
+        t_row = update_waiting_status(
+            db_id,
+            wid,
+            STATUS_CALLED,
+            sms_note="입장호출 발송 요청" if waiting_sms_enabled else "호출됨",
+            app_cfg=app_cfg,
+            known_sheet_row=row_sr,
+            known_ticket=row_dict,
+        )
+        if t_row and waiting_sms_enabled:
+            enqueue_waiting_sms(
+                db_id=db_id,
+                store_name=store_title,
+                event_type="called",
+                ticket=t_row,
+                store_phone=store_phone,
+                from_phone=from_phone,
+                app_cfg=app_cfg,
+            )
+        st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 호출 알림톡(문자)을 발송 요청했습니다."
+    elif act == "seat_direct":
+        update_waiting_status(db_id, wid, STATUS_SEATED, app_cfg=app_cfg, known_sheet_row=row_sr, known_ticket=row_dict)
+        st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 완료 처리했습니다."
+    elif act == "cancel":
+        update_waiting_status(db_id, wid, STATUS_CANCELLED, app_cfg=app_cfg, known_sheet_row=row_sr, known_ticket=row_dict)
+        st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 대기를 취소했습니다."
+    elif act == "seat":
+        update_waiting_status(db_id, wid, STATUS_SEATED, app_cfg=app_cfg, known_sheet_row=row_sr, known_ticket=row_dict)
+        st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 완료!"
+    elif act == "recall":
+        t_row = update_waiting_status(
+            db_id,
+            wid,
+            STATUS_CALLED,
+            sms_note="재호출 발송 요청",
+            app_cfg=app_cfg,
+            known_sheet_row=row_sr,
+            known_ticket=row_dict,
+        )
+        if t_row and waiting_sms_enabled:
+            enqueue_waiting_sms(
+                db_id=db_id,
+                store_name=store_title,
+                event_type="recalled",
+                ticket=t_row,
+                store_phone=store_phone,
+                from_phone=from_phone,
+                app_cfg=app_cfg,
+            )
+        st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 재호출 알림톡(문자)을 요청했습니다."
+    elif act == "noshow":
+        update_waiting_status(db_id, wid, STATUS_NOSHOW, app_cfg=app_cfg, known_sheet_row=row_sr, known_ticket=row_dict)
+        st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 노쇼 처리했습니다."
+
+
 # ==============================================================================
-# [하단 2] 실시간 웨이팅 리스트 (간결한 1줄형 · 10초 자동갱신)
+# [하단 2] 실시간 웨이팅 리스트 (간결한 1줄형 · 15초 자동갱신)
 # ==============================================================================
 @st.fragment(run_every="15s")
 def render_live_waiting_board():
+    frag_flash = st.session_state.pop("wait_flash_msg", None)
+    if frag_flash:
+        st.toast(frag_flash, icon=":material/check_circle:")
+
     today_str = kst_today_str()
     now_dt = kst_now()
     try:
@@ -1568,69 +1639,65 @@ def render_live_waiting_board():
 
                 row_sr = int(row.get("_sheet_row", 0) or 0)
                 row_dict = row.to_dict()
+                base_cb_kwargs = {
+                    "wid": wid,
+                    "num": num,
+                    "name_nim": name_nim,
+                    "row_sr": row_sr,
+                    "row_dict": row_dict,
+                }
                 if not is_called:
                     with c_b1:
-                        if st.button("📢 호출알림", type="primary", width="stretch", key=f"w_call_{wid}"):
-                            t_row = update_waiting_status(
-                                db_id,
-                                wid,
-                                STATUS_CALLED,
-                                sms_note="입장호출 발송 요청" if waiting_sms_enabled else "호출됨",
-                                app_cfg=app_cfg,
-                                known_sheet_row=row_sr,
-                                known_ticket=row_dict,
-                            )
-                            if t_row and waiting_sms_enabled:
-                                enqueue_waiting_sms(
-                                    db_id=db_id,
-                                    store_name=store_title,
-                                    event_type="called",
-                                    ticket=t_row,
-                                    store_phone=store_phone,
-                                    from_phone=from_phone,
-                                    app_cfg=app_cfg,
-                                )
-                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 호출 알림톡(문자)을 발송 요청했습니다."
-                            st.rerun()
+                        st.button(
+                            "📢 호출알림",
+                            type="primary",
+                            width="stretch",
+                            key=f"w_call_{wid}",
+                            on_click=_handle_board_row_action,
+                            kwargs={**base_cb_kwargs, "act": "call"},
+                        )
                     with c_b2:
-                        if st.button("✅ 바로입장", width="stretch", key=f"w_seat_direct_{wid}"):
-                            update_waiting_status(db_id, wid, STATUS_SEATED, app_cfg=app_cfg, known_sheet_row=row_sr, known_ticket=row_dict)
-                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 완료 처리했습니다."
-                            st.rerun()
+                        st.button(
+                            "✅ 바로입장",
+                            width="stretch",
+                            key=f"w_seat_direct_{wid}",
+                            on_click=_handle_board_row_action,
+                            kwargs={**base_cb_kwargs, "act": "seat_direct"},
+                        )
                     with c_b3:
-                        if st.button("취소", width="stretch", key=f"w_cancel_{wid}"):
-                            update_waiting_status(db_id, wid, STATUS_CANCELLED, app_cfg=app_cfg, known_sheet_row=row_sr, known_ticket=row_dict)
-                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 대기를 취소했습니다."
-                            st.rerun()
+                        st.button(
+                            "취소",
+                            width="stretch",
+                            key=f"w_cancel_{wid}",
+                            on_click=_handle_board_row_action,
+                            kwargs={**base_cb_kwargs, "act": "cancel"},
+                        )
                 else:
                     with c_b1:
-                        if st.button("✅ 입장완료", type="primary", width="stretch", key=f"w_seat_{wid}"):
-                            update_waiting_status(db_id, wid, STATUS_SEATED, app_cfg=app_cfg, known_sheet_row=row_sr, known_ticket=row_dict)
-                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 입장 완료!"
-                            st.rerun()
+                        st.button(
+                            "✅ 입장완료",
+                            type="primary",
+                            width="stretch",
+                            key=f"w_seat_{wid}",
+                            on_click=_handle_board_row_action,
+                            kwargs={**base_cb_kwargs, "act": "seat"},
+                        )
                     with c_b2:
-                        if st.button("📢 재호출", width="stretch", key=f"w_recall_{wid}"):
-                            t_row = update_waiting_status(
-                                db_id, wid, STATUS_CALLED, sms_note="재호출 발송 요청", app_cfg=app_cfg,
-                                known_sheet_row=row_sr, known_ticket=row_dict,
-                            )
-                            if t_row and waiting_sms_enabled:
-                                enqueue_waiting_sms(
-                                    db_id=db_id,
-                                    store_name=store_title,
-                                    event_type="recalled",
-                                    ticket=t_row,
-                                    store_phone=store_phone,
-                                    from_phone=from_phone,
-                                    app_cfg=app_cfg,
-                                )
-                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 재호출 알림톡(문자)을 요청했습니다."
-                            st.rerun()
+                        st.button(
+                            "📢 재호출",
+                            width="stretch",
+                            key=f"w_recall_{wid}",
+                            on_click=_handle_board_row_action,
+                            kwargs={**base_cb_kwargs, "act": "recall"},
+                        )
                     with c_b3:
-                        if st.button("노쇼", width="stretch", key=f"w_noshow_{wid}"):
-                            update_waiting_status(db_id, wid, STATUS_NOSHOW, app_cfg=app_cfg, known_sheet_row=row_sr, known_ticket=row_dict)
-                            st.session_state["wait_flash_msg"] = f"#{num:02d} {name_nim} 노쇼 처리했습니다."
-                            st.rerun()
+                        st.button(
+                            "노쇼",
+                            width="stretch",
+                            key=f"w_noshow_{wid}",
+                            on_click=_handle_board_row_action,
+                            kwargs={**base_cb_kwargs, "act": "noshow"},
+                        )
 
     done_df = df_today[~df_today["상태"].isin(ACTIVE_STATUSES)] if not df_today.empty else df_today
     if not done_df.empty:

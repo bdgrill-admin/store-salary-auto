@@ -749,6 +749,9 @@
         lastCheckHms: "",
         confirmCancel: false,
         cancelling: false,
+        bridgeReady: false,
+        pendingCancel: false,
+        cancelFallbackTimer: null,
         gvizTimer: null,
         syncWorkerFrame: null
       };
@@ -1004,13 +1007,59 @@
             state.lastCheckHms = nowKstParts().hms;
             saveCachedTicketState();
             renderStandaloneTicket();
+            if (state.found && (state.status === "대기중" || state.status === "호출중")) {
+              setTimeout(prewarmCancelBridge, 900);
+            } else {
+              removeBackgroundSyncWorker();
+            }
           })
           .catch(function () {
             if (onFallbackNeeded) onFallbackNeeded();
           });
       }
 
-      /* 2순위: 화면 노출 없는 0x0 백그라운드 경량 JSON 브릿지 (미러 시트 미설정 시 및 취소 처리용) */
+      /* 0x0 무폴링 양방향 취소 브릿지 예열 (0.3초 대기표 표시 완료 후 유휴 시간에 연결 · 시트 조회 0회) */
+      function prewarmCancelBridge() {
+        if (!state.active || !state.waitId || state.syncWorkerFrame) return;
+        if (state.status !== "대기중" && state.status !== "호출중") return;
+        var ifr = document.createElement("iframe");
+        ifr.className = "sync-worker-hidden";
+        ifr.setAttribute("aria-hidden", "true");
+        ifr.setAttribute("tabindex", "-1");
+        document.body.appendChild(ifr);
+        state.syncWorkerFrame = ifr;
+        state.bridgeReady = false;
+        ifr.src = STREAMLIT_ORIGIN + "/?waiting=" + encodeURIComponent(store) +
+                  "&lite_bridge=1&ticket=" + encodeURIComponent(state.waitId) +
+                  "&embed=true&embed_options=light_theme,hide_loading_screen";
+      }
+
+      function dispatchBridgeCancel() {
+        if (!state.waitId) return;
+        if (state.cancelFallbackTimer) {
+          clearTimeout(state.cancelFallbackTimer);
+          state.cancelFallbackTimer = null;
+        }
+        if (state.bridgeReady && state.syncWorkerFrame && state.syncWorkerFrame.contentWindow) {
+          try {
+            state.syncWorkerFrame.contentWindow.postMessage(
+              { type: "BDGRILL_DO_CANCEL", wait_id: state.waitId },
+              STREAMLIT_ORIGIN
+            );
+            state.pendingCancel = false;
+            state.cancelFallbackTimer = setTimeout(function () {
+              if (state.cancelling) ensureBackgroundSyncWorker(true);
+            }, 5500);
+            return;
+          } catch (_) {}
+        }
+        prewarmCancelBridge();
+        state.cancelFallbackTimer = setTimeout(function () {
+          if (state.cancelling) ensureBackgroundSyncWorker(true);
+        }, 5500);
+      }
+
+      /* 2순위: 화면 노출 없는 0x0 백그라운드 경량 JSON 브릿지 (미러 시트 미설정 시 및 취소 폴백용) */
       function ensureBackgroundSyncWorker(forceCancel) {
         if (!state.waitId) return;
         var modeQuery = forceCancel ? "&lite_cancel=1" : "&lite_sync=1";
@@ -1019,6 +1068,7 @@
                   "&ts=" + Date.now() +
                   "&embed=true&embed_options=light_theme,hide_loading_screen";
 
+        state.bridgeReady = false;
         if (!state.syncWorkerFrame) {
           var ifr = document.createElement("iframe");
           ifr.className = "sync-worker-hidden";
@@ -1027,12 +1077,17 @@
           document.body.appendChild(ifr);
           state.syncWorkerFrame = ifr;
           ifr.src = src;
-        } else if (forceCancel) {
+        } else {
           state.syncWorkerFrame.src = src;
         }
       }
 
       function removeBackgroundSyncWorker() {
+        if (state.cancelFallbackTimer) {
+          clearTimeout(state.cancelFallbackTimer);
+          state.cancelFallbackTimer = null;
+        }
+        state.bridgeReady = false;
         if (state.syncWorkerFrame && state.syncWorkerFrame.parentNode) {
           state.syncWorkerFrame.parentNode.removeChild(state.syncWorkerFrame);
         }
@@ -1086,6 +1141,7 @@
           var isTerminalCached = cachedSt && (
             cachedSt.found === false ||
             cachedSt.status === "입장완료" ||
+            cachedSt.status === "취소됨" ||
             cachedSt.status === "취소" ||
             cachedSt.status === "노쇼"
           );
@@ -1159,13 +1215,15 @@
         } else if (act === "cancel-ask") {
           state.confirmCancel = true;
           renderStandaloneTicket();
+          prewarmCancelBridge();
         } else if (act === "cancel-no") {
           state.confirmCancel = false;
           renderStandaloneTicket();
         } else if (act === "cancel-yes") {
           state.cancelling = true;
+          state.pendingCancel = true;
           renderStandaloneTicket();
-          ensureBackgroundSyncWorker(true);
+          dispatchBridgeCancel();
         }
       });
 
@@ -1177,6 +1235,32 @@
 
         if (d.type === "BDGRILL_QR_READY") {
           if (typeof dismissQrSplash === "function") dismissQrSplash();
+          return;
+        }
+
+        if (d.type === "BDGRILL_BRIDGE_READY") {
+          state.bridgeReady = true;
+          if (state.pendingCancel && state.cancelling) {
+            dispatchBridgeCancel();
+          }
+          return;
+        }
+
+        if (d.type === "BDGRILL_CANCEL_DONE" && state.active && d.wait_id === state.waitId) {
+          state.syncedOnce = true;
+          state.pendingCancel = false;
+          state.cancelling = false;
+          state.confirmCancel = false;
+          state.status = d.status || "취소됨";
+          state.teamsAhead = 0;
+          state.lastCheckHms = d.server_time || nowKstParts().hms;
+          saveCachedTicketState();
+          renderStandaloneTicket();
+          if (state.gvizTimer) {
+            clearInterval(state.gvizTimer);
+            state.gvizTimer = null;
+          }
+          removeBackgroundSyncWorker();
           return;
         }
 
@@ -1223,16 +1307,15 @@
           saveCachedTicketState();
           renderStandaloneTicket();
 
-          /* 공개 캐시 시트 ID가 활성화되어 있고 취소 작업이 끝났으면 백그라운드 iframe을 즉시 해제해 리소스 0으로 전환 */
-          if (state.mirrorId && !state.cancelling) {
+          /* 공개 캐시 시트 ID가 활성화되어 있고 대기 종료 상태이면 백그라운드 iframe 해제 */
+          if (state.mirrorId && !state.cancelling && state.status !== "대기중" && state.status !== "호출중") {
             removeBackgroundSyncWorker();
-            if (!state.gvizTimer) {
-              state.gvizTimer = setInterval(function () {
-                if (state.status === "대기중" || state.status === "호출중") {
-                  pollMirrorGviz(null);
-                }
-              }, 12000);
-            }
+          } else if (state.mirrorId && !state.cancelling && !state.gvizTimer) {
+            state.gvizTimer = setInterval(function () {
+              if (state.status === "대기중" || state.status === "호출중") {
+                pollMirrorGviz(null);
+              }
+            }, 12000);
           }
         }
       });

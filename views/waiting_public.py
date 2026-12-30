@@ -20,7 +20,12 @@ from urllib.parse import unquote
 import pandas as pd
 import streamlit as st
 
-from store_registry import MASTER_DB_ID, load_all_stores, load_store_settings
+from store_registry import (
+    MASTER_DB_ID,
+    get_default_store_settings,
+    load_all_stores,
+    load_store_settings,
+)
 from ui_styles import apply_base_theme
 from waiting_utils import (
     ACTIVE_STATUSES,
@@ -52,23 +57,45 @@ from waiting_utils import (
 )
 
 _LITE_POST_JS = """
-export default function (component) {
-  const payload = (component && component.data) ? component.data.payload : null;
-  if (!payload) return;
+const BOUND = new WeakSet();
+
+function postToHost(msg) {
+  if (!msg) return;
   try {
     if (window.parent && window.parent !== window) {
-      window.parent.postMessage(payload, "*");
+      window.parent.postMessage(msg, "*");
     }
     if (window.top && window.top !== window && window.top !== window.parent) {
-      window.top.postMessage(payload, "*");
+      window.top.postMessage(msg, "*");
     }
   } catch (_) {}
+}
+
+export default function (component) {
+  const { data, parentElement, setTriggerValue } = component;
+  if (parentElement && !BOUND.has(parentElement)) {
+    BOUND.add(parentElement);
+    window.addEventListener("message", (ev) => {
+      const d = ev && ev.data ? ev.data : null;
+      if (d && d.type === "BDGRILL_DO_CANCEL" && d.wait_id) {
+        setTriggerValue("cancel_req", {
+          wait_id: String(d.wait_id),
+          ts: Date.now(),
+        });
+      }
+    });
+    postToHost({ type: "BDGRILL_BRIDGE_READY", ts: Date.now() });
+  }
+  const payload = data ? data.payload : null;
+  if (payload) {
+    postToHost(payload);
+  }
 }
 """
 
 def _get_lite_post_component():
     return st.components.v2.component(
-        "bdgrill_lite_ticket_post",
+        "bdgrill_lite_ticket_post_v2",
         html="<div></div>",
         css=":host { display:none; width:0; height:0; }",
         js=_LITE_POST_JS,
@@ -100,6 +127,45 @@ def _resolve_store_fast() -> tuple[str, dict]:
 # ==============================================================================
 _is_lite_sync = str(st.query_params.get("lite_sync", "")).strip() == "1"
 _is_lite_cancel = str(st.query_params.get("lite_cancel", "")).strip() == "1"
+_is_lite_bridge = str(st.query_params.get("lite_bridge", "")).strip() == "1"
+
+if _is_lite_bridge:
+    # 공개 캐시 시트(0.3초 조회) 사용 중 손님의 '웨이팅 취소' 클릭을 0.5초 내 즉시 처리하기 위한 무폴링 대기 브릿지
+    # (마운트 시 구글 시트 API 호출 0회 · 취소 신호 수신 시에만 단일 업데이트 실행)
+    _b_store, _b_info = _resolve_store_fast()
+    _b_db_id = str(_b_info.get("db_id") or MASTER_DB_ID).strip()
+    _b_ticket = str(st.query_params.get("ticket", "") or "").split("~")[0].strip()
+
+    _bridge_out = st.session_state.pop("_bridge_last_payload", None)
+    _bridge_res = _get_lite_post_component()(
+        data={"payload": _bridge_out},
+        key=f"lite_bridge_{_b_ticket or 'idle'}",
+        on_cancel_req_change=lambda: None,
+    )
+    _creq = getattr(_bridge_res, "cancel_req", None)
+    if isinstance(_creq, dict) and _creq.get("wait_id") and _creq.get("ts"):
+        _cts = str(_creq["ts"])
+        if _cts != st.session_state.get("_last_bridge_cancel_ts"):
+            st.session_state["_last_bridge_cancel_ts"] = _cts
+            _cwid = str(_creq["wait_id"]).split("~")[0].strip()
+            _fast_cfg = get_default_store_settings(_b_store)
+            _upd_tk = update_waiting_status(
+                _b_db_id,
+                _cwid,
+                STATUS_CANCELLED,
+                sms_note="손님 직접 취소",
+                app_cfg=_fast_cfg,
+            )
+            st.session_state["_bridge_last_payload"] = {
+                "type": "BDGRILL_CANCEL_DONE",
+                "wait_id": _cwid,
+                "found": bool(_upd_tk is not None),
+                "status": STATUS_CANCELLED,
+                "server_time": kst_now().strftime("%H:%M:%S"),
+            }
+            st.rerun()
+    st.stop()
+
 if _is_lite_sync or _is_lite_cancel:
     _l_store, _l_info = _resolve_store_fast()
     _l_db_id = str(_l_info.get("db_id") or MASTER_DB_ID).strip()
@@ -109,15 +175,28 @@ if _is_lite_sync or _is_lite_cancel:
     if _is_lite_cancel and _l_raw_ticket:
         _done_key = f"_lite_cancelled_{_l_raw_ticket}_{_l_cancel_ts}"
         if not st.session_state.get(_done_key):
-            _c_cfg = load_store_settings(_l_db_id, _l_store)
-            update_waiting_status(
+            _fast_cfg = get_default_store_settings(_l_store)
+            _upd_tk = update_waiting_status(
                 _l_db_id,
                 _l_raw_ticket,
                 STATUS_CANCELLED,
                 sms_note="손님 직접 취소",
-                app_cfg=_c_cfg,
+                app_cfg=_fast_cfg,
             )
             st.session_state[_done_key] = True
+            _cancel_msg = {
+                "type": "BDGRILL_CANCEL_DONE",
+                "wait_id": _l_raw_ticket,
+                "found": bool(_upd_tk is not None),
+                "status": STATUS_CANCELLED,
+                "server_time": kst_now().strftime("%H:%M:%S"),
+            }
+            _get_lite_post_component()(
+                data={"payload": _cancel_msg},
+                key=f"lite_cancel_done_{_l_raw_ticket}",
+                on_cancel_req_change=lambda: None,
+            )
+            st.stop()
 
     @st.fragment(run_every="15s")
     def _run_lite_sync_fragment():
