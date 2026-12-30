@@ -671,7 +671,7 @@ def register_waiting_entry(
     ws.append_row(row_vals, value_input_option="RAW")
     load_waiting_today.clear()
     if app_cfg and extract_spreadsheet_id(app_cfg.get("waiting_public_mirror_id", "")):
-        sync_waiting_public_mirror_async(db_id, app_cfg=app_cfg, _raw_vals=(raw_vals + [row_vals]))
+        sync_waiting_public_mirror(db_id, app_cfg=app_cfg, _raw_vals=(raw_vals + [row_vals]))
 
     active_before = int(df_today["상태"].isin(ACTIVE_STATUSES).sum()) if not df_today.empty else 0
     ticket = {col: row_vals[i] for i, col in enumerate(WAITING_HEADERS)}

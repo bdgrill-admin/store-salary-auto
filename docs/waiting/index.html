@@ -596,6 +596,7 @@
   <script>
     (function () {
       var STREAMLIT_ORIGIN = "https://store-salary-auto-5xqyisbltbombukh3zltva.streamlit.app";
+      var DEFAULT_BUNDANG_MIRROR_ID = "1VDj2J3a-Ihazl2whHE3RZ317cU0kpD0bqCgNERjBCdc";
       var DEFAULT_NOTICE = "식사 중인 손님을 재촉하지 않고 정성껏 상을 준비해 드려 예상 대기시간 안내가 어렵습니다. 자리가 마련되는 대로 가장 먼저 카카오톡(문자)으로 모시겠습니다.";
       var DEFAULT_FLOW = "식사 마치시는 테이블부터 순서대로 정성껏 상을 준비해 모십니다";
 
@@ -727,7 +728,7 @@
       var state = {
         active: false,
         waitId: "",
-        mirrorId: extractSheetId(params.get("m") || ""),
+        mirrorId: extractSheetId(params.get("m") || "") || (store === "분당그릴" ? DEFAULT_BUNDANG_MIRROR_ID : ""),
         storeTitle: store,
         storePhone: "031-713-0342",
         waitNotice: DEFAULT_NOTICE,
@@ -911,7 +912,7 @@
       }
 
       /* 1순위: 구글 서울 엣지 CDN 공개 캐시 시트 (gviz/tq · 0.15초 · Streamlit 0% 사용) */
-      function pollMirrorGviz(onFallbackNeeded) {
+      function pollMirrorGviz(onFallbackNeeded, retriedOnce) {
         if (!state.mirrorId || !state.waitId) {
           if (onFallbackNeeded) onFallbackNeeded();
           return;
@@ -969,6 +970,10 @@
 
             if (!myRow) {
               if (!state.syncedOnce && onFallbackNeeded) {
+                if (!retriedOnce) {
+                  setTimeout(function () { pollMirrorGviz(onFallbackNeeded, true); }, 700);
+                  return;
+                }
                 onFallbackNeeded();
                 return;
               }

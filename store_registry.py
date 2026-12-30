@@ -281,7 +281,7 @@ def get_default_store_settings(store_name: str = "분당그릴") -> dict:
         "waiting_perk_mode": "OFF",
         "waiting_perk_short": "",
         "waiting_perk_notice": "",
-        "waiting_public_mirror_id": "",
+        "waiting_public_mirror_id": "1VDj2J3a-Ihazl2whHE3RZ317cU0kpD0bqCgNERjBCdc" if store_name == "분당그릴" else "",
         # 9-2. 직원 인사·노무 카카오 알림톡(문자 자동대체) 템플릿 설정
         "staff_alimtalk_enabled": "TRUE",
         "solapi_tpl_staff_contract_req": "KA01TP261228085637456m2sAwESIswd",
