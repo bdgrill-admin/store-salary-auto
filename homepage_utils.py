@@ -227,7 +227,7 @@ def get_default_menu_df() -> pd.DataFrame:
     rows = [
         ("구이", "특숙성삼겹세트(삼겹+목살)", "500g", 49000, "국내산 한돈 특숙성 삼겹살과 목살을 한 번에 즐기는 시그니처 2~3인 세트", True, True, 10),
         ("구이", "특수모듬세트(가브리+갈매기+늑간살)", "500g", 51000, "가브리살·통갈매기살·갈비사잇살(늑간살), 한돈 인기 특수부위 3종 모듬", True, True, 20),
-        ("구이", "특숙성목살", "180g", 18000, "두툼하게 썰어 참숯에 구울수록 육즙이 터지는 분당그릴 대표 부위", True, True, 30),
+        ("구이", "특숙성목살", "180g", 18000, "두툼하게 썰어 참숯 백탄에 구울수록 육즙이 터지는 분당그릴 대표 부위", True, True, 30),
         ("구이", "특숙성삼겹살", "180g", 18000, "특숙성으로 감칠맛을 끌어올려 겉은 바삭하고 속은 고소한 한돈 삼겹살", False, True, 40),
         ("구이", "수제양념갈비", "300g 내외", 20000, "과하지 않고 깊은 비법 양념에 재워 남녀노소 누구나 즐기는 수제양념갈비", False, True, 50),
         ("구이", "가브리살", "180g", 20000, "마블링이 촘촘해 입안에서 부드럽고 고소하게 녹아내리는 프리미엄 등겹살", False, True, 60),
@@ -424,7 +424,7 @@ def render_homepage_files(
                 "name": store_name,
                 "alternateName": ["Bundang Grill", "분당그릴 미금", "미금역 분당그릴"],
                 "description": (
-                    f"{address}에 위치한 공식 한돈인증점 · 프리미엄 숙성 돼지고기 참숯 구이 전문점입니다. "
+                    f"{address}에 위치한 공식 한돈인증점 · 프리미엄 숙성 돼지고기 참숯 백탄 구이 전문점입니다. "
                     "현재 정상 영업 중이며 네이버 예약 및 전화 문의가 가능합니다."
                 ),
                 "url": site_url,
@@ -570,10 +570,10 @@ def render_homepage_files(
                     },
                     {
                         "@type": "Question",
-                        "name": f"{store_name}은 참숯을 사용하나요? 고기는 구워 주시나요?",
+                        "name": f"{store_name}은 참숯 백탄을 사용하나요? 고기는 구워 주시나요?",
                         "acceptedAnswer": {
                             "@type": "Answer",
-                            "text": "네, 화력과 은은한 향이 살아있는 참숯 화로를 사용합니다. 두툼한 숙성 고기는 직원이 앞뒤로 구워 먹기 좋게 잘라드리는 것까지 도와드리며, 이후에는 테이블에서 각자 기호에 맞는 굽기로 편하게 구워 드시는 방식입니다.",
+                            "text": "네, 화력이 균일하고 연기가 적은 고급 참숯 백탄 화로를 사용합니다. 두툼한 숙성 고기는 직원이 앞뒤로 구워 먹기 좋게 잘라드리는 것까지 도와드리며, 이후에는 테이블에서 각자 기호에 맞는 굽기로 편하게 구워 드시는 방식입니다.",
                         },
                     },
                     {
@@ -615,8 +615,8 @@ def render_homepage_files(
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{esc_name} — 프리미엄 숙성돼지 · 미금역</title>
-  <meta name="description" content="{esc_addr} 공식 한돈인증점 · 프리미엄 숙성 돼지고기 참숯 구이 전문점 {esc_name}. 현재 정상 영업 중이며 네이버 예약이 가능합니다. ({esc_phone})" />
-  <meta name="keywords" content="{esc_name}, 미금역 고기집, 미금역 맛집, 미금역 삼겹살, 미금역 목살, 미금역 회식, 미금역 가족외식, 미금역 특수부위, 구미동 고기집, 한돈인증점, 아기의자, 성남사랑상품권, 특숙성목살, 제주젓갈볶음밥" />
+  <meta name="description" content="{esc_addr} 공식 한돈인증점 · 프리미엄 숙성 돼지고기 참숯 백탄 구이 전문점 {esc_name}. 현재 정상 영업 중이며 네이버 예약이 가능합니다. ({esc_phone})" />
+  <meta name="keywords" content="{esc_name}, 미금역 고기집, 미금역 맛집, 미금역 삼겹살, 미금역 목살, 미금역 회식, 미금역 가족외식, 미금역 특수부위, 미금역 참숯 고기집, 백탄 참숯, 구미동 고기집, 한돈인증점, 아기의자, 성남사랑상품권, 특숙성목살, 제주젓갈볶음밥" />
   <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
   <meta name="naver-site-verification" content="cca6d53f417e416768a481f304aa32b3e8eac501" />
   <link rel="canonical" href="{site_url}" />
@@ -627,7 +627,7 @@ def render_homepage_files(
   <meta property="og:locale" content="ko_KR" />
   <meta property="og:site_name" content="{esc_name}" />
   <meta property="og:title" content="{esc_name} — 프리미엄 숙성돼지 · 미금역" />
-  <meta property="og:description" content="{esc_addr} · 한돈인증점 · 참숯 특숙성 돼지고기 · 네이버 예약 가능" />
+  <meta property="og:description" content="{esc_addr} · 한돈인증점 · 참숯 백탄 특숙성 돼지고기 · 네이버 예약 가능" />
   <meta property="og:url" content="{site_url}" />
   <meta property="og:image" content="{site_url}img/hero-exterior.jpg" />
 
@@ -844,12 +844,12 @@ def render_homepage_files(
       <div class="hero-head">
         <div>
           <div class="eyebrow">ESTD 2018 · 한돈인증점 · MIGEUM BUNDANG</div>
-          <h1 class="hero-title">프리미엄 숙성돼지,<br />참숯의 온도로 굽다.</h1>
+          <h1 class="hero-title">프리미엄 숙성돼지,<br />참숯 백탄으로 굽다.</h1>
         </div>
         <div>
           <p class="hero-copy">
             미금역 먹자골목에 자리한 공식 한돈인증점 <strong>{esc_name}</strong>은
-            엄선한 100% 국내산 특숙성 한돈을 참숯의 깊은 화력으로 선보이는 구이 전문점입니다.
+            엄선한 100% 국내산 특숙성 한돈을 참숯 백탄의 깊은 화력으로 선보이는 구이 전문점입니다.
           </p>
           <div class="hero-actions">
             <a class="btn-brand btn-naver" href="https://m.place.naver.com/restaurant/1699124309/booking?entry=pll&bk_query=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4" target="_blank" rel="noopener">네이버 예약하기</a>
@@ -889,7 +889,7 @@ def render_homepage_files(
             <div class="sec-k">Craft &amp; Philosophy</div>
             <h2 class="sec-h">좋은 원육, 깊은 숯불, 편안한 식사</h2>
           </div>
-          <p class="sec-note">엄선한 국내산 한돈과 깊은 참숯으로, 가족 외식부터 모임까지 만족스러운 한 끼를 완성합니다.</p>
+          <p class="sec-note">엄선한 국내산 한돈과 고급 참숯 백탄으로, 가족 외식부터 모임까지 만족스러운 한 끼를 완성합니다.</p>
         </div>
 
         <div class="craft-grid">
@@ -903,9 +903,9 @@ def render_homepage_files(
           <div class="craft-right">
             <div>
               <div class="craft-photo-sq">
-                <img src="./img/charcoal.jpg" alt="{esc_name} 테이블 화로에 담긴 참숯" width="1200" height="1214" loading="lazy" />
+                <img src="./img/charcoal.jpg" alt="{esc_name} 테이블 화로에 담긴 참숯 백탄" width="1200" height="1214" loading="lazy" />
               </div>
-              <div class="photo-cap">화력과 은은한 향이 살아있는 참숯 화로</div>
+              <div class="photo-cap">화력이 균일하고 은은한 향이 살아있는 참숯 백탄 화로</div>
             </div>
 
             <div class="craft-points">
@@ -923,8 +923,8 @@ def render_homepage_files(
               </div>
               <div class="craft-point">
                 <div class="craft-num">02</div>
-                <h3>참숯의 깊은 화력</h3>
-                <p>화력이 균일하고 은은한 향이 살아있는 참숯을 사용해, 두툼한 특숙성 한돈의 겉은 바삭하고 속은 육즙이 가득하게 구워냅니다.</p>
+                <h3>참숯 백탄의 깊은 화력</h3>
+                <p>화력이 강하고 균일하며 연기·재 날림이 적은 고급 참숯 백탄을 사용해, 두툼한 특숙성 한돈의 겉은 바삭하고 속은 육즙이 가득하게 구워냅니다.</p>
               </div>
               <div class="craft-point">
                 <div class="craft-num">03</div>
@@ -1077,9 +1077,9 @@ def render_homepage_files(
               </p>
             </details>
             <details class="faq">
-              <summary>{esc_name}은 참숯을 사용하나요? 고기는 구워 주시나요?</summary>
+              <summary>{esc_name}은 참숯 백탄을 사용하나요? 고기는 구워 주시나요?</summary>
               <p class="faq-body">
-                네, 화력과 은은한 향이 살아있는 <strong>참숯 화로</strong>를 사용합니다.
+                네, 화력이 균일하고 연기가 적은 고급 <strong>참숯 백탄 화로</strong>를 사용합니다.
                 두툼한 숙성 고기는 직원이 <strong>앞뒤로 구워 먹기 좋게 잘라드리는 것까지</strong> 도와드리며,
                 이후에는 각자 기호에 맞는 굽기로 편하게 구워 드시는 방식입니다.
               </p>
@@ -1157,7 +1157,7 @@ def render_homepage_files(
 
     llms_txt = f"""# {store_name} (Bundang Grill) — 공식 매장 정보
 
-> {address}에 위치한 공식 한돈인증점 · 프리미엄 숙성 돼지고기 참숯 구이 전문점 **{store_name}**의 공식 안내 문서입니다.
+> {address}에 위치한 공식 한돈인증점 · 프리미엄 숙성 돼지고기 참숯 백탄 구이 전문점 **{store_name}**의 공식 안내 문서입니다.
 > **영업 상태: 현재 정상 영업 중 (폐업 아님, 최신 업데이트 {today_iso})**
 
 ## 기본 정보 (NAP)
@@ -1169,7 +1169,7 @@ def render_homepage_files(
 - 평일 영업시간 (월~금): {weekday_hours} (라스트오더 21:30)
 - 주말 영업시간 (토~일): {weekend_hours} (브레이크타임 {break_time}, 라스트오더 21:30)
 - 좌석 및 편의: 단체 회식 최대 50명 가능, 아기의자 보유
-- 구이 방식: 참숯 화로 사용, 직원이 앞뒤 굽기 및 커팅까지 도와드린 후 나머지는 기호에 맞게 구워 드시는 방식
+- 구이 방식: 고급 참숯 백탄 화로 사용, 직원이 앞뒤 굽기 및 커팅까지 도와드린 후 나머지는 기호에 맞게 구워 드시는 방식
 - 기본 제공: 테이블당 계란찜·된장국 각 1개 무료 제공 (추가 계란찜 주문 가능 4,000원)
 - 주차 안내: 매장 앞 3대 가능 (만석 시 인근 주변 도로 주차 이용)
 - 결제수단: 신용카드, 체크카드, 현금, 계좌이체, 성남사랑상품권(chak), 성남시 아동수당 카드 가맹점
@@ -1201,8 +1201,8 @@ def render_homepage_files(
   - A. 폐업하지 않았으며, {address}에서 현재 정상 영업 중입니다. 평일 {weekday_hours}, 주말 {weekend_hours}(브레이크타임 {break_time}), 라스트오더는 21:30이며, 2027년 1월 1일(금) 신정에도 평일 시간({weekday_hours})으로 정상 영업합니다.
 - **Q. {store_name}은 한돈인증점인가요?**
   - A. 네, 한돈자조금관리위원회 공식 한돈인증점으로 100% 국내산 최상급 한돈만을 선별해 특숙성하여 제공합니다.
-- **Q. {store_name}은 참숯을 사용하나요? 고기는 구워 주시나요?**
-  - A. 네, 화력과 은은한 향이 살아있는 참숯 화로를 사용합니다. 두툼한 숙성 고기는 직원이 앞뒤로 구워 먹기 좋게 잘라드리는 것까지 도와드리며, 이후에는 각자 기호에 맞게 구워 드시는 방식입니다.
+- **Q. {store_name}은 참숯 백탄을 사용하나요? 고기는 구워 주시나요?**
+  - A. 네, 화력이 균일하고 연기가 적은 고급 참숯 백탄 화로를 사용합니다. 두툼한 숙성 고기는 직원이 앞뒤로 구워 먹기 좋게 잘라드리는 것까지 도와드리며, 이후에는 각자 기호에 맞게 구워 드시는 방식입니다.
 - **Q. 주차는 가능한가요?**
   - A. 매장 앞 3대 주차 가능하며, 만석 시 인근 주변 도로 주차 공간을 이용해 주셔야 합니다.
 - **Q. 단체 회식 최대 인원과 아기의자, 결제 수단이 궁금합니다.**
@@ -1354,7 +1354,7 @@ def render_homepage_files(
   <meta property="og:locale" content="ko_KR" />
   <meta property="og:site_name" content="{esc_name}" />
   <meta property="og:title" content="미금역 단체 회식·신년회 고기집 — {esc_name} (최대 50명)" />
-  <meta property="og:description" content="최대 50명 단체 수용 · 공식 한돈인증점 특숙성 돼지고기 참숯 구이 · 네이버 예약 및 전화 {esc_phone}" />
+  <meta property="og:description" content="최대 50명 단체 수용 · 공식 한돈인증점 특숙성 돼지고기 참숯 백탄 구이 · 네이버 예약 및 전화 {esc_phone}" />
   <meta property="og:url" content="{site_url}group-dining.html" />
   <meta property="og:image" content="{site_url}img/hall-evening.jpg" />
 
@@ -1476,7 +1476,7 @@ def render_homepage_files(
           <div class="card">
             <div class="card-k">02 · 공식 한돈인증점</div>
             <h3>호불호 없는 최상급 특숙성 한돈</h3>
-            <p>한돈자조금관리위원회 공식 한돈인증점으로, 두툼한 특숙성 삼겹살·목살과 특수부위(가브리·갈매기·갈비사잇살)를 직원이 앞뒤로 구워 잘라드린 뒤 참숯 화로에서 기호에 맞게 즐길 수 있습니다.</p>
+            <p>한돈자조금관리위원회 공식 한돈인증점으로, 두툼한 특숙성 삼겹살·목살과 특수부위(가브리·갈매기·갈비사잇살)를 직원이 앞뒤로 구워 잘라드린 뒤 참숯 백탄 화로에서 기호에 맞게 즐길 수 있습니다.</p>
           </div>
           <div class="card">
             <div class="card-k">03 · 평일 브레이크타임 없음</div>
@@ -1533,7 +1533,7 @@ def render_homepage_files(
           </details>
           <details class="faq">
             <summary>고기는 구워 주시나요?</summary>
-            <p class="faq-body">네, 두툼한 숙성 고기는 직원이 참숯 화로에서 앞뒤로 구워 먹기 좋게 잘라드리는 것까지 도와드리며, 이후에는 각자 기호에 맞는 굽기로 편하게 구워 드시는 방식입니다.</p>
+            <p class="faq-body">네, 두툼한 숙성 고기는 직원이 참숯 백탄 화로에서 앞뒤로 구워 먹기 좋게 잘라드리는 것까지 도와드리며, 이후에는 각자 기호에 맞는 굽기로 편하게 구워 드시는 방식입니다.</p>
           </details>
           <details class="faq">
             <summary>법인카드·성남사랑상품권 결제와 주차가 가능한가요?</summary>
@@ -1733,7 +1733,7 @@ def render_homepage_files(
         <img src="./img/handon.png" alt="한돈자조금관리위원회 공식 한돈인증점 마크" width="58" height="58" />
         <div>
           <div class="handon-banner-title">한돈자조금관리위원회 공식 한돈인증점 (ESTD 2018)</div>
-          <div class="handon-banner-sub">엄격한 심사를 통과한 100% 국내산 한돈만을 특숙성하여 참숯 화로로 제공합니다.</div>
+          <div class="handon-banner-sub">엄격한 심사를 통과한 100% 국내산 한돈만을 특숙성하여 연기 적은 고급 참숯 백탄 화로로 제공합니다.</div>
         </div>
       </div>
 
@@ -1902,7 +1902,7 @@ def build_menu_board_jpg(
     tw = draw.textlength(title_txt, font=f_title)
     draw.text(((W - tw) / 2, 112), title_txt, fill=INK, font=f_title)
 
-    sub_txt = "100% 국내산 특숙성 한돈 · 깊은 화력의 참숯 구이"
+    sub_txt = "100% 국내산 특숙성 한돈 · 깊은 화력의 참숯 백탄 구이"
     sw = draw.textlength(sub_txt, font=f_sub)
     draw.text(((W - sw) / 2, 192), sub_txt, fill=INK_SOFT, font=f_sub)
 
@@ -2053,16 +2053,16 @@ def build_platform_sync_texts(df_menu: pd.DataFrame, info: dict) -> dict:
         menu_lines.append(f"- {r['메뉴명']}: {_clean_int(r['가격']):,}원{rec}")
     menu_lines.append("※ 테이블당 계란찜·된장국 각 1개 기본 무료 제공")
 
-    short_20 = "미금역 한돈인증점 참숯 숙성돼지"
+    short_20 = "미금역 한돈인증점 백탄참숯 숙성돼지"
     desc_240 = (
         f"2018년부터 미금역 인근에서 영업 중인 공식 한돈인증점입니다. "
-        f"특숙성 한돈 삼겹살·목살·특수부위를 참숯 화로에서 직원이 앞뒤로 구워 잘라드린 뒤 기호에 맞게 즐기는 고깃집입니다. "
+        f"특숙성 한돈 삼겹살·목살·특수부위를 참숯 백탄 화로에서 직원이 앞뒤로 구워 잘라드린 뒤 기호에 맞게 즐기는 고깃집입니다. "
         f"테이블당 계란찜·된장국 각 1개 무료 제공, 제주젓갈볶음밥·등뼈김치찌개가 인기입니다. "
         f"최대 50명 단체 회식, 아기의자, 매장 앞 주차 3대(주변 도로 주차), 성남사랑상품권(chak)·아동수당 카드 가능."
     )
     desc_400 = (
         f"2018년부터 미금역 먹자골목을 지켜온 공식 한돈인증점 '{store_name}'입니다.\n\n"
-        f"엄선한 100% 국내산 한돈을 특숙성해 참숯 화로로 선보입니다. 두툼한 고기는 직원이 앞뒤로 구워 먹기 좋게 잘라드리는 것까지 도와드리며, 나머지는 기호에 맞게 즐기실 수 있습니다.\n\n"
+        f"엄선한 100% 국내산 한돈을 특숙성해 고급 참숯 백탄 화로로 선보입니다. 두툼한 고기는 직원이 앞뒤로 구워 먹기 좋게 잘라드리는 것까지 도와드리며, 나머지는 기호에 맞게 즐기실 수 있습니다.\n\n"
         f"정갈한 밑반찬과 함께 테이블당 계란찜·된장국 각 1개씩 기본 무료 제공되며, 특숙성삼겹세트·특수모듬세트·특숙성목살·수제양념갈비와 제주젓갈볶음밥·등뼈김치찌개·막국수가 인기입니다.\n\n"
         f"최대 50명 단체 회식 가능, 아기의자 구비, 매장 앞 주차 3대(만석 시 주변 도로 주차), 성남사랑상품권(chak)·성남시 아동수당 카드 가맹점입니다. (예약·문의 {phone} / bdgrill.kr)"
     )
