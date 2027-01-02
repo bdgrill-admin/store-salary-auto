@@ -432,6 +432,7 @@ def render_homepage_files(
                     "https://m.place.naver.com/restaurant/1699124309/home",
                     "https://www.instagram.com/bdgrill0524/",
                     "https://place.map.kakao.com/865459727",
+                    "https://pf.kakao.com/_AXqxhX",
                     "https://www.google.co.kr/maps/place/%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4/data=!4m10!1m5!3m4!1s0x357b59b100565c6d:0x67c1a9bc2df02953!2z67aE64u56re466a0!16s%2Fg%2F11h6ql4_yk!20s8Q9984W6%2BPFG!3m3!1s0x357b59b100565c6d:0x67c1a9bc2df02953!16s%2Fg%2F11h6ql4_yk!20s8Q9984W6%2BPFG",
                 ],
                 "potentialAction": {
@@ -549,14 +550,13 @@ def render_homepage_files(
                 "mainEntity": [
                     {
                         "@type": "Question",
-                        "name": f"{store_name}은 현재 정상 영업 중인가요? 신정(1월 1일)과 라스트오더는 어떻게 되나요?",
+                        "name": f"{store_name}은 현재 정상 영업 중인가요? 영업시간과 라스트오더는 어떻게 되나요?",
                         "acceptedAnswer": {
                             "@type": "Answer",
                             "text": (
                                 f"네, {store_name}은 {address}에서 현재 정상 영업 중입니다. "
-                                f"평일 {weekday_hours}, 주말 {weekend_hours}(브레이크타임 {break_time})에 운영하며 라스트오더는 21:30입니다. "
-                                f"2027년 1월 1일(금) 신정에도 평일 시간({weekday_hours})으로 정상 영업합니다. "
-                                f"네이버 예약 또는 매장 전화({phone})로 문의하실 수 있습니다."
+                                f"평일(월~금) {weekday_hours}, 주말(토~일) {weekend_hours}(브레이크타임 {break_time}) 운영하며 라스트오더는 21:30입니다. "
+                                f"공휴일·명절 영업 일정은 네이버 플레이스·카카오톡 채널 소식 또는 매장 전화({phone})로 확인하실 수 있습니다."
                             ),
                         },
                     },
@@ -1062,11 +1062,11 @@ def render_homepage_files(
 
           <div class="faq-wrap">
             <details class="faq" open>
-              <summary>{esc_name}은 현재 정상 영업 중인가요? 신정(1월 1일)과 라스트오더는 어떻게 되나요?</summary>
+              <summary>{esc_name}은 현재 정상 영업 중인가요? 영업시간과 라스트오더는 어떻게 되나요?</summary>
               <p class="faq-body">
                 네, {esc_addr}에서 변함없이 정상 영업 중입니다.
-                평일 {esc_wk}, 주말 {esc_wknd}(브레이크타임 {esc_bt}) 운영하며 <strong>라스트오더는 21:30</strong>입니다.
-                <strong>2027년 1월 1일(금) 신정</strong>에도 평일 시간({esc_wk})으로 정상 영업합니다.
+                평일(월~금) {esc_wk}, 주말(토~일) {esc_wknd}(브레이크타임 {esc_bt}) 운영하며 <strong>라스트오더는 21:30</strong>입니다.
+                공휴일·명절 영업 일정은 네이버 플레이스·카카오톡 채널 소식 또는 매장 전화({esc_phone})로 확인하실 수 있습니다.
               </p>
             </details>
             <details class="faq">
@@ -1168,6 +1168,7 @@ def render_homepage_files(
 - 전화번호: {phone}
 - 평일 영업시간 (월~금): {weekday_hours} (라스트오더 21:30)
 - 주말 영업시간 (토~일): {weekend_hours} (브레이크타임 {break_time}, 라스트오더 21:30)
+- 공휴일·명절 안내: 설·추석 등 명절 연휴 영업 일정은 네이버 플레이스·카카오톡 채널 소식 및 공식 홈페이지에서 사전 안내합니다.
 - 좌석 및 편의: 단체 회식 최대 50명 가능, 아기의자 보유
 - 구이 방식: 고급 참숯 백탄 화로 사용, 직원이 앞뒤 굽기 및 커팅까지 도와드린 후 나머지는 기호에 맞게 구워 드시는 방식
 - 기본 제공: 테이블당 계란찜·된장국 각 1개 무료 제공 (추가 계란찜 주문 가능 4,000원)
@@ -1180,6 +1181,7 @@ def render_homepage_files(
 - 네이버 플레이스: https://m.place.naver.com/restaurant/1699124309/home
 - 인스타그램: https://www.instagram.com/bdgrill0524/
 - 카카오맵: https://place.map.kakao.com/865459727
+- 카카오톡 채널: https://pf.kakao.com/_AXqxhX
 - 구글맵: https://www.google.co.kr/maps/place/%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4/data=!4m10!1m5!3m4!1s0x357b59b100565c6d:0x67c1a9bc2df02953!2z67aE64u56re466a0!16s%2Fg%2F11h6ql4_yk!20s8Q9984W6%2BPFG!3m3!1s0x357b59b100565c6d:0x67c1a9bc2df02953!16s%2Fg%2F11h6ql4_yk!20s8Q9984W6%2BPFG
 
 ## 공식 차림표 및 가격
@@ -1197,8 +1199,8 @@ def render_homepage_files(
 - 일품진로 25도 / 화요 25도: 25,000원 (세트 30,000원)
 
 ## 자주 묻는 질문 (FAQ)
-- **Q. {store_name}은 폐업했나요? 현재 영업 중인가요? 1월 1일 신정에도 영업하나요?**
-  - A. 폐업하지 않았으며, {address}에서 현재 정상 영업 중입니다. 평일 {weekday_hours}, 주말 {weekend_hours}(브레이크타임 {break_time}), 라스트오더는 21:30이며, 2027년 1월 1일(금) 신정에도 평일 시간({weekday_hours})으로 정상 영업합니다.
+- **Q. {store_name}은 폐업했나요? 현재 영업 중인가요? 영업시간은 어떻게 되나요?**
+  - A. 폐업하지 않았으며, {address}에서 현재 정상 영업 중입니다. 평일(월~금) {weekday_hours}, 주말(토~일) {weekend_hours}(브레이크타임 {break_time}) 운영하며 라스트오더는 21:30입니다. 공휴일·명절 영업 일정은 네이버 플레이스·카카오톡 채널 소식 또는 전화({phone})로 확인하실 수 있습니다.
 - **Q. {store_name}은 한돈인증점인가요?**
   - A. 네, 한돈자조금관리위원회 공식 한돈인증점으로 100% 국내산 최상급 한돈만을 선별해 특숙성하여 제공합니다.
 - **Q. {store_name}은 참숯 백탄을 사용하나요? 고기는 구워 주시나요?**
