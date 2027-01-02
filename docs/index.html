@@ -76,6 +76,7 @@
         "https://m.place.naver.com/restaurant/1699124309/home",
         "https://www.instagram.com/bdgrill0524/",
         "https://place.map.kakao.com/865459727",
+        "https://pf.kakao.com/_AXqxhX",
         "https://www.google.co.kr/maps/place/%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4/data=!4m10!1m5!3m4!1s0x357b59b100565c6d:0x67c1a9bc2df02953!2z67aE64u56re466a0!16s%2Fg%2F11h6ql4_yk!20s8Q9984W6%2BPFG!3m3!1s0x357b59b100565c6d:0x67c1a9bc2df02953!16s%2Fg%2F11h6ql4_yk!20s8Q9984W6%2BPFG"
       ],
       "potentialAction": {
@@ -192,15 +193,6 @@
             "Sunday"
           ],
           "opens": "17:00",
-          "closes": "22:00"
-        }
-      ],
-      "specialOpeningHoursSpecification": [
-        {
-          "@type": "OpeningHoursSpecification",
-          "validFrom": "2027-01-01",
-          "validThrough": "2027-01-01",
-          "opens": "16:00",
           "closes": "22:00"
         }
       ],
@@ -464,10 +456,10 @@
       "mainEntity": [
         {
           "@type": "Question",
-          "name": "분당그릴은 현재 정상 영업 중인가요? 신정(1월 1일)과 라스트오더는 어떻게 되나요?",
+          "name": "분당그릴은 현재 정상 영업 중인가요? 영업시간과 라스트오더는 어떻게 되나요?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "네, 분당그릴은 경기도 성남시 분당구 미금일로 74번길 13-3, 1층에서 현재 정상 영업 중입니다. 평일 16:00 – 22:00, 주말 12:00 – 22:00(브레이크타임 15:00 – 17:00)에 운영하며 라스트오더는 21:30입니다. 2027년 1월 1일(금) 신정에도 평일 시간(16:00 – 22:00)으로 정상 영업합니다. 네이버 예약 또는 매장 전화(031-713-0342)로 문의하실 수 있습니다."
+            "text": "네, 분당그릴은 경기도 성남시 분당구 미금일로 74번길 13-3, 1층에서 현재 정상 영업 중입니다. 평일(월~금) 16:00 – 22:00, 주말(토~일) 12:00 – 22:00(브레이크타임 15:00 – 17:00) 운영하며 라스트오더는 21:30입니다. 공휴일·명절 영업 일정은 네이버 플레이스·카카오톡 채널 소식 또는 매장 전화(031-713-0342)로 확인하실 수 있습니다."
           }
         },
         {
@@ -601,6 +593,7 @@
     .btn-naver-sub:hover { background: #ECFDF3; filter: none; }
     .btn-phone { background: #1C1A17; color: #FAF8F4; border-color: #1C1A17; }
     .btn-kakao { background: #FEE500; color: #191919; border-color: #EED600; }
+    .btn-kakao-ch { background: #3B1E1E; color: #FEE500; border-color: #3B1E1E; }
     .btn-google { background: #1A73E8; color: #FFFFFF; border-color: #1A73E8; }
     .btn-insta { background: linear-gradient(135deg, #833AB4 0%, #E1306C 55%, #F77737 100%); color: #FFFFFF; border: none; }
     .hero-photo-wrap { position: relative; overflow: hidden; background: #1a1816; aspect-ratio: 16 / 9; }
@@ -688,7 +681,7 @@
   </style>
 </head>
 <body>
-  <div class="notice-strip">2027년 1월 1일(금) 신정 정상 영업 (16:00–22:00) · 신년회 단체 회식 예약 접수 중 (031-713-0342)</div>
+  <div class="notice-strip">2027 신년회·단체 회식 예약 접수 중 · 최대 50명 수용 · 생맥주 3,000원 (031-713-0342)</div>
   <nav class="topbar" aria-label="주요 메뉴">
     <div class="container topbar-inner">
       <a class="brand" href="#">
@@ -1080,6 +1073,7 @@
               <a class="btn-brand btn-naver" href="https://m.place.naver.com/restaurant/1699124309/booking?entry=pll&bk_query=%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4" target="_blank" rel="noopener">네이버 예약하기</a>
               <a class="btn-brand btn-naver-sub" href="https://m.place.naver.com/restaurant/1699124309/home" target="_blank" rel="noopener">네이버 플레이스</a>
               <a class="btn-brand btn-kakao" href="https://place.map.kakao.com/865459727" target="_blank" rel="noopener">카카오맵</a>
+              <a class="btn-brand btn-kakao-ch" href="https://pf.kakao.com/_AXqxhX" target="_blank" rel="noopener">카카오톡 채널</a>
               <a class="btn-brand btn-google" href="https://www.google.co.kr/maps/place/%EB%B6%84%EB%8B%B9%EA%B7%B8%EB%A6%B4/data=!4m10!1m5!3m4!1s0x357b59b100565c6d:0x67c1a9bc2df02953!2z67aE64u56re466a0!16s%2Fg%2F11h6ql4_yk!20s8Q9984W6%2BPFG!3m3!1s0x357b59b100565c6d:0x67c1a9bc2df02953!16s%2Fg%2F11h6ql4_yk!20s8Q9984W6%2BPFG" target="_blank" rel="noopener">구글 지도</a>
               <a class="btn-brand btn-insta" href="https://www.instagram.com/bdgrill0524/" target="_blank" rel="noopener">인스타그램</a>
             </div>
@@ -1087,11 +1081,11 @@
 
           <div class="faq-wrap">
             <details class="faq" open>
-              <summary>분당그릴은 현재 정상 영업 중인가요? 신정(1월 1일)과 라스트오더는 어떻게 되나요?</summary>
+              <summary>분당그릴은 현재 정상 영업 중인가요? 영업시간과 라스트오더는 어떻게 되나요?</summary>
               <p class="faq-body">
-                네, 경기도 성남시 분당구 미금일로 74번길 13-3, 1층에서 변함없이 정상 영업 중입니다.
-                평일 16:00 – 22:00, 주말 12:00 – 22:00(브레이크타임 15:00 – 17:00) 운영하며 <strong>라스트오더는 21:30</strong>입니다.
-                <strong>2027년 1월 1일(금) 신정</strong>에도 평일 시간(16:00 – 22:00)으로 정상 영업합니다.
+                네, 분당그릴은 경기도 성남시 분당구 미금일로 74번길 13-3, 1층에서 현재 정상 영업 중입니다.
+                평일(월~금) 16:00 – 22:00, 주말(토~일) 12:00 – 22:00(브레이크타임 15:00 – 17:00) 운영하며 <strong>라스트오더는 21:30</strong>입니다.
+                공휴일·명절 영업 일정은 네이버 플레이스·카카오톡 채널 소식 또는 매장 전화(031-713-0342)로 확인하실 수 있습니다.
               </p>
             </details>
             <details class="faq">
@@ -1143,7 +1137,8 @@
         <a href="./menu-guide.html" style="text-decoration:underline; text-underline-offset:3px;">숙성 한돈·메뉴 가이드</a> ·
         <a href="./group-dining.html" style="text-decoration:underline; text-underline-offset:3px;">미금역 단체 회식 안내</a> ·
         <a href="./family-dining.html" style="text-decoration:underline; text-underline-offset:3px;">미금역 가족 외식·한돈 안내</a> ·
-        <a href="./location-parking.html" style="text-decoration:underline; text-underline-offset:3px;">오시는 길·주차 안내</a>
+        <a href="./location-parking.html" style="text-decoration:underline; text-underline-offset:3px;">오시는 길·주차 안내</a> ·
+        <a href="https://pf.kakao.com/_AXqxhX" target="_blank" rel="noopener" style="text-decoration:underline; text-underline-offset:3px;">카카오톡 채널</a>
       </div>
     </div>
   </footer>
